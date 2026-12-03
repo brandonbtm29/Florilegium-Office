@@ -1,0 +1,20 @@
+:root { color-scheme: light dark; }
+body {
+  font-family: -apple-system, "Segoe UI", system-ui, sans-serif;
+  font-size: 13px;
+  line-height: 1.4;
+  margin: 0;
+  padding: 10px 12px;
+}
+header { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+h1 { font-size: 16px; font-weight: 600; margin: 0; }
+.card { border: 1px solid rgba(128, 128, 128, 0.35); border-radius: 6px; padding: 8px 10px; margin-bottom: 10px; }
+.card p { margin: 0 0 6px; }
+.card p:last-child { margin-bottom: 0; }
+.muted { opacity: 0.75; }
+.hint { font-size: 12px; opacity: 0.85; }
+.ok { color: #1a7f37; }
+.problem { color: #b35900; }
+button { font: inherit; padding: 4px 12px; margin-top: 4px; cursor: pointer; }
+details { font-size: 12px; }
+pre { white-space: pre-wrap; word-break: break-word; font-family: Menlo, Consolas, monospace; font-size: 11px; }

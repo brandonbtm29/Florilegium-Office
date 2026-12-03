@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Florilegium</title>
+  <link rel="stylesheet" href="taskpane.css?v=0.1.0">
+  <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+  <script type="module" src="taskpane.js?v=0.1.0"></script>
+</head>
+<body>
+  <header>
+    <img src="../assets/icon-32.png" alt="" width="24" height="24">
+    <h1>Florilegium</h1>
+  </header>
+
+  <section id="connection" class="card" aria-live="polite">
+    <p id="status-text">Looking for Florilegium on this computer…</p>
+    <p id="hint" class="hint" hidden></p>
+    <button id="retry" type="button" hidden>Try again</button>
+  </section>
+
+  <section class="card muted">
+    <p>Inserting citations comes next. This version only checks that PowerPoint can reach Florilegium.</p>
+  </section>
+
+  <details id="details">
+    <summary>Details</summary>
+    <pre id="details-text"></pre>
+  </details>
+</body>
+</html>
