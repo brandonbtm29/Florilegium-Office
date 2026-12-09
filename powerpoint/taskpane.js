@@ -1,5 +1,5 @@
-import { findFlorilegium } from "../shared/connection.js?v=0.1.0";
-import { ADDIN_VERSION } from "../shared/version.js?v=0.1.0";
+import { findFlorilegium } from "../shared/connection.js?v=0.1.1";
+import { ADDIN_VERSION } from "../shared/version.js?v=0.1.1";
 
 const $ = (id) => document.getElementById(id);
 let office = { host: "?", platform: "?", version: "?" };

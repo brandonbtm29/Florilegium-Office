@@ -1,7 +1,7 @@
-# florilegium-office (code)
+# Florilegium-Office (code)
 
 Public repo: the Office add-ins for Florilegium (a citation manager; its own repo is private). The pages are served
-by GitHub Pages from `main` at https://brandonbtm29.github.io/florilegium-office/, so **every push to `main` is live
+by GitHub Pages from `main` at https://brandonbtm29.github.io/Florilegium-Office/, so **every push to `main` is live
 for everyone who has the add-in**.
 
 ## Rules

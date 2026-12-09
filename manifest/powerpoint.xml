@@ -6,14 +6,14 @@
            xmlns:ov="http://schemas.microsoft.com/office/taskpaneappversionoverrides"
            xsi:type="TaskPaneApp">
   <Id>b0e8e310-1165-459b-82a8-b09e5353461f</Id>
-  <Version>0.1.0.0</Version>
+  <Version>0.1.1.0</Version>
   <ProviderName>Florilegium</ProviderName>
   <DefaultLocale>en-US</DefaultLocale>
   <DisplayName DefaultValue="Florilegium"/>
   <Description DefaultValue="Cite references from your Florilegium library in PowerPoint."/>
-  <IconUrl DefaultValue="https://brandonbtm29.github.io/florilegium-office/assets/icon-32.png"/>
-  <HighResolutionIconUrl DefaultValue="https://brandonbtm29.github.io/florilegium-office/assets/icon-64.png"/>
-  <SupportUrl DefaultValue="https://github.com/brandonbtm29/florilegium-office"/>
+  <IconUrl DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/icon-32.png"/>
+  <HighResolutionIconUrl DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/icon-64.png"/>
+  <SupportUrl DefaultValue="https://github.com/brandonbtm29/Florilegium-Office"/>
   <AppDomains>
     <AppDomain>https://brandonbtm29.github.io</AppDomain>
   </AppDomains>
@@ -21,7 +21,7 @@
     <Host Name="Presentation"/>
   </Hosts>
   <DefaultSettings>
-    <SourceLocation DefaultValue="https://brandonbtm29.github.io/florilegium-office/powerpoint/taskpane.html"/>
+    <SourceLocation DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/powerpoint/taskpane.html"/>
   </DefaultSettings>
   <Permissions>ReadWriteDocument</Permissions>
 
@@ -68,14 +68,14 @@
     </Hosts>
     <Resources>
       <bt:Images>
-        <bt:Image id="Icon.16" DefaultValue="https://brandonbtm29.github.io/florilegium-office/assets/icon-16.png"/>
-        <bt:Image id="Icon.32" DefaultValue="https://brandonbtm29.github.io/florilegium-office/assets/icon-32.png"/>
-        <bt:Image id="Icon.80" DefaultValue="https://brandonbtm29.github.io/florilegium-office/assets/icon-80.png"/>
+        <bt:Image id="Icon.16" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/icon-16.png"/>
+        <bt:Image id="Icon.32" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/icon-32.png"/>
+        <bt:Image id="Icon.80" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/icon-80.png"/>
       </bt:Images>
       <bt:Urls>
-        <bt:Url id="Commands.Url" DefaultValue="https://brandonbtm29.github.io/florilegium-office/powerpoint/commands.html"/>
-        <bt:Url id="Taskpane.Url" DefaultValue="https://brandonbtm29.github.io/florilegium-office/powerpoint/taskpane.html"/>
-        <bt:Url id="GetStarted.LearnMoreUrl" DefaultValue="https://github.com/brandonbtm29/florilegium-office"/>
+        <bt:Url id="Commands.Url" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/powerpoint/commands.html"/>
+        <bt:Url id="Taskpane.Url" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/powerpoint/taskpane.html"/>
+        <bt:Url id="GetStarted.LearnMoreUrl" DefaultValue="https://github.com/brandonbtm29/Florilegium-Office"/>
       </bt:Urls>
       <bt:ShortStrings>
         <bt:String id="GetStarted.Title" DefaultValue="Florilegium is ready"/>

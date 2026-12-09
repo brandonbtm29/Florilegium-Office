@@ -5,6 +5,16 @@ All notable changes to the Florilegium add-ins are listed here, newest first. Ve
 
 ## [Unreleased]
 
+## 0.1.1 - 2026-12-09
+
+The add-in has a new web address, because its repository was renamed to Florilegium-Office.
+
+### Changed
+
+- The pages are now served from https://brandonbtm29.github.io/Florilegium-Office/. The old address
+  (.../florilegium-office/) no longer works, so PowerPoint needs the new manifest: remove the add-in and add it
+  again from `manifest/powerpoint.xml`.
+
 ## 0.1.0 - 2026-12-03
 
 The first PowerPoint add-in: it opens and finds Florilegium.
