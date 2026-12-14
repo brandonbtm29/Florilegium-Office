@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The short form Florilegium for PowerPoint puts at the bottom of a slide:
+     "Kim et al., Water Res. 2020, 175, 115678". Written for Florilegium-Office (AGPL-3.0-or-later). -->
+<style xmlns="http://purl.org/net/xbiblio/csl" class="in-text" version="1.0" demote-non-dropping-particle="never">
+  <info>
+    <title>Florilegium slide footer (short)</title>
+    <id>http://www.zotero.org/styles/florilegium-slide-short</id>
+    <updated>2026-12-11T00:00:00+00:00</updated>
+  </info>
+  <macro name="who">
+    <names variable="author">
+      <name form="short" and="text" et-al-min="3" et-al-use-first="1" initialize="false"/>
+      <substitute>
+        <names variable="editor"/>
+        <text variable="publisher"/>
+      </substitute>
+    </names>
+  </macro>
+  <macro name="where">
+    <choose>
+      <if variable="container-title">
+        <text variable="container-title" form="short"/>
+      </if>
+      <else>
+        <text variable="title" form="short"/>
+      </else>
+    </choose>
+  </macro>
+  <citation>
+    <layout delimiter=", ">
+      <text macro="who"/>
+    </layout>
+  </citation>
+  <bibliography>
+    <layout>
+      <group delimiter=", ">
+        <text macro="who"/>
+        <group delimiter=" ">
+          <text macro="where"/>
+          <date variable="issued">
+            <date-part name="year"/>
+          </date>
+        </group>
+        <text variable="volume"/>
+        <text variable="page"/>
+      </group>
+    </layout>
+  </bibliography>
+</style>

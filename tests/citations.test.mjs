@@ -1,0 +1,139 @@
+// Run with: node --test tests/
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import {
+  findMarkers, parseClusters, insertCluster, markerText, numberDeck, linkFor, idsFromLink, numberedLines, styleInfo,
+} from "../shared/citations.js";
+import { makeFormatter } from "../shared/cite.js";
+import { library, describe } from "../shared/library.js";
+
+const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
+
+test("markers: what counts and what doesn't", () => {
+  const t = "PFAS [?] sorb [12] onto [1, 3] and [2–4] but not [a] or [ref] or [1-3,5].";
+  assert.deepEqual(findMarkers(t).map((m) => m.text), ["[?]", "[12]", "[1, 3]", "[2–4]", "[1-3,5]"]);
+  assert.equal(findMarkers(t)[0].index, 5);
+});
+
+test("stored citations: clusters, and the check's one-ID lists", () => {
+  assert.deepEqual(parseClusters('[["A","B"],["C"]]'), [["A", "B"], ["C"]]);
+  assert.deepEqual(parseClusters('["S1","S2"]'), [["S1"], ["S2"]]);
+  assert.deepEqual(parseClusters("not json"), []);
+  assert.deepEqual(parseClusters(""), []);
+});
+
+test("a new citation goes after the markers before it", () => {
+  assert.deepEqual(insertCluster([["A"], ["B"]], 1, ["C", "C", "D"]), [["A"], ["C", "D"], ["B"]]);
+  assert.deepEqual(insertCluster([], 5, ["A"]), [["A"]]);
+});
+
+test("marker text: ranges of three or more", () => {
+  assert.equal(markerText([3]), "[3]");
+  assert.equal(markerText([3, 1]), "[1, 3]");
+  assert.equal(markerText([2, 3, 4]), "[2–4]");
+  assert.equal(markerText([1, 3, 4, 5, 9, 10]), "[1, 3–5, 9, 10]");
+  assert.equal(markerText([]), "[?]");
+});
+
+test("numbering follows slides, then position, then reading order", () => {
+  const boxes = [
+    { slide: 1, top: 100, left: 0, text: "Later [?] and [?]", clusters: [["C"], ["A"]] },
+    { slide: 0, top: 300, left: 0, text: "Lower box [?]", clusters: [["B"]] },
+    { slide: 0, top: 50, left: 0, text: "Top [?] then [?]", clusters: [["A"], ["A", "B"]] },
+  ];
+  const r = numberDeck(boxes);
+  assert.deepEqual(r.order, ["A", "B", "C"]);
+  assert.deepEqual(r.perSlide, { 0: ["A", "B"], 1: ["C", "A"] });
+  const byBox = (i) => r.edits.filter((e) => e.box === i).map((e) => e.text);
+  assert.deepEqual(byBox(2), ["[1, 2]", "[1]"]);           // last marker first
+  assert.deepEqual(byBox(1), ["[2]"]);
+  assert.deepEqual(byBox(0), ["[1]", "[3]"]);
+  const e = r.edits.find((x) => x.box === 2 && x.text === "[1]");
+  assert.equal(boxes[2].text.substr(e.index, e.length), "[?]");
+  assert.deepEqual(r.mismatches, []);
+});
+
+test("a marker deleted by hand is noticed", () => {
+  const r = numberDeck([{ slide: 0, top: 0, left: 0, text: "Only one [?] left", clusters: [["A"], ["B"]] }]);
+  assert.deepEqual(r.mismatches, [{ box: 0, slide: 0, markers: 1, stored: 2 }]);
+  assert.deepEqual(r.order, ["A"]);
+});
+
+test("links open the paper and carry the IDs", () => {
+  const items = { A: { DOI: "10.1021/acs.est.0c1" }, B: { URL: "https://example.org/x#y" }, C: {} };
+  assert.equal(linkFor(["A", "B"], items), "https://doi.org/10.1021/acs.est.0c1#florilegium=A,B");
+  assert.equal(linkFor(["C", "B"], items), "https://example.org/x#florilegium=C,B");
+  assert.ok(linkFor(["C"], items).endsWith("/Florilegium-Office/#florilegium=C"));
+  assert.deepEqual(idsFromLink(linkFor(["A", "B"], items)), ["A", "B"]);
+  assert.deepEqual(idsFromLink("https://doi.org/10.1/x"), []);
+});
+
+test("numbered lines keep the deck's numbers", () => {
+  const number = { A: 2, B: 1 };
+  assert.deepEqual(numberedLines(["A", "B"], number, { A: "(1) Kim, J. Title.", B: "Lee 2020" }, { numeric: true }),
+    ["[1] Lee 2020", "[2] Kim, J. Title."]);
+  assert.deepEqual(numberedLines(["A"], number, {}), ["[2] (not in this file: insert it again from Florilegium)"]);
+});
+
+test("style info from the XML", () => {
+  const acs = styleInfo(read("./fixtures/american-chemical-society.csl"));
+  assert.equal(acs.numeric, true);
+  const nature = styleInfo(read("./fixtures/nature.csl"));
+  assert.equal(nature.default_locale, "en-GB");
+  assert.equal(styleInfo(read("../styles/slide-short.csl")).title, "Florilegium slide footer (short)");
+});
+
+const ITEMS = {
+  R1: { type: "article-journal", title: "Adsorption of PFAS on activated carbon", "container-title": "Water Research",
+        "container-title-short": "Water Res.", volume: "175", page: "115678", issued: { "date-parts": [[2020]] },
+        author: [{ family: "Kim", given: "Ji-woo" }, { family: "Lee", given: "Min" }, { family: "Park", given: "S." }] },
+  R2: { type: "article-journal", title: "Polymer gels", "container-title": "Macromolecules",
+        issued: { "date-parts": [[2022]] }, author: [{ family: "Smith", given: "A." }, { family: "Jones", given: "B." }] },
+  R3: { type: "report", title: "Guidelines for PFAS remediation", publisher: "LIFE SOuRCE",
+        issued: { "date-parts": [[2026]] }, author: [{ family: "Enell", given: "Anja" }] },
+};
+const locales = { "en-US": read("../vendor/locales-en-US.xml") };
+
+test("slide footers in the short style", () => {
+  const f = makeFormatter(read("../styles/slide-short.csl"), { locales });
+  const e = f.entries(["R1", "R2", "R3", "MISSING"], ITEMS);
+  assert.equal(e.R1, "Kim et al., Water Res. 2020, 175, 115678");
+  assert.equal(e.R2, "Smith and Jones, Macromolecules 2022");
+  assert.equal(e.R3, "Enell, Guidelines for PFAS remediation 2026");
+  assert.equal(e.MISSING, undefined);
+});
+
+test("a numbered style formats in the deck's order, without needing Florilegium", () => {
+  const f = makeFormatter(read("./fixtures/american-chemical-society.csl"), { locales });
+  const e = f.entries(["R2", "R1"], ITEMS);
+  assert.match(e.R2, /Smith, A\.; Jones, B\. Polymer Gels\. Macromolecules 2022/);
+  const lines = numberedLines(["R1", "R2"], { R2: 1, R1: 2 }, e, { numeric: true });
+  assert.match(lines[0], /^\[1\] Smith/);
+  assert.match(lines[1], /^\[2\] Kim, J\.; Lee, M\.; Park, S\./);
+});
+
+test("a style in British English falls back to US English when only that locale is there", () => {
+  const f = makeFormatter(read("./fixtures/nature.csl"), { locales });
+  assert.match(f.entries(["R1"], ITEMS).R1, /^1\. Kim, J\., Lee, M\. & Park, S\. .* \(2020\)\.$/);
+});
+
+// ------------------------------------------------------------------ talking to Florilegium
+const json = (body, status = 200) => Promise.resolve({ ok: status < 400, status, json: async () => body });
+
+test("library calls go to the right paths", async () => {
+  const seen = [];
+  const fetchImpl = (url) => {
+    seen.push(url);
+    if (url.includes("/api/search")) return json({ results: [{ id: "R1", title: "T", creator: "Kim", year: 2020 }] });
+    if (url.includes("/api/items")) return json({ items: [{ id: "R1" }], missing: [], in_trash: [] });
+    return json({ error: "nope" }, 403);
+  };
+  const base = "https://127.0.0.1:23121";
+  assert.equal((await library.search(base, "pfas gac", 10, { fetchImpl }))[0].id, "R1");
+  assert.equal((await library.items(base, ["R1", "R 2"], { fetchImpl })).items.length, 1);
+  assert.deepEqual(seen, [`${base}/api/search?q=pfas%20gac&limit=10`, `${base}/api/items?ids=R1,R%202`]);
+  await assert.rejects(library.styles(base, { fetchImpl }), /Florilegium: nope/);
+  assert.deepEqual(describe({ title: "T", creator: "Kim", year: 2020, container: "Water Research" }),
+    { title: "T", line: "Kim (2020) · Water Research" });
+});

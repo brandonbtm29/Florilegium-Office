@@ -11,7 +11,7 @@ for everyone who has the add-in**.
 - The add-in talks only to Florilegium on 127.0.0.1 (HTTPS 23121, then http 23120). Library data stays on the computer.
 - Documents must keep working without Florilegium or the add-in: the presentation carries the cited references'
   CSL-JSON and the style.
-- Tests: `node --test tests/` (pure logic only; no Office in tests).
+- Tests: `node --test 'tests/*.test.mjs'` (pure logic only; no Office in tests). Node 22 doesn't take a bare folder.
 - Commits are SSH-signed (configured globally). Never force-push `main` or move a pushed tag.
 
 ## Versions and releases

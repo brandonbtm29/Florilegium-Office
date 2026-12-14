@@ -4,14 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Florilegium</title>
-  <link rel="stylesheet" href="taskpane.css?v=0.1.1">
+  <link rel="stylesheet" href="taskpane.css?v=0.2.0">
   <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
-  <script type="module" src="taskpane.js?v=0.1.1"></script>
+  <script type="module" src="taskpane.js?v=0.2.0"></script>
 </head>
 <body>
   <header>
     <img src="../assets/icon-32.png" alt="" width="24" height="24">
     <h1>Florilegium</h1>
+    <span id="conn-dot" class="dot" title="Looking for Florilegium"></span>
   </header>
 
   <section id="connection" class="card" aria-live="polite">
@@ -20,8 +21,29 @@
     <button id="retry" type="button" hidden>Try again</button>
   </section>
 
-  <section class="card muted">
-    <p>Inserting citations comes next. This version only checks that PowerPoint can reach Florilegium.</p>
+  <section id="cite" class="card">
+    <h2>Cite</h2>
+    <div class="row">
+      <input id="search" type="search" placeholder="Search your library: author, title, year…" autocomplete="off"
+             aria-label="Search your library" disabled>
+    </div>
+    <button id="use-selection" type="button" class="link" disabled>Use what's selected in Florilegium</button>
+    <ul id="results" aria-label="Results"></ul>
+    <p id="results-note" class="hint" hidden></p>
+    <button id="insert" type="button" class="primary" disabled>Insert citation</button>
+    <p class="hint">Click in a slide's text where the citation goes, tick one or more references, then Insert.</p>
+  </section>
+
+  <section id="deck" class="card">
+    <h2>This presentation</h2>
+    <label for="style">Style of the References slide</label>
+    <select id="style" disabled><option value="">(set when you first cite)</option></select>
+    <label class="check"><input id="links" type="checkbox" checked> Link citations to the papers (DOI)</label>
+    <div class="buttons">
+      <button id="refresh" type="button">Refresh</button>
+      <button id="add-refs" type="button">Add References slide</button>
+    </div>
+    <p id="deck-status" class="hint" aria-live="polite"></p>
   </section>
 
   <details id="details">
