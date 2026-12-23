@@ -7,6 +7,7 @@
 
 export const TAGS = {
   CITES: "FLOR_CITES",        // shape: the clusters of this text box, in reading order (JSON)
+  LINKS: "FLOR_LINKS",        // shape: the link each marker was given, in reading order (JSON), so it isn't set again
   FOOTER: "FLOR_FOOTER",      // shape: a slide's reference footer (made by Refresh)
   REFLIST: "FLOR_REFLIST",    // shape: the list on the References slide
   REFSLIDE: "FLOR_REFSLIDE",  // slide: the References slide
@@ -89,6 +90,30 @@ export function numberDeck(boxes) {
     edits.push(...boxEdits.reverse());   // from the end of the text, so earlier positions stay valid
   }
   return { order, number, perSlide, edits, mismatches };
+}
+
+// What Refresh has to write in one text box. `edits`: numberDeck's edits for it; `links`: the address each marker
+// should have, by its edit's position in reading order (null: no links); `had`: the addresses it was given before.
+// Returns {texts: [{index, length, text}] last one first, for the text as it is now; links: [{index, length,
+// address}] for the text after those edits; all: every address, to remember}. Unchanged markers aren't in it.
+export function boxChanges(text, edits, links, had = []) {
+  const marks = edits.slice().sort((a, b) => a.index - b.index);
+  const texts = [];
+  const set = [];
+  let shift = 0;
+  marks.forEach((e, k) => {
+    const changed = text.substr(e.index, e.length) !== e.text;
+    if (changed) texts.unshift({ index: e.index, length: e.length, text: e.text });
+    if (links && (changed || had[k] !== links[k])) set.push({ index: e.index + shift, length: e.text.length, address: links[k] });
+    shift += e.text.length - e.length;
+  });
+  return { texts, links: set, all: links || had };
+}
+
+// The same text, however PowerPoint gives its line breaks back.
+export function sameText(a, b) {
+  const plain = (s) => String(s || "").replace(/\r\n|[\r\v]/g, "\n").replace(/\n+$/, "");
+  return plain(a) === plain(b);
 }
 
 // What a marker links to: the first reference's DOI (or URL), so a click opens the paper for anyone. The IDs ride

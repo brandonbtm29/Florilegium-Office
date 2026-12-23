@@ -5,6 +5,20 @@ All notable changes to the Florilegium add-ins are listed here, newest first. Ve
 
 ## [Unreleased]
 
+## 0.2.1 - 2026-12-22
+
+Fixes from the first test in real PowerPoint for the web.
+
+### Fixed
+
+- **PowerPoint for the web: citing no longer puts another slide's text on the slide you're on.** PowerPoint for the web
+  draws a change to another slide on the open one, and could save it there. Refresh now opens each slide it has to
+  change, then goes back to yours. You may see slides flash by.
+- **Refresh writes only what changed:** citations, links, footers and the References list that are already right are left
+  alone, so most citations touch only the slide you're on.
+- With several citations in one text box, links landed a few letters off when an earlier number got longer.
+- A slide that changes while Refresh runs is left alone, and the pane says so.
+
 ## 0.2.0 - 2026-12-11
 
 Citing in PowerPoint: the pane searches your Florilegium library and puts citations in your slides.

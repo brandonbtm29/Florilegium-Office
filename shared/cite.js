@@ -2,7 +2,7 @@
 // way in PowerPoint as in Florilegium, with or without Florilegium running: the deck carries the style and the
 // references (see citations.js, TAGS).
 
-import CSL from "../vendor/citeproc.js?v=0.2.0";
+import CSL from "../vendor/citeproc.js?v=0.2.1";
 
 // One formatter per style. `locales` maps a language ("en-US", "en-GB") to locale XML; en-US must be there,
 // it is the fallback for every other language.

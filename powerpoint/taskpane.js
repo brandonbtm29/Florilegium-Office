@@ -1,9 +1,9 @@
-import { findFlorilegium } from "../shared/connection.js?v=0.2.0";
-import { ADDIN_VERSION } from "../shared/version.js?v=0.2.0";
-import { library, describe } from "../shared/library.js?v=0.2.0";
-import { makeFormatter } from "../shared/cite.js?v=0.2.0";
-import { styleInfo } from "../shared/citations.js?v=0.2.0";
-import * as deck from "./deck.js?v=0.2.0";
+import { findFlorilegium } from "../shared/connection.js?v=0.2.1";
+import { ADDIN_VERSION } from "../shared/version.js?v=0.2.1";
+import { library, describe } from "../shared/library.js?v=0.2.1";
+import { makeFormatter } from "../shared/cite.js?v=0.2.1";
+import { styleInfo } from "../shared/citations.js?v=0.2.1";
+import * as deck from "./deck.js?v=0.2.1";
 
 /* global Office */
 
@@ -212,6 +212,11 @@ async function refresh(data) {
     parts.push(`Slide ${m.slide}: ${m.markers} citation marker(s) but ${m.stored} stored. A marker was deleted or ` +
       "typed by hand; numbers there may be off.");
   }
+  if (r.changedMeanwhile.length) {
+    kind = "problem";
+    parts.push(`Slide ${r.changedMeanwhile.join(", ")} changed while Refresh was running and was left alone. Click ` +
+      "Refresh again.");
+  }
   if (r.missing.length) {
     kind = "problem";
     parts.push(`${r.missing.length} cited reference(s) aren't stored in this file. Open Florilegium and Refresh.`);
@@ -236,11 +241,11 @@ async function fetchText(path) {
   return r.text();
 }
 async function shortStyle() {
-  shortXml = shortXml || await fetchText("../styles/slide-short.csl?v=0.2.0");
+  shortXml = shortXml || await fetchText("../styles/slide-short.csl?v=0.2.1");
   return shortXml;
 }
 async function formatter(key, xml, locale) {
-  enUS = enUS || await fetchText("../vendor/locales-en-US.xml?v=0.2.0");
+  enUS = enUS || await fetchText("../vendor/locales-en-US.xml?v=0.2.1");
   const k = `${key}|${locale ? locale.lang : ""}|${xml.length}`;
   if (!formatters.has(k)) {
     const locales = { "en-US": enUS };
