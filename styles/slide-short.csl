@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The short form Florilegium for PowerPoint puts at the bottom of a slide:
-     "Kim et al., Water Res. 2020, 175, 115678". Written for Florilegium-Office (AGPL-3.0-or-later). -->
+     "Kim et al., Water Res. 2020, 175, 115678", with the journal and volume in italics and a journal article's year in
+     bold, as ACS journals print them. Written for Florilegium-Office (AGPL-3.0-or-later). -->
 <style xmlns="http://purl.org/net/xbiblio/csl" class="in-text" version="1.0" demote-non-dropping-particle="never">
   <info>
     <title>Florilegium slide footer (short)</title>
     <id>http://www.zotero.org/styles/florilegium-slide-short</id>
-    <updated>2026-12-11T00:00:00+00:00</updated>
+    <updated>2026-12-23T00:00:00+00:00</updated>
   </info>
   <macro name="who">
     <names variable="author">
@@ -19,10 +20,24 @@
   <macro name="where">
     <choose>
       <if variable="container-title">
-        <text variable="container-title" form="short"/>
+        <text variable="container-title" form="short" font-style="italic"/>
       </if>
       <else>
-        <text variable="title" form="short"/>
+        <text variable="title" form="short" font-style="italic"/>
+      </else>
+    </choose>
+  </macro>
+  <macro name="when">
+    <choose>
+      <if type="article-journal">
+        <date variable="issued" font-weight="bold">
+          <date-part name="year"/>
+        </date>
+      </if>
+      <else>
+        <date variable="issued">
+          <date-part name="year"/>
+        </date>
       </else>
     </choose>
   </macro>
@@ -37,11 +52,9 @@
         <text macro="who"/>
         <group delimiter=" ">
           <text macro="where"/>
-          <date variable="issued">
-            <date-part name="year"/>
-          </date>
+          <text macro="when"/>
         </group>
-        <text variable="volume"/>
+        <text variable="volume" font-style="italic"/>
         <text variable="page"/>
       </group>
     </layout>

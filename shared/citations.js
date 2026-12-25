@@ -1,19 +1,28 @@
 // What a citation in a slide is, and how a deck's citations are numbered. No Office here, so it can be tested.
+// markers.js finds the citations again after hand edits; cite.js formats references.
 //
-// A marker is the text in a slide: "[?]" before its first Refresh, then "[1]", "[1, 3]" or "[2–4]".
+// A marker is the text in a slide: "[?]" before its first Refresh, then "[1]", "[1, 3]" or "[2–4]", or the style's own
+// "(Kim et al., 2020)" in a deck that cites by author and year.
 // Each text box with markers has a shape tag (CITES) holding its citations in reading order: one list of
 // reference IDs per marker ("clusters"). Refresh numbers references by first use, slide by slide, and writes the
 // numbers into the markers.
 
+import { asPieces, plain, tidy, withoutStart } from "./rich.js?v=0.3.0";
+
 export const TAGS = {
   CITES: "FLOR_CITES",        // shape: the clusters of this text box, in reading order (JSON)
   LINKS: "FLOR_LINKS",        // shape: the link each marker was given, in reading order (JSON), so it isn't set again
+  TEXTS: "FLOR_TEXTS",        // shape: {texts: the text each marker was given, in reading order (null: not known),
+                              //   others: [[text, nth]] what looks like a marker and isn't} (JSON)
+  FORMAT: "FLOR_FORMAT",      // shape: a footer or list whose italics and bold are in place (rich.js, signature)
   FOOTER: "FLOR_FOOTER",      // shape: a slide's reference footer (made by Refresh)
-  REFLIST: "FLOR_REFLIST",    // shape: the list on the References slide
+  REFLIST: "FLOR_REFLIST",    // shape: the list on the References slide ("2": its heading has had its look)
   REFSLIDE: "FLOR_REFSLIDE",  // slide: the References slide
   ITEMS: "FLOR_ITEMS",        // presentation: CSL-JSON of every cited reference, by ID (JSON)
   STYLE: "FLOR_STYLE",        // presentation: {id, title, format, xml, default_locale} (JSON)
   LOCALE: "FLOR_LOCALE",      // presentation: {lang, xml} when the style isn't in US English (JSON)
+  MARKERS: "FLOR_MARKERS",    // presentation: "numbers" or "author-year" (none: numbers, as before 0.3.0)
+  CITED: "FLOR_CITED",        // presentation: the reference IDs cited at the last Refresh (JSON)
 };
 
 // "[?]", "[12]", "[1, 3]", "[2–4]", "[1,2-3]". Nothing else in square brackets counts.
@@ -143,6 +152,36 @@ export function numberedLines(ids, number, entries, { numeric = false } = {}) {
     if (numeric) text = text.replace(/^(\[\d+\]|\(\d+\)|\d+\.)\s*/, "");
     return `[${number[id]}] ${text}`;
   });
+}
+
+// The lines of a reference list, each a list of pieces (rich.js). `entries` maps an ID to its text or pieces.
+// `number`: a numbered deck, so "[3] " goes in front and the style's own number is dropped. Otherwise the lines
+// follow `order`, the style's own order, and stand as the style writes them.
+export function referenceLines(ids, entries, { number = null, order = null, numeric = false } = {}) {
+  const place = number ? (id) => number[id] : (id) => { const k = (order || []).indexOf(id); return k < 0 ? Infinity : k; };
+  const sorted = ids.map((id, k) => [id, place(id), k]).sort((a, b) => (a[1] === b[1] ? a[2] - b[2] : a[1] - b[1]));
+  return sorted.map(([id]) => {
+    const n = number ? number[id] : 0;
+    if (entries[id] == null) {
+      return [{ t: `${number ? `[${n}] ` : ""}(not in this file: insert it again from Florilegium)` }];
+    }
+    const pieces = tidy(asPieces(entries[id]));
+    if (!number) return pieces;
+    const own = numeric && (new RegExp(`^(\\[${n}\\]|\\(${n}\\)|${n}[.)]?(?=\\s))\\s*`).exec(plain(pieces))
+      || /^(\[\d+\]|\(\d+\)|\d+\.)\s*/.exec(plain(pieces)));
+    return [{ t: `[${n}] ` }, ...(own ? withoutStart(pieces, own[0].length) : pieces)];
+  });
+}
+
+// How a style cites in the text: "author-year" for one that names authors, such as APA, or "numbers". A style of
+// footnotes gives numbers too: slides have no notes to put the reference in.
+export function markersOf(xml) {
+  const s = String(xml || "");
+  if (/<style[^>]*\sclass="note"/.test(s)) return "numbers";
+  const { format } = styleInfo(s);
+  if (format) return ["author-date", "author", "label"].includes(format) ? "author-year" : "numbers";
+  const cites = (/<citation[\s>][\s\S]*<\/citation>/.exec(s) || [""])[0];
+  return !cites || cites.includes("citation-number") ? "numbers" : "author-year";
 }
 
 // A style's own language and citation format, read from its XML.

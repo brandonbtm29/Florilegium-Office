@@ -1,0 +1,277 @@
+// What the pane's buttons do, step by step: read the document, get what is missing from Florilegium, plan, write, and
+// say what happened. The document, Florilegium and the style files come in from outside, so it can be tested.
+
+import {
+  itemForDocument, newPrefs, parsePrefs, prefsProperties, styleAddress, styleName, unescapeXml,
+} from "./zotero.js?v=0.3.0";
+import { makeDocumentFormatter } from "./cite.js?v=0.3.0";
+import { applyEdit, citationOf, editModel, idsToFetch, planRefresh } from "./plan.js?v=0.3.0";
+
+const US = "en-US";
+const some = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+
+// `doc`: document.js; `library`: shared/library.js; `usEnglish()`: the en-US locale's XML; `onProgress(text)`.
+export function createSession({ doc, library, usEnglish, onProgress = () => {} }) {
+  let base = null;                                     // Florilegium's address while it is connected
+  const formatters = new Map();
+
+  // ---------------------------------------------------------------- reading
+  async function open() {
+    const d = await doc.readDocument();
+    d.prefs = parsePrefs(d.properties);
+    return d;
+  }
+
+  // The document's style: {id, title} (its ID in Florilegium), or null when it has none yet.
+  async function styleNow() {
+    const { properties, extras } = await doc.readSettings();
+    const prefs = parsePrefs(properties);
+    const address = (prefs && prefs.style && prefs.style.id) || "";
+    if (!address) return null;
+    const kept = extras.style && extras.style.address === address ? extras.style : null;
+    const name = styleName(address) || address;
+    return kept ? { id: kept.name, title: kept.title } : { id: name, title: name };
+  }
+
+  // Where Florilegium must not write: Word for the web (document.js says why), and documents Zotero keeps in a way that
+  // isn't known here.
+  function refuse(d) {
+    doc.mustWrite();
+    if (d.prefs && d.prefs.problem) {
+      throw new Error(d.prefs.problem === "newer"
+        ? "This document's settings come from a newer Zotero than Florilegium knows. Nothing was changed."
+        : "This document's Zotero settings are from an old Zotero, or damaged. In Word's Zotero tab click Refresh once, then " +
+          "come back. Nothing was changed.");
+    }
+    if (d.prefs && d.prefs.prefs.fieldType === "Bookmark") {
+      throw new Error("This document keeps its Zotero citations as bookmarks, which Florilegium can't change. In Word's " +
+        "Zotero tab, open Document Preferences and store the citations as fields instead. Nothing was changed.");
+    }
+  }
+
+  // ---------------------------------------------------------------- styles
+  async function fetchStyle(name, address = null) {
+    const s = await library.style(base, name);
+    const own = unescapeXml((/<id>([^<]*)<\/id>/.exec(s.xml) || [])[1] || "").trim();
+    return { address: address || (s.parent || !own ? styleAddress(s.id) : own), name: s.id, title: s.title, xml: s.xml,
+      default_locale: s.default_locale || "" };
+  }
+
+  async function fetchLocale(style, wanted) {
+    const lang = style.default_locale || wanted || US;
+    if (lang === US) return null;
+    const { xml } = await library.locale(base, lang);
+    return { lang, xml };
+  }
+
+  // The document's style: the one it carries, if it is still the one its settings name, else from Florilegium.
+  async function styleOf(d) {
+    const address = d.prefs ? d.prefs.style.id : "";
+    const kept = d.extras.style;
+    if (kept && kept.xml && (!address || kept.address === address)) return { style: kept, locale: d.extras.locale || null };
+    const name = styleName(address);
+    if (address && !name) {
+      throw new Error("This document's style isn't in Zotero's collection, and the document doesn't carry it. Choose a style " +
+        "under This document.");
+    }
+    if (!address && d.citations.length) {
+      throw new Error("This document has citations but doesn't say in which style. Choose one under This document.");
+    }
+    if (!base) {
+      throw new Error(address
+        ? `This document's style (${name}) isn't stored in it yet. Start Florilegium, then try again: from then on the ` +
+          "document keeps its style."
+        : "This document has no citation style yet. Start Florilegium, then try again.");
+    }
+    let style;
+    try {
+      style = await fetchStyle(name || (await library.styles(base)).default, address || null);
+    } catch (err) {
+      if (!address) throw err;
+      throw new Error(`This document's style (${name}) isn't installed in Florilegium. Add it there under More styles…, or ` +
+        "choose another style here.");
+    }
+    return { style, locale: await fetchLocale(style, d.prefs ? d.prefs.style.locale : "") };
+  }
+
+  async function formatterFor({ style, locale }) {
+    const key = [style.address, style.xml.length, locale ? locale.lang : ""].join("|");
+    if (!formatters.has(key)) {
+      const locales = { [US]: await usEnglish() };
+      if (locale) locales[locale.lang] = locale.xml;
+      const lang = locale && !style.default_locale ? locale.lang : null;
+      formatters.set(key, makeDocumentFormatter({ id: style.address, xml: style.xml }, { locales, lang }));
+    }
+    return formatters.get(key);
+  }
+
+  // Zotero's settings and Florilegium's part, if they aren't in the document yet as they should be.
+  async function saveSettings(d, { style, locale }, formatter, listStyled) {
+    const old = d.prefs || newPrefs();
+    const prefs = { ...old, prefs: { ...old.prefs, fieldType: "Field" }, style: {
+      id: style.address,
+      locale: locale ? locale.lang : style.default_locale || (d.prefs && d.prefs.style.locale) || US,
+      hasBibliography: formatter.hasList,
+      bibliographyStyleHasBeenSet: old.style.bibliographyStyleHasBeenSet || listStyled,
+    } };
+    if (formatter.notes && !Number(prefs.prefs.noteType)) prefs.prefs.noteType = 1;
+    const properties = prefsProperties(prefs);
+    const extras = { style, locale };
+    const text = (list) => list.map((p) => `${p.key}=${p.value}`).sort().join("\n");
+    const changes = {};
+    if (text(properties) !== text(d.properties)) changes.properties = properties;
+    if (JSON.stringify(extras) !== JSON.stringify(d.extras)) changes.extras = extras;
+    if (Object.keys(changes).length) await doc.writeSettings(changes);
+  }
+
+  // ---------------------------------------------------------------- references
+  async function fetchItems(ids) {
+    const items = {};
+    const retracted = [];
+    const missing = [];
+    for (let i = 0; i < ids.length; i += 100) {
+      const r = await library.items(base, ids.slice(i, i + 100));
+      r.items.forEach((it) => { items[it.id] = itemForDocument(it); });
+      retracted.push(...(r.retracted || []));
+      missing.push(...(r.missing || []));
+    }
+    return { items, missing, retracted: retracted.map((id) => (items[id] || {}).title || id) };
+  }
+
+  // ---------------------------------------------------------------- Refresh
+  async function run(d, chosen, { answers, leaveBroken }) {
+    const formatter = await formatterFor(chosen);
+    let known = { items: {}, retracted: [] };
+    if (base) {
+      try { known = await fetchItems(idsToFetch(d.citations, d.lists)); } catch { /* go by what the document carries */ }
+    }
+    onProgress("Working out the citations…");
+    const plan = planRefresh({ citations: d.citations, lists: d.lists, formatter, library: known.items, answers });
+    const report = {
+      total: d.citations.length, references: plan.references, inNotes: d.citations.filter((c) => c.story !== "text").length,
+      lists: d.lists.length, other: d.other, style: chosen.style, shared: Boolean(styleName(chosen.style.address)),
+      questions: plan.questions, kept: plan.kept, broken: plan.broken, listProblems: plan.listProblems,
+      unprinted: plan.unprinted, twins: plan.twins, retracted: known.retracted, written: 0, listsWritten: 0, odd: [], stopped: false,
+    };
+    if (plan.broken.length && !leaveBroken) return { ...report, stopped: true };
+    const listStyle = !(d.prefs && d.prefs.style.bibliographyStyleHasBeenSet) && plan.lists.some((l) => l.runs);
+    await saveSettings(d, chosen, formatter, listStyle);
+    return { ...report, ...(await doc.applyPlan(d, plan, { onProgress, listStyle })) };
+  }
+
+  // `answers`: Map of a question's name -> "keep" or "replace"; `leaveBroken`: go on although some citations can't be read.
+  async function refresh({ answers = new Map(), leaveBroken = false } = {}) {
+    const d = await open();
+    refuse(d);
+    if (!d.citations.length) return { total: 0, lists: d.lists.length, other: d.other };
+    return run(d, await styleOf(d), { answers, leaveBroken });
+  }
+
+  // ---------------------------------------------------------------- the other buttons
+  async function insert(ids) {
+    const d = await open();
+    refuse(d);
+    const { items, missing } = await fetchItems(ids);
+    if (missing.length) throw new Error("Florilegium couldn't find some of these references.");
+    const chosen = await styleOf(d);
+    const formatter = await formatterFor(chosen);
+    if (formatter.notes && !(await doc.whereIsCursor()).note) {
+      throw new Error("This style puts citations in footnotes. In Word choose References > Insert Footnote, click in the new " +
+        "footnote, then Insert citation.");
+    }
+    await doc.insertCitation(citationOf(ids.map((id) => items[id]), d.citations));
+    await saveSettings(d, chosen, formatter, false);
+    return refresh();
+  }
+
+  async function changeStyle(name) {
+    const d = await open();
+    refuse(d);
+    const style = await fetchStyle(name);
+    const chosen = { style, locale: await fetchLocale(style, d.prefs ? d.prefs.style.locale : "") };
+    const { notes } = await formatterFor(chosen);
+    if (d.citations.length) {
+      let before = notes;
+      try { before = (await formatterFor(await styleOf(d))).notes; } catch { /* its old style isn't known */ }
+      if (before !== notes || (notes && d.citations.some((c) => c.story === "text"))) {
+        throw new Error(`"${style.title}" puts citations ${notes ? "in footnotes" : "in the text"}, and this document has ` +
+          `them ${notes ? "in the text" : "in footnotes"}. Florilegium can't move them yet; Zotero can (Document Preferences). ` +
+          "Nothing was changed.");
+      }
+    }
+    return run(d, chosen, { answers: new Map(), leaveBroken: false });
+  }
+
+  async function addList() {
+    const d = await open();
+    refuse(d);
+    const chosen = await styleOf(d);
+    const formatter = await formatterFor(chosen);
+    if (!formatter.hasList) throw new Error(`"${chosen.style.title}" has no reference list.`);
+    await doc.insertList();
+    await saveSettings(d, chosen, formatter, false);
+    return refresh();
+  }
+
+  async function openCitation() {
+    const at = await doc.citationAtCursor();
+    if (!at) throw new Error("Click in a citation in the text first, then Edit citation.");
+    return editModel(at.raw, at.text);
+  }
+
+  async function saveCitation(model) {
+    refuse(await open());
+    await doc.replaceCode(model, applyEdit(model));
+    return refresh();
+  }
+
+  return { connect: (address) => { base = address; }, open, styleNow, refresh, insert, changeStyle, addList,
+    openCitation, saveCitation };
+}
+
+// ------------------------------------------------------------------ what happened, in words: [{text, kind}]
+export function describe(r) {
+  const out = [];
+  const say = (text, kind = "") => out.push({ text, kind });
+  const quote = (list) => list.slice(0, 3).map((x) => `"${String(x.text || x).slice(0, 80)}"`).join(", ") +
+    (list.length > 3 ? ` and ${list.length - 3} more` : "");
+  const other = r.other || {};
+  if (!r.total) {
+    say(r.lists ? "No citations yet. The reference list fills in with your first one." : "No citations in this document yet.");
+  } else if (r.stopped) {
+    say(`Nothing was changed: ${some(r.broken.length, "citation")} can't be read, so the numbers could come out wrong. ` +
+      `${r.broken.slice(0, 3).map((b) => `"${b.text}": ${b.why}.`).join(" ")} Zotero may be able to repair it, or cite it ` +
+      "again.", "problem");
+    return out;
+  } else {
+    const changed = r.written || r.listsWritten ? "" : " Everything was already up to date.";
+    say(`${some(r.total, "citation")} of ${some(r.references, "reference")}` +
+      `${r.inNotes ? `, ${r.inNotes} in footnotes or endnotes` : ""}.${changed}`, "ok");
+  }
+  if (r.odd && r.odd.length) {
+    say(`Word shows something else than Florilegium wrote in ${some(r.odd.length, "place")}: ${quote(r.odd)}. Undo in Word ` +
+      "takes it back.", "problem");
+  }
+  if (r.broken && r.broken.length) say(`Left alone, can't be read: ${quote(r.broken)}.`, "problem");
+  if (r.questions && r.questions.length) {
+    say(`${some(r.questions.length, "citation was", "citations were")} changed by hand and left alone. Choose under Changed ` +
+      "by hand.", "problem");
+  }
+  if (r.kept && r.kept.length) {
+    say(`${some(r.kept.length, "citation keeps", "citations keep")} your own text: ${quote(r.kept)}.`);
+  }
+  if (r.unprinted && r.unprinted.length) {
+    say(`The style prints nothing for ${quote(r.unprinted)}, so its text stays.`, "problem");
+  }
+  for (const l of r.listProblems || []) say(`The reference list was left as it is: ${l.why}.`, "problem");
+  if (r.twins && r.twins.length) {
+    say(`Listed twice, cited from two libraries: ${quote(r.twins)}. To join them, replace one of the citations.`, "problem");
+  }
+  if (r.retracted && r.retracted.length) say(`Retracted: ${quote(r.retracted)}.`, "problem");
+  if (r.style && !r.shared) {
+    say("This style isn't in Zotero's collection: a coauthor needs its .csl file in Zotero to refresh this document.");
+  }
+  if (other.endnote) say(`${some(other.endnote, "EndNote citation")} left alone: only EndNote can change those.`);
+  if (other.temp) say(`${some(other.temp, "unfinished Zotero citation")} left alone.`);
+  return out;
+}

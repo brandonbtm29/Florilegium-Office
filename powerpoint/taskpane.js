@@ -1,9 +1,11 @@
-import { findFlorilegium } from "../shared/connection.js?v=0.2.1";
-import { ADDIN_VERSION } from "../shared/version.js?v=0.2.1";
-import { library, describe } from "../shared/library.js?v=0.2.1";
-import { makeFormatter } from "../shared/cite.js?v=0.2.1";
-import { styleInfo } from "../shared/citations.js?v=0.2.1";
-import * as deck from "./deck.js?v=0.2.1";
+import { findFlorilegium } from "../shared/connection.js?v=0.3.0";
+import { ADDIN_VERSION } from "../shared/version.js?v=0.3.0";
+import { library, describe } from "../shared/library.js?v=0.3.0";
+import { makeFormatter, withSuffixes } from "../shared/cite.js?v=0.3.0";
+import { styleInfo, markersOf } from "../shared/citations.js?v=0.3.0";
+import { itemForDocument } from "../shared/private.js?v=0.3.0";
+import { repairLines, statusLine } from "./messages.js?v=0.3.0";
+import * as deck from "./deck.js?v=0.3.0";
 
 /* global Office */
 
@@ -14,6 +16,9 @@ let base = null;                       // Florilegium's address, once found
 const chosen = new Map();              // id -> search result, ticked for the next citation
 let shown = [];                        // results on screen
 let busy = false;
+let searches = 0;                      // so a slow answer to an earlier search doesn't replace a later one
+let connected = false;                 // Florilegium answers and can be searched
+let canChooseMarkers = false;          // the presentation's style can cite by author and year
 
 Office.onReady(() => {
   const d = (Office.context && Office.context.diagnostics) || {};
@@ -25,12 +30,15 @@ Office.onReady(() => {
   $("refresh").addEventListener("click", () => guarded(() => refresh()));
   $("add-refs").addEventListener("click", () => guarded(addReferences));
   $("style").addEventListener("change", () => guarded(changeStyle));
+  $("markers").addEventListener("change", () => guarded(changeMarkers));
   $("links").checked = loadPref("links", true);
   $("links").addEventListener("change", () => savePref("links", $("links").checked));
   if (!deck.supported()) {
     setDeckStatus("This copy of PowerPoint is too old for citations (it needs the PowerPoint API 1.5).", "problem");
-    ["refresh", "add-refs"].forEach((id) => { $(id).disabled = true; });
   }
+  updateControls();
+  new ResizeObserver(fitResults).observe(document.body);
+  window.addEventListener("resize", fitResults);
   connect();
   guarded(showDeck, { quiet: true });
 });
@@ -68,12 +76,12 @@ async function connect() {
 }
 
 function enableLibrary(on) {
+  connected = on;
   $("search").disabled = !on;
   $("use-selection").disabled = !on;
-  $("style").disabled = !on;
   $("conn-dot").className = "dot " + (on ? "ok" : "problem");
   $("conn-dot").title = on ? "Connected to Florilegium" : "Not connected to Florilegium";
-  updateInsert();
+  updateControls();
 }
 
 function adviceFor(platform) {
@@ -88,20 +96,24 @@ function adviceFor(platform) {
 // ------------------------------------------------------------------ searching and choosing
 async function runSearch() {
   const text = $("search").value.trim();
+  const mine = ++searches;
   if (!base) return;
   if (!text) { render([]); return; }
   try {
-    render(await library.search(base, text, 25));
+    const results = await library.search(base, text, 25);
+    if (mine === searches) render(results);
   } catch (err) {
-    note(err.message, "problem");
+    if (mine === searches) note(err.message, "problem");
   }
 }
 
 async function useSelection() {
   const results = await library.selection(base);
-  if (!results.length) { note("Nothing is selected in Florilegium's window."); render([]); return; }
+  searches += 1;                                       // these are no search results
+  $("search").value = "";
   results.forEach((r) => chosen.set(r.id, r));
   render(results);
+  if (!results.length) note("Nothing is selected in Florilegium. Select references in its list, then click here again.");
 }
 
 function render(results) {
@@ -113,30 +125,71 @@ function render(results) {
     const box = document.createElement("input");
     box.type = "checkbox";
     box.checked = chosen.has(r.id);
-    box.setAttribute("aria-label", r.title || r.id);
+    box.setAttribute("aria-label", describe(r).title);
     const text = document.createElement("div");
     const d = describe(r);
-    const t = document.createElement("div"); t.className = "title"; t.textContent = d.title;
-    const m = document.createElement("div"); m.className = "meta"; m.textContent = d.line;
+    const t = document.createElement("div"); t.className = "title"; t.textContent = t.title = d.title;
+    const m = document.createElement("div"); m.className = "meta"; m.textContent = m.title = d.line;
     text.append(t, m);
     li.append(box, text);
     li.classList.toggle("chosen", box.checked);
     const toggle = (on) => {
       if (on) chosen.set(r.id, r); else chosen.delete(r.id);
-      box.checked = on; li.classList.toggle("chosen", on); updateInsert();
+      box.checked = on; li.classList.toggle("chosen", on); renderChosen();
     };
     box.addEventListener("change", () => toggle(box.checked));
     text.addEventListener("click", () => toggle(!chosen.has(r.id)));
     ul.append(li);
   }
   note(results.length || !$("search").value.trim() ? "" : "Nothing found.");
-  updateInsert();
+  $("how").hidden = results.length > 0;                // room for the results
+  renderChosen();
 }
 
-function updateInsert() {
+// The results take the height that the rest of the pane leaves, so nothing below them is pushed out of sight.
+function fitResults() {
+  const ul = $("results");
+  const rest = document.body.offsetHeight - ul.offsetHeight;
+  ul.style.maxHeight = `${Math.max(150, Math.floor(window.innerHeight - rest))}px`;
+}
+
+// Everything ticked, whatever the search shows now, with a button to take it out again.
+function renderChosen() {
+  const ul = $("chosen-list");
+  ul.textContent = "";
+  for (const r of chosen.values()) {
+    const d = describe(r);
+    const by = `${r.creator || "Unknown"}${r.year ? ` (${r.year})` : ""}`;
+    const li = document.createElement("li");
+    const what = document.createElement("span"); what.className = "what"; what.title = `${d.title}\n${d.line}`;
+    const who = document.createElement("span"); who.className = "who"; who.textContent = by;
+    what.append(who, ` ${d.title}`);
+    const remove = document.createElement("button");
+    remove.type = "button"; remove.textContent = "×";
+    remove.setAttribute("aria-label", `Remove ${by} ${d.title}`);
+    remove.addEventListener("click", () => {
+      const next = li.nextElementSibling || li.previousElementSibling;
+      const at = next ? [...ul.children].indexOf(li) : -1;
+      chosen.delete(r.id);
+      render(shown);
+      const buttons = $("chosen-list").querySelectorAll("button");          // keep the keyboard where it was
+      if (at >= 0) buttons[Math.min(at, buttons.length - 1)].focus(); else $("search").focus();
+    });
+    li.append(what, remove);
+    ul.append(li);
+  }
+  $("chosen").hidden = !chosen.size;
+  updateControls();
+}
+
+function updateControls() {
   const n = chosen.size;
-  $("insert").disabled = !base || !n || busy;
+  const works = deck.supported();
+  $("insert").disabled = !connected || !n || busy || !works;
   $("insert").textContent = n > 1 ? `Insert citation (${n} references)` : "Insert citation";
+  $("refresh").disabled = $("add-refs").disabled = busy || !works;
+  $("style").disabled = !connected || busy || !works;
+  $("markers").disabled = !canChooseMarkers || busy || !works;
 }
 
 // ------------------------------------------------------------------ citing
@@ -146,18 +199,20 @@ async function insert() {
   const need = ids.filter((id) => !data.items[id]);
   if (need.length) {
     const r = await library.items(base, need);
-    r.items.forEach((it) => { data.items[it.id] = it; });
+    r.items.forEach((it) => { data.items[it.id] = itemForDocument(it); });
     if (r.missing && r.missing.length) throw new Error("Florilegium couldn't find some of these references.");
   }
   if (!data.style) {
     const list = await library.styles(base);
     Object.assign(data, await styleData(list.default));
+    data.markers = markersOf(data.style.xml);
   }
   await deck.writeDeckData(data);
-  await deck.insertCitation(ids);
+  const place = await deck.insertCitation(ids, { items: data.items, links: $("links").checked });
   chosen.clear();
   render(shown);
   await refresh(data);
+  await deck.cursorAfter(place);
 }
 
 async function styleData(id) {
@@ -177,52 +232,58 @@ async function changeStyle() {
   const id = $("style").value;
   if (!id || !base) return;
   const data = await deck.readDeckData();
+  const could = data.style && markersOf(data.style.xml) === "author-year";
   Object.assign(data, await styleData(id));
+  // The style decides, except that numbers chosen with one author-year style stay with the next.
+  const own = markersOf(data.style.xml);
+  if (own === "numbers" || !could) data.markers = own;
   await deck.writeDeckData(data);
   await refresh(data);
 }
 
+async function changeMarkers() {
+  const data = await deck.readDeckData();
+  if (!data.style) return;
+  data.markers = $("markers").value;
+  await deck.writeDeckData({ markers: data.markers });
+  await refresh(data);
+}
+
+// "numbers" or "author-year". A presentation from before 0.3.0 doesn't say: it has numbers.
+const markersIn = (data) => (data.markers === "author-year" && data.style && markersOf(data.style.xml) === "author-year"
+  ? "author-year" : "numbers");
+
 async function refresh(data) {
   data = data || await deck.readDeckData();
-  if (base) {                         // fill in any cited reference the deck doesn't carry yet
-    const missing = (await deck.citedIds()).filter((id) => !data.items[id]);
-    if (missing.length) {
-      try {
-        const r = await library.items(base, missing);
-        r.items.forEach((it) => { data.items[it.id] = it; });
-        await deck.writeDeckData({ items: data.items });
-      } catch { /* refresh with what the deck has */ }
-    }
-  }
+  const { items } = data;
   const short = await formatter("slide-short", await shortStyle(), null);
-  const listStyle = data.style ? await formatter(data.style.id, data.style.xml, data.locale) : short;
-  const numeric = data.style ? (data.style.format === "numeric" || styleInfo(data.style.xml).numeric) : false;
+  const list = data.style ? await formatter(data.style.id, data.style.xml, data.locale) : short;
+  const byName = markersIn(data) === "author-year";
   const r = await deck.refresh({
-    items: data.items,
-    footerEntries: (ids) => short.entries(ids, data.items),
-    listEntries: (ids) => listStyle.entries(ids, data.items),
-    numeric,
+    items,
+    footerEntries: (ids) => short.rich(ids, byName ? withSuffixes(ids, items, list.suffixes(ids, items)) : items),
+    listEntries: (ids) => list.rich(ids, items),
+    numeric: data.style ? (data.style.format === "numeric" || styleInfo(data.style.xml).numeric) : false,
     links: $("links").checked,
+    authorYear: byName ? { cite: (clusters, ids) => list.cite(clusters, ids, items), order: (ids) => list.order(ids, items) } : null,
+    // References the file doesn't carry yet, such as those of a slide from another presentation.
+    fill: base ? async (ids) => (await library.items(base, ids)).items : null,
   });
-  const parts = [r.references ? `${r.references} reference${r.references === 1 ? "" : "s"} on ${r.slides} ` +
-    `slide${r.slides === 1 ? "" : "s"}.` : "No citations yet."];
-  let kind = "ok";
-  for (const m of r.mismatches) {
-    kind = "problem";
-    parts.push(`Slide ${m.slide}: ${m.markers} citation marker(s) but ${m.stored} stored. A marker was deleted or ` +
-      "typed by hand; numbers there may be off.");
-  }
-  if (r.changedMeanwhile.length) {
-    kind = "problem";
-    parts.push(`Slide ${r.changedMeanwhile.join(", ")} changed while Refresh was running and was left alone. Click ` +
-      "Refresh again.");
-  }
-  if (r.missing.length) {
-    kind = "problem";
-    parts.push(`${r.missing.length} cited reference(s) aren't stored in this file. Open Florilegium and Refresh.`);
-  }
-  setDeckStatus(parts.join(" "), kind);
+  const status = statusLine(r);
+  setDeckStatus(status.text, status.problem ? "problem" : "ok");
+  showRepairs(repairLines(r, items));
   await showDeck(data);
+}
+
+function showRepairs(lines) {
+  const ul = $("repairs");
+  ul.textContent = "";
+  for (const l of lines) {
+    const li = document.createElement("li");
+    li.textContent = l.text; li.className = l.problem ? "problem" : "";
+    ul.append(li);
+  }
+  ul.hidden = !lines.length;
 }
 
 async function addReferences() {
@@ -241,17 +302,16 @@ async function fetchText(path) {
   return r.text();
 }
 async function shortStyle() {
-  shortXml = shortXml || await fetchText("../styles/slide-short.csl?v=0.2.1");
+  shortXml = shortXml || await fetchText("../styles/slide-short.csl?v=0.3.0");
   return shortXml;
 }
+async function localesFor(locale) {
+  enUS = enUS || await fetchText("../vendor/locales-en-US.xml?v=0.3.0");
+  return { "en-US": enUS, ...(locale && locale.lang && locale.xml ? { [locale.lang]: locale.xml } : {}) };
+}
 async function formatter(key, xml, locale) {
-  enUS = enUS || await fetchText("../vendor/locales-en-US.xml?v=0.2.1");
   const k = `${key}|${locale ? locale.lang : ""}|${xml.length}`;
-  if (!formatters.has(k)) {
-    const locales = { "en-US": enUS };
-    if (locale && locale.lang && locale.xml) locales[locale.lang] = locale.xml;
-    formatters.set(k, makeFormatter(xml, { locales }));
-  }
+  if (!formatters.has(k)) formatters.set(k, makeFormatter(xml, { locales: await localesFor(locale) }));
   return formatters.get(k);
 }
 
@@ -279,21 +339,53 @@ async function showDeck(data) {
     setDeckStatus(n ? `This file carries ${n} reference${n === 1 ? "" : "s"}` +
       (data.style ? ` and the style ${data.style.title}.` : ".") : "No citations in this presentation yet.");
   }
+  if (data.style && !connected) {                       // no list of styles to choose from: show the file's own
+    const o = document.createElement("option");
+    o.value = data.style.id; o.textContent = data.style.title;
+    $("style").replaceChildren(o);
+  }
+  await showMarkers(data);
   showDetails(data);
+}
+
+const SAMPLE = { type: "article-journal", title: "Sample", issued: { "date-parts": [[2020]] },
+  author: [{ family: "Kim", given: "J." }, { family: "Lee", given: "M." }, { family: "Park", given: "S." }] };
+
+async function showMarkers(data) {
+  canChooseMarkers = Boolean(data.style) && markersOf(data.style.xml) === "author-year";
+  $("markers").value = markersIn(data);
+  let example = "(Kim et al., 2020)";
+  if (canChooseMarkers) {                              // the style's own way of citing
+    try {
+      const f = makeFormatter(data.style.xml, { locales: await localesFor(data.locale) });
+      example = f.cite([["S"]], ["S"], { S: SAMPLE })[0] || example;
+    } catch { /* the usual example will do */ }
+  }
+  $("markers").options[1].textContent = `Author and year: ${example}`;
+  const why = data.style && !canChooseMarkers;
+  $("markers-note").textContent = why ? "This style numbers its citations. For author and year, choose a style such as APA." : "";
+  $("markers-note").hidden = !why;
+  updateControls();
 }
 
 // ------------------------------------------------------------------ little helpers
 async function guarded(fn, { quiet = false } = {}) {
   if (busy && !quiet) return;
-  if (!quiet) { busy = true; updateInsert(); document.body.style.cursor = "progress"; }
+  if (!quiet) { busy = true; updateControls(); document.body.style.cursor = "progress"; }
   try {
     await fn();
   } catch (err) {
     const msg = (err && err.message) || String(err);
-    if (!quiet) setDeckStatus(msg, "problem");
+    if (!quiet) {
+      setDeckStatus(msg, "problem");
+      if (err && err.repairs && err.repairs.length) {   // Refresh stopped halfway: say what it had already changed
+        const { items } = await deck.readDeckData().catch(() => ({ items: {} }));
+        showRepairs(repairLines({ repairs: err.repairs }, items));
+      }
+    }
     console.error(err);
   } finally {
-    if (!quiet) { busy = false; updateInsert(); document.body.style.cursor = ""; }
+    if (!quiet) { busy = false; updateControls(); document.body.style.cursor = ""; }
   }
 }
 
@@ -322,7 +414,8 @@ function showDetails(data) {
   if (lastResult) for (const t of lastResult.tried) lines.push(`${t.base}: ${t.ok ? "OK" : t.error} (${t.ms} ms)`);
   if (data) {
     lines.push(`This file: ${Object.keys(data.items).length} stored reference(s); style ` +
-      `${data.style ? data.style.id : "none yet"}${data.locale ? " (" + data.locale.lang + ")" : ""}`);
+      `${data.style ? data.style.id : "none yet"}${data.locale ? " (" + data.locale.lang + ")" : ""}; markers ` +
+      `${data.markers || "numbers (not set)"}`);
   }
   $("details-text").textContent = lines.join("\n");
 }

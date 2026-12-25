@@ -33,9 +33,11 @@ export const library = {
   locale: (base, lang, opts) => get(base, `/api/locale?lang=${q(lang)}`, opts),
 };
 
-// "Kim and Lee (2020) · Water Research" for a search result.
+// "Kim and Lee (2020) · Water Research" for a search result. Titles come with their markup (CO<sub>2</sub>), which a
+// list shows without.
 export function describe(r) {
   const who = r.creator || "Unknown";
   const year = r.year ? ` (${r.year})` : "";
-  return { title: r.title || "(no title)", line: `${who}${year}${r.container ? " · " + r.container : ""}` };
+  const title = String(r.title || "").replace(/<\/?(?:i|b|em|strong|sub|sup|sc|span)\b[^>]*>/gi, "");
+  return { title: title || "(no title)", line: `${who}${year}${r.container ? " · " + r.container : ""}` };
 }

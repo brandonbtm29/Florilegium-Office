@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Florilegium</title>
-  <link rel="stylesheet" href="taskpane.css?v=0.2.1">
+  <link rel="stylesheet" href="taskpane.css?v=0.3.0">
   <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
-  <script type="module" src="taskpane.js?v=0.2.1"></script>
+  <script type="module" src="taskpane.js?v=0.3.0"></script>
 </head>
 <body>
   <header>
@@ -30,20 +30,31 @@
     <button id="use-selection" type="button" class="link" disabled>Use what's selected in Florilegium</button>
     <ul id="results" aria-label="Results"></ul>
     <p id="results-note" class="hint" hidden></p>
+    <div id="chosen" hidden>
+      <h3 id="chosen-title">Chosen for the next citation</h3>
+      <ul id="chosen-list" aria-labelledby="chosen-title"></ul>
+    </div>
     <button id="insert" type="button" class="primary" disabled>Insert citation</button>
-    <p class="hint">Click in a slide's text where the citation goes, tick one or more references, then Insert.</p>
+    <p id="how" class="hint">Click in a slide's text where the citation goes, tick one or more references, then Insert.</p>
   </section>
 
   <section id="deck" class="card">
     <h2>This presentation</h2>
-    <label for="style">Style of the References slide</label>
+    <label for="style">Citation style</label>
     <select id="style" disabled><option value="">(set when you first cite)</option></select>
+    <label for="markers">Citations in the text</label>
+    <select id="markers" disabled>
+      <option value="numbers">Numbers: [1]</option>
+      <option value="author-year">Author and year: (Kim et al., 2020)</option>
+    </select>
+    <p id="markers-note" class="hint" hidden></p>
     <label class="check"><input id="links" type="checkbox" checked> Link citations to the papers (DOI)</label>
     <div class="buttons">
       <button id="refresh" type="button">Refresh</button>
       <button id="add-refs" type="button">Add References slide</button>
     </div>
     <p id="deck-status" class="hint" aria-live="polite"></p>
+    <ul id="repairs" aria-label="What Refresh found changed" hidden></ul>
   </section>
 
   <details id="details">

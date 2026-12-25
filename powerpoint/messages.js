@@ -1,0 +1,44 @@
+// What the pane says after a Refresh, in plain words. No Office here, so it can be tested.
+
+import { shortName } from "../shared/cite.js?v=0.3.0";
+
+const count = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+const list = (names, word) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} ${word} ${names[names.length - 1]}`);
+
+// One line per thing Refresh found changed by hand. `problem`: the person has something to check.
+export function repairLines({ repairs = [], gone = [], cited = [] }, items) {
+  const name = (id) => shortName(items[id]);
+  const names = (ids, word = "and") => list([...new Set(ids.map(name))], word);
+  const lines = repairs.map((r) => {
+    const say = (text, problem = false) => ({ text: `Slide ${r.slide}: ${text}`, problem });
+    if (r.kind === "dropped") {
+      const shown = r.was && r.was !== "[?]" ? ` ${r.was}` : "";
+      const marker = `the marker${shown}${/\p{L}/u.test(shown) ? "" : ` for ${names(r.ids)}`}`;
+      return r.ids.every((id) => cited.includes(id))
+        ? say(`${marker} isn't in this text box any more. It's still cited elsewhere in the presentation.`)
+        : say(`${marker} isn't in the text any more, so that citation was taken out. To put it back, insert it again.`, true);
+    }
+    if (r.kind === "restored") return say(`“${r.was}” was changed by hand. It's ${r.now} again.`);
+    if (r.kind === "words") return say(`the words “${r.was}” were typed over a citation. They stay, and ${r.now} now comes after them.`);
+    if (r.kind === "unsure") {
+      return say(`a marker was deleted, and Florilegium can't tell whether “${r.was}” is ${names(r.ids, "or")}. It was left as it is: ` +
+        "delete it and insert the citation again.", true);
+    }
+    return say(`“${r.was}” looks like a citation but has no reference behind it. It was left as it is.`);
+  });
+  if (gone.length) lines.push({ text: `No longer cited in this presentation: ${names(gone)}.`, problem: true });
+  return lines;
+}
+
+// The line above them: what the presentation cites now, and what stands in the way.
+export function statusLine(r) {
+  const parts = [r.references ? `${count(r.references, "reference")} on ${count(r.slides, "slide")}.` : "No citations yet."];
+  if (r.changedMeanwhile.length) {
+    parts.push(`Slide ${r.changedMeanwhile.join(", ")} changed while Refresh was running and was left alone. Click Refresh again.`);
+  }
+  if (r.missing.length) {
+    parts.push(`${count(r.missing.length, "cited reference isn't", "cited references aren't")} stored in this file. ` +
+      "Open Florilegium and Refresh.");
+  }
+  return { text: parts.join(" "), problem: r.changedMeanwhile.length > 0 || r.missing.length > 0 };
+}

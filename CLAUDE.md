@@ -10,12 +10,34 @@ for everyone who has the add-in**.
 - No build step: plain HTML, CSS and ES modules. Office.js from `https://appsforoffice.microsoft.com/lib/1/hosted/office.js`.
 - The add-in talks only to Florilegium on 127.0.0.1 (HTTPS 23121, then http 23120). Library data stays on the computer.
 - Documents must keep working without Florilegium or the add-in: the presentation carries the cited references'
-  CSL-JSON and the style.
-- Tests: `node --test 'tests/*.test.mjs'` (pure logic only; no Office in tests). Node 22 doesn't take a bare folder.
+  CSL-JSON and the style. Never the person's own remarks: every item goes through `shared/private.js` before it is stored.
+- Tests: `node --test 'tests/*.test.mjs'`. No Office in tests: `tests/fake-powerpoint.mjs` stands in for PowerPoint, on
+  the desktop and on the web, and follows Office.js's load-and-sync rules. Node 22 doesn't take a bare folder.
+- PowerPoint for the web draws a change to a slide that isn't open on the open one. Everything that changes a text box
+  goes through `refresh` in `powerpoint/deck.js`, which opens the slide first; the tests fail on any other write.
 - Commits are SSH-signed (configured globally). Never force-push `main` or move a pushed tag.
 
+## Where things are
+- `shared/` has no Office in it: `citations.js` (tags, markers, numbering, lines), `markers.js` (finding citations again
+  after hand edits), `rich.js` (italics and bold as pieces of text), `cite.js` (citeproc), `library.js` and
+  `connection.js` (Florilegium).
+- `powerpoint/`: `deck.js` (the presentation), `messages.js` (what the pane says), `taskpane.*` (the pane).
+- `word/`: `zotero.js` (Zotero's field format), `richtext.js`, `cite.js` (citeproc), `plan.js` (what a Refresh writes),
+  `document.js` (the only file with Word API calls), `session.js` (what the buttons do), `taskpane.*`. Hand test:
+  `word/CHECK.md`. Tests use `tests/word-fake.mjs`.
+
+## Check in real PowerPoint before a release (web, Mac, Windows)
+The stand-in can't show these; do them on the web first, with several slides, and look at every slide afterwards.
+1. Links read back: `textRange.hyperlinks` with the part after `#`, and where they start, also after a Greek letter.
+2. Italics, bold and subscripts land on the right letters in a footer and a References list of several lines.
+3. A second Refresh changes nothing (no flashing slides, nothing to undo).
+4. Changing the style between numbers and author-year with the citations on slides that aren't open.
+5. Delete, edit and type over markers; duplicate a slide; copy a text box; paste a sentence into another box; group a box.
+6. After Insert, typing goes behind the marker, and the new words aren't part of its link.
+7. A presentation from 0.2.1: Refresh keeps its numbers and formats its lines.
+
 ## Versions and releases
-- Version in three places, kept equal: `shared/version.js`, `<Version>` in `manifest/powerpoint.xml` (X.Y.Z.0) and
+- Version kept equal in: `shared/version.js`, `<Version>` in both manifests (X.Y.Z.0) and
   CHANGELOG.md (dated entry, written for Brandon).
-- Bump the `?v=` query strings in the HTML files on each release, so Office doesn't keep old files from its cache.
+- Bump the `?v=` query strings in the HTML files and in every import on each release (`tests/version.test.mjs` checks), so Office doesn't keep old files from its cache.
 - Tag `vX.Y.Z` on `main` and push the tag.

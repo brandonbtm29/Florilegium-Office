@@ -1,0 +1,487 @@
+// Reads and changes the open Word document (Word JavaScript API). What the fields hold is in zotero.js, what a Refresh
+// has to write in plan.js; this file only finds the fields and writes what it is told.
+//
+// Rules it keeps, because a damaged dissertation is worse than a stale number:
+// - It writes only in Word on a Mac or a PC. In Word for the web, setting the text of an Addin field can throw and freeze
+//   the document (office-js #4891, open in December 2026), so there it only reads.
+// - Fields are fetched again in every Word.run and after every step; none is kept from one run to the next.
+// - Before writing it checks that the document is still what the plan was made from. The first change is written alone,
+//   read back, and only if Word took it do the others follow. At the end everything is read back once more.
+// - Track Changes is paused while it writes: with it on, a field shows its old and new text together, and Zotero then
+//   takes every citation for one changed by hand.
+
+import { EXTRAS_NS, PREF_KEY, citationCode, extrasXml, fieldKind, listCode, parseExtras } from "./zotero.js?v=0.3.0";
+import { FLAGS, sameText } from "./richtext.js?v=0.3.0";
+
+/* global Office, Word */
+
+const BATCH = 20;                                      // citations written per round trip
+const LIST_BATCH = 150;                                // pieces of text of the reference list per round trip
+export const EMPTY_LIST_TEXT = "{Bibliography}";       // what Zotero shows in a list that has nothing to list yet
+
+// ------------------------------------------------------------------ what this Word can do
+export function support() {
+  const { requirements, platform } = Office.context;
+  const is = (name) => platform === ((Office.PlatformType || {})[name] || name);
+  if (!requirements.isSetSupported("WordApi", "1.5")) {
+    return { read: false, write: false, why: "This Word is too old for citations. It needs Microsoft 365 or Word 2024: " +
+      "version 2302 or later on Windows, 16.70 or later on a Mac. Nothing in this document is changed." };
+  }
+  if (is("Mac") || is("PC")) return { read: true, write: true, why: "" };
+  if (is("OfficeOnline")) {
+    return { read: true, write: false, why: "Word for the web can't change citations safely yet: a known Microsoft bug can " +
+      "freeze the document. Your citations are safe here and you can keep writing. To cite, edit or refresh, open " +
+      "this document in Word on your computer." };
+  }
+  return { read: true, write: false, why: "Citations can be changed in Word on a Mac or a PC. Here the pane only shows them." };
+}
+export function mustWrite() {
+  const s = support();
+  if (!s.write) throw new Error(s.why);
+}
+
+// ------------------------------------------------------------------ finding the fields
+// Every citation and reference list, in document order: {citations, lists} of {raw, text, noteIndex, story, field, at},
+// and how many fields of other kinds matter here. A citation in a footnote counts where the footnote's number stands.
+async function collect(context) {
+  const body = context.document.body;
+  body.fields.load("items/code");
+  const notes = [body.footnotes, body.endnotes];
+  notes.forEach((n) => n.load("items/type"));
+  await context.sync();
+  const inNotes = notes.map((n) => n.items.map((note) => {
+    const fields = note.body.fields;
+    fields.load("items/code");
+    return { note, fields };
+  }));
+  if (inNotes.flat().length) await context.sync();
+
+  const other = { endnote: 0, temp: 0 };
+  const records = (fields, story, noteIndex, at) => fields.items.map((field) => {
+    const kind = fieldKind(field.code);
+    if (kind === "endnote" || kind === "temp") { other[kind] += 1; return null; }
+    if (!kind) return null;
+    field.result.load("text");
+    return { kind, field, raw: field.code, story, noteIndex, at: at || field.result };
+  }).filter(Boolean);
+  let all = records(body.fields, "text", 0, null);
+  const later = inNotes.map((list, k) => list.flatMap(({ note, fields }, i) => (
+    records(fields, k ? "endnote" : "footnote", i + 1, note.reference))));
+  await context.sync();
+  for (const list of later) all = await merge(context, all, list);
+  all.forEach((r) => { r.text = r.field.result.text; });
+  return { citations: all.filter((r) => r.kind === "citation"), lists: all.filter((r) => r.kind === "bibliography"), other };
+}
+
+// Puts `movers` (in order) among `fixed` (in order) by where they stand in the text. All are looked up at once by halving,
+// so it takes about nine round trips for 500 citations.
+async function merge(context, fixed, movers) {
+  if (!movers.length || !fixed.length) return fixed.concat(movers);
+  const look = movers.map((m) => ({ m, lo: 0, hi: fixed.length }));
+  while (look.some((x) => x.lo < x.hi)) {
+    const asked = look.filter((x) => x.lo < x.hi).map((x) => {
+      const mid = (x.lo + x.hi) >> 1;
+      return { x, mid, where: x.m.at.compareLocationWith(fixed[mid].at) };
+    });
+    await context.sync();
+    for (const { x, mid, where } of asked) {
+      if (/^(Before|AdjacentBefore|OverlapsBefore)$/.test(where.value)) x.hi = mid; else x.lo = mid + 1;
+    }
+  }
+  const out = [];
+  let k = 0;
+  for (let i = 0; i <= fixed.length; i++) {
+    while (k < look.length && look[k].lo <= i) out.push(look[k++].m);
+    if (i < fixed.length) out.push(fixed[i]);
+  }
+  return out;
+}
+
+const plain = ({ raw, text, noteIndex, story }) => ({ raw, text, noteIndex, story });
+
+async function settings(context) {
+  const props = context.document.properties.customProperties;
+  props.load("items/key,items/value");
+  const parts = context.document.customXmlParts.getByNamespace(EXTRAS_NS);
+  parts.load("items/id");
+  await context.sync();
+  const xml = parts.items.length ? parts.items[0].getXml() : null;
+  if (xml) await context.sync();
+  return {
+    properties: props.items.filter((p) => String(p.key).toUpperCase().startsWith(PREF_KEY + "_"))
+      .map((p) => ({ key: p.key, value: String(p.value) })),
+    extras: parseExtras(xml ? xml.value : ""),
+  };
+}
+export const readSettings = () => Word.run(settings);
+
+// What the document holds: {citations, lists, other, properties, extras}, all plain data.
+export async function readDocument() {
+  return Word.run(async (context) => {
+    const kept = await settings(context);
+    const { citations, lists, other } = await collect(context);
+    return { citations: citations.map(plain), lists: lists.map(plain), other, ...kept };
+  });
+}
+
+// ------------------------------------------------------------------ settings
+// Zotero's settings (custom properties, see prefsProperties in zotero.js) and Florilegium's own part.
+export async function writeSettings({ properties, extras }) {
+  mustWrite();
+  await Word.run(async (context) => {
+    const props = context.document.properties.customProperties;
+    props.load("items/key");
+    const parts = context.document.customXmlParts.getByNamespace(EXTRAS_NS);
+    parts.load("items/id");
+    await context.sync();
+    if (properties) {
+      const wanted = new Set(properties.map((p) => p.key));
+      props.items.filter((p) => /^ZOTERO_PREF_\d+$/i.test(p.key) && !wanted.has(p.key)).forEach((p) => p.delete());
+      properties.forEach((p) => props.add(p.key, p.value));
+    }
+    if (extras) {
+      if (parts.items.length) parts.items[0].setXml(extrasXml(extras));
+      else context.document.customXmlParts.add(extrasXml(extras));
+      parts.items.slice(1).forEach((p) => p.delete());
+    }
+    await context.sync();
+  });
+}
+
+// ------------------------------------------------------------------ writing
+async function untracked(context, work) {
+  const doc = context.document;
+  doc.load("changeTrackingMode");
+  await context.sync();
+  const mode = doc.changeTrackingMode;
+  if (!mode || mode === "Off") return work();
+  doc.changeTrackingMode = "Off";
+  await context.sync();
+  let result;
+  let failed = null;
+  try { result = await work(); } catch (err) { failed = err; }
+  try {
+    doc.changeTrackingMode = mode;
+    await context.sync();
+  } catch {
+    failed = new Error(`${failed ? failed.message + " " : ""}Track Changes was paused and couldn't be turned on again: ` +
+      "turn it on in Word's Review tab.");
+  }
+  if (failed) throw failed;
+  return result;
+}
+
+const FONT = { i: "italic", b: "bold", sup: "superscript", sub: "subscript", sc: "smallCaps", u: "underline" };
+
+// Replaces the text of `range` with `runs`, or adds them after `piece`, the last piece written before. A new piece takes
+// over the format of the one before it, so only the differences are set and the document's own font stays. `before`: the
+// formats the text in front (or the old text) has. Returns the last piece.
+function writeRuns(range, runs, before, piece = null) {
+  const smallCaps = Office.context.requirements.isSetSupported("WordApiDesktop", "1.3");
+  let last = before;
+  for (const run of runs) {
+    piece = piece ? piece.insertText(run.text, "End") : range.insertText(run.text, "Replace");
+    for (const f of FLAGS) {
+      if (Boolean(run[f]) === Boolean(last[f]) || (f === "sc" && !smallCaps)) continue;
+      piece.font[FONT[f]] = f === "u" ? (run.u ? "Single" : "None") : Boolean(run[f]);
+    }
+    last = run;
+  }
+  return piece;
+}
+const anyOf = (runs) => Object.fromEntries(FLAGS.map((f) => [f, runs.some((r) => r[f])]));
+
+const bare = (s) => String(s || "").replace(/[\s\u00a0\u200b\u200e\u200f\u0000-\u001f]+/g, "");
+const sameCode = (a, b) => String(a || "").trim() === String(b || "").trim();
+const unchanged = (now, then) => now.length === then.length &&
+  now.every((r, i) => sameCode(r.raw, then[i].raw) && r.text === then[i].text);
+const MOVED = "The document changed while Florilegium was working on it, so it stopped. Click Refresh again.";
+
+// Writes a plan (planRefresh in plan.js) made from `seen` (readDocument). Returns {written, listsWritten, odd: [{text,
+// wanted}]}: `odd` is where Word shows something else than it was given.
+export async function applyPlan(seen, plan, { onProgress = () => {}, listStyle = false } = {}) {
+  mustWrite();
+  if (!plan.citations.length && !plan.lists.length) return { written: 0, listsWritten: 0, odd: [] };
+  const latest = plan.citations.slice().sort((a, b) => b.index - a.index);    // from the end of the document
+  const first = latest.find((w) => w.runs && w.runs.length > 1) || latest.find((w) => w.runs) || latest[0];
+  const steps = first ? [[first], latest.filter((w) => w !== first)].filter((s) => s.length) : [];
+
+  return Word.run(async (context) => {
+    const holds = seen.citations.map(plain);           // what the citations should be, step by step
+    let now = await collect(context);
+    if (!unchanged(now.citations, holds) || !unchanged(now.lists, seen.lists)) throw new Error(MOVED);
+
+    return untracked(context, async () => {
+      const odd = [];
+      let done = 0;
+      for (const step of steps) {
+        for (let i = 0; i < step.length; i += BATCH) {
+          const some = step.slice(i, i + BATCH);
+          if (i) {                                     // the person may have typed in one of them since they were read
+            some.forEach((w) => now.citations[w.index].field.result.load("text"));
+            await context.sync();
+            if (some.some((w) => now.citations[w.index].field.result.text !== holds[w.index].text)) throw new Error(MOVED);
+          }
+          for (const w of some) {
+            const { field } = now.citations[w.index];
+            if (w.code) field.code = w.code;
+            if (w.runs) writeRuns(field.result, w.runs, anyOf(w.before));
+          }
+          await context.sync();
+          done += some.length;
+          onProgress(`Writing citations: ${done} of ${plan.citations.length}…`);
+        }
+        now = await collect(context);
+        const wrong = await check(context, now, step, holds);
+        if (step === steps[0] && wrong.length) {
+          const [{ text, wanted }] = wrong;
+          throw new Error(`Word didn't take the change of a citation: ${text === wanted ? "its data isn't stored as written"
+            : `it shows "${text}" where Florilegium wrote "${wanted}"`}. No other citation was changed. Undo in Word takes ` +
+            "it back.");
+        }
+        odd.push(...wrong);
+      }
+
+      for (const w of plan.lists.slice().sort((a, b) => b.index - a.index)) {
+        const { text } = seen.lists[w.index];
+        await writeList(context, now.lists[w.index].field, w, text, listStyle ? plan.layout : null, onProgress);
+      }
+      if (plan.lists.length) {
+        now = await collect(context);
+        if (now.citations.length !== holds.length || now.lists.length !== seen.lists.length) throw lost(holds, now);
+        for (const w of plan.lists.filter((x) => x.runs)) {
+          const { text } = now.lists[w.index];
+          if (bare(text) !== bare(w.text)) odd.push({ list: true, text, wanted: w.text });
+        }
+      }
+      return { written: plan.citations.length, listsWritten: plan.lists.length, odd };
+    });
+  });
+}
+
+const lost = (holds, now) => new Error(`The document had ${holds.length} citations and now has ${now.citations.length}. ` +
+  "Undo in Word takes the last changes back. Nothing more was written.");
+
+// Compares what Word holds with what was written, and brings `holds` up to date. If Word changed a character on its way in
+// (a kind of space, say), the citation's note of its own text is corrected, so Zotero doesn't take it for a change by hand.
+async function check(context, now, step, holds) {
+  if (now.citations.length !== holds.length) throw lost(holds, now);
+  const written = new Map(step.map((w) => [w.index, w]));
+  if (now.citations.some((r, i) => !written.has(i) && !unchanged([r], [holds[i]]))) throw new Error(MOVED);
+  const odd = [];
+  let fixed = false;
+  for (const w of step) {
+    const r = now.citations[w.index];
+    const wanted = w.runs ? w.runs.map((x) => x.text).join("") : w.text;
+    if (bare(r.text) !== bare(wanted) || (w.code && !sameCode(r.raw, w.code))) {
+      odd.push({ text: r.text, wanted });
+    } else if (w.runs && r.text !== w.data.properties.plainCitation) {
+      w.data.properties.plainCitation = r.text;
+      r.raw = citationCode(w.data);
+      r.field.code = r.raw;
+      fixed = true;
+    }
+    holds[w.index] = plain(r);
+  }
+  if (fixed) await context.sync();
+  return odd;
+}
+
+// The reference list. Paragraph marks at the end of the old text stay: in lists Zotero made, the last one belongs to the
+// list, and without it the text after the list would join its last entry.
+async function writeList(context, field, w, old, layout, onProgress) {
+  if (w.code) field.code = w.code;
+  if (!w.runs) { await context.sync(); return; }
+  const result = field.result;
+  const firstParagraph = result.paragraphs.getFirst();
+  firstParagraph.load("style");
+  await context.sync();
+  const { style } = firstParagraph;
+
+  const tail = /[\r\n\v]*$/.exec(old)[0].replace(/\r\n|[\r\v]/g, "\n");
+  const runs = tail ? [...w.runs, { text: tail }] : w.runs;
+  let before = Object.fromEntries(FLAGS.map((f) => [f, true]));    // the old text may start in any format
+  let piece = null;
+  for (let i = 0; i < runs.length;) {
+    const some = runs.slice(i, i + (i ? LIST_BATCH : 3));
+    piece = writeRuns(result, some, before, piece);
+    before = some[some.length - 1];
+    if (!i) result.load("text");
+    await context.sync();
+    if (!i && bare(result.text) !== bare(some.map((r) => r.text).join(""))) {
+      throw new Error("Word didn't take the new reference list: its first words landed somewhere else. Undo in Word takes them " +
+        "back. The citations are done.");
+    }
+    i += some.length;
+    onProgress(`Writing the reference list: ${Math.round((100 * i) / runs.length)}%…`);
+  }
+
+  const { paragraphs } = field.result;
+  paragraphs.load("items/style");
+  await context.sync();
+  const entries = w.text.split("\n").length;           // a paragraph after them isn't the list's
+  paragraphs.items.slice(0, entries).forEach((p) => { if (p.style !== style) p.style = style; });
+  await context.sync();
+  if (layout) await setListStyle(context, layout);
+}
+
+// Once per document, like Zotero: indents and spacing of the style "Bibliography", which is the person's to change after.
+async function setListStyle(context, layout) {
+  try {
+    const style = context.document.getStyles().getByNameOrNullObject("Bibliography");
+    style.load("nameLocal");
+    await context.sync();
+    if (style.isNullObject) return;
+    style.paragraphFormat.leftIndent = layout.indent;
+    style.paragraphFormat.firstLineIndent = layout.firstLine;
+    style.paragraphFormat.lineSpacing = layout.lineSpacing;
+    style.paragraphFormat.spaceAfter = layout.spaceAfter;
+    await context.sync();
+  } catch { /* the list is right, it only lacks its hanging indent */ }
+}
+
+// ------------------------------------------------------------------ at the cursor
+const IN_NOTE = /^(Footnote|Endnote|NoteItem)$/;
+const IN_TEXT = /^(MainDoc|Section|TableCell|Unknown)?$/;
+
+async function place(context) {
+  const sel = context.document.getSelection();
+  const home = sel.parentBody;
+  home.load("type");
+  await context.sync();
+  const note = IN_NOTE.test(home.type || "");
+  if (!note && !IN_TEXT.test(home.type || "")) {
+    throw new Error("Citations go in the text, or in a footnote or endnote. Click there first (not in a header, footer or " +
+      "text box).");
+  }
+  return { sel, note };
+}
+
+// The citation (or reference list) around a range: {kind, raw, text}, or null. `how`: which of Word's relations count, the
+// best one first.
+const INSIDE = /^(Contains|Equal)$/;
+const TOUCHING = /^(Contains|ContainsStart|ContainsEnd|Equal|Inside|InsideStart|InsideEnd|AdjacentBefore|AdjacentAfter)$/;
+const HOLDING = /^Contains(Start|End)?$/;
+async function around(context, { sel, note }, ...how) {
+  const { fields } = sel.paragraphs.getFirst().getRange("Whole");
+  fields.load("items/code");
+  const inBody = note ? null : context.document.body.fields;       // a list spans paragraphs, so it is looked for by itself
+  if (inBody) inBody.load("items/code");
+  await context.sync();
+  const near = [
+    ...fields.items.filter((f) => fieldKind(f.code) === "citation"),
+    ...(inBody ? inBody.items.filter((f) => fieldKind(f.code) === "bibliography") : []),
+  ].map((field) => {
+    field.result.load("text");
+    return { field, where: field.result.compareLocationWith(sel) };
+  });
+  if (!near.length) return null;
+  await context.sync();
+  const hit = how.map((rx) => near.find((n) => rx.test(n.where.value))).find(Boolean);
+  return hit ? { kind: fieldKind(hit.field.code), raw: hit.field.code, text: hit.field.result.text } : null;
+}
+
+export async function whereIsCursor() {
+  return Word.run(async (context) => ({ note: (await place(context)).note }));
+}
+
+export async function citationAtCursor() {
+  return Word.run(async (context) => {
+    const hit = await around(context, await place(context), INSIDE, TOUCHING);
+    return hit && hit.kind === "citation" ? { raw: hit.raw, text: hit.text } : null;
+  });
+}
+
+// A new field after the selection. If Word doesn't take it as it was written, it is removed again.
+async function addField(context, sel, code, text) {
+  const field = sel.insertField("End", "Addin");
+  field.code = code;
+  await context.sync();
+  let took = false;
+  try {
+    field.result.insertText(text, "Replace");
+    await context.sync();
+    field.load("code");
+    field.result.load("text");
+    await context.sync();
+    took = sameCode(field.code, code) && bare(field.result.text) === bare(text);
+  } catch (err) {
+    took = false;
+  }
+  if (!took) {
+    field.delete();
+    await context.sync();
+    throw new Error("This Word didn't store the citation as a field, so it was taken out again. Nothing else changed.");
+  }
+  return field;
+}
+
+export async function insertCitation(data) {
+  mustWrite();
+  await Word.run(async (context) => {
+    const at = await place(context);
+    const refuse = (hit) => new Error(hit.kind === "citation"
+      ? "The cursor is inside a citation. Click beside it, or use Edit citation."
+      : "The cursor is inside the reference list. Click in the text where the citation goes.");
+    const hit = await around(context, at, INSIDE);
+    if (hit) throw refuse(hit);
+    await untracked(context, async () => {
+      const field = await addField(context, at.sel, citationCode(data), data.properties.plainCitation);
+      // At the very edge of a citation only the result tells whether the cursor was in it.
+      const holder = await around(context, { sel: field.result, note: at.note }, HOLDING);
+      if (holder) { field.delete(); await context.sync(); throw refuse(holder); }
+      try { field.select("End"); await context.sync(); } catch { /* the cursor stays where it was */ }
+    });
+  });
+}
+
+export async function insertList() {
+  mustWrite();
+  await Word.run(async (context) => {
+    const { sel, note } = await place(context);
+    const paragraph = sel.paragraphs.getFirst();
+    paragraph.load("text");
+    const fields = context.document.body.fields;
+    fields.load("items/code");
+    await context.sync();
+    if (fields.items.some((f) => fieldKind(f.code) === "bibliography")) {
+      throw new Error("This document already has a reference list. Refresh updates it.");
+    }
+    if (note || paragraph.text.trim()) {
+      throw new Error("Click in an empty line of the text where the reference list should start, then try again.");
+    }
+    await untracked(context, async () => {
+      const field = await addField(context, sel, listCode(), EMPTY_LIST_TEXT);
+      field.result.paragraphs.getFirst().styleBuiltIn = "Bibliography";
+      await context.sync();
+    });
+  });
+}
+
+// Gives one citation a new code (after an edit). Its text follows with the next Refresh.
+export async function replaceCode({ raw, text }, code) {
+  mustWrite();
+  await Word.run(async (context) => {
+    const { citations } = await collect(context);
+    const same = citations.filter((r) => sameCode(r.raw, raw));
+    if (!same.length) {
+      throw new Error("This citation changed or was deleted meanwhile. Click in it and choose Edit citation again.");
+    }
+    if (same.length > 1) {
+      throw new Error("This citation was copied, and the copies are still linked. Click Refresh first, then edit it.");
+    }
+    if (same[0].text !== text) throw new Error("This citation's text changed meanwhile. Choose Edit citation again.");
+    await untracked(context, async () => { same[0].field.code = code; await context.sync(); });
+  });
+}
+
+// Selects a citation in the text, to show it.
+export async function showCitation({ raw, text }) {
+  await Word.run(async (context) => {
+    const { citations } = await collect(context);
+    const hit = citations.find((r) => sameCode(r.raw, raw) && sameText(r.text, text));
+    if (!hit) throw new Error("That citation isn't there anymore. Click Refresh.");
+    hit.field.result.select();
+    await context.sync();
+  });
+}

@@ -1,0 +1,427 @@
+// The Word side (word/document.js) and the pane's steps (word/session.js) against a stand-in for Word (word-fake.mjs). What
+// real Word does with the same calls is checked by hand: word/CHECK.md.
+import { test, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import * as doc from "../word/document.js";
+import { createSession, describe } from "../word/session.js";
+import { ITEM_URI, citationCode, listCode, newCitation, newPrefs, parseCitation, parsePrefs, prefsProperties } from "../word/zotero.js";
+import { FakeWord, loadDocumentXml, look, shown } from "./word-fake.mjs";
+
+const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
+const paper = (id, family, year, more = {}) => ({ id, type: "article-journal", title: `Paper ${id}`, author: [{ family, given: "A." }],
+  "container-title": "Test Journal", volume: "1", issued: { "date-parts": [[year]] }, ...more });
+const PAPERS = Object.fromEntries([paper("RA", "Adams", 2020), paper("RB", "Brown", 2019), paper("RC", "Clark", 2021, { note: "my remark" }),
+  paper("RZEFGH2345", "Zhou", 2018)].map((p) => [p.id, p]));
+const NOTE_STYLE = `<?xml version="1.0" encoding="utf-8"?><style xmlns="http://purl.org/net/xbiblio/csl" class="note" version="1.0"><info>
+  <title>Notes for tests</title><id>http://www.zotero.org/styles/test-notes</id><updated>2026-01-01T00:00:00+00:00</updated></info>
+  <citation><layout suffix="." delimiter="; "><names variable="author"><name form="short"/></names><text variable="title" prefix=", " font-style="italic"/>
+  </layout></citation></style>`;
+const STYLES = { apa: read("./fixtures/apa.csl"), nature: read("./fixtures/nature.csl"), "test-notes": NOTE_STYLE };
+const usEnglish = async () => read("../vendor/locales-en-US.xml");
+
+const asked = [];
+const library = {
+  items: async (_b, ids) => { asked.push(ids); return { items: ids.filter((i) => PAPERS[i]).map((i) => PAPERS[i]), missing: ids.filter((i) => !PAPERS[i]), retracted: ids.filter((i) => i === "RB") }; },
+  styles: async () => ({ default: "nature", styles: [] }),
+  style: async (_b, id) => { if (!STYLES[id]) throw new Error("Florilegium: The style isn't installed."); return { id, title: id, xml: STYLES[id], parent: "", default_locale: "" }; },
+  locale: async (_b, lang) => ({ lang, xml: await usEnglish() }),
+};
+
+let word;
+let session;
+function start(options) {
+  word = new FakeWord(options).install();
+  asked.length = 0;
+  session = createSession({ doc, library, usEnglish });
+  session.connect("https://127.0.0.1:23121");
+}
+beforeEach(() => start());
+const data = (f) => parseCitation(f.code).data;
+const settings = () => parsePrefs([...word.properties].map(([key, value]) => ({ key, value })));
+const zotero = (key, item, text, props = {}) => {
+  const d = newCitation([{ id: 9, uris: [`http://zotero.org/users/5/items/${key}`], itemData: item }], text);
+  Object.assign(d.properties, props);
+  return { code: citationCode(d), text };
+};
+const useStyle = (name, more = {}) => {
+  const p = newPrefs();
+  Object.assign(p.style, { id: `http://www.zotero.org/styles/${name}`, locale: "en-US" }, more);
+  for (const { key, value } of prefsProperties(p)) word.properties.set(key, value);
+};
+
+test("a first citation: a Zotero field at the cursor, numbered, with Zotero's settings and the style in the document", async () => {
+  word.paragraph("Carbon sorbs it. Gels do too.");
+  word.cursor("sorbs it");
+  const r = await session.insert(["RA"]);
+  assert.equal(word.text(), "Carbon sorbs it1. Gels do too.\r");
+  assert.equal(look(word.fields[0]), "<sup>1</sup>");
+  const { code } = word.fields[0];
+  assert.ok(code.startsWith(' ADDIN ZOTERO_ITEM CSL_CITATION {"citationID":"') && code.endsWith("} "));
+  assert.equal(data(word.fields[0]).properties.plainCitation, "1");
+  assert.deepEqual(data(word.fields[0]).citationItems[0].uris, [ITEM_URI + "RA"]);
+  assert.equal(settings().style.id, "http://www.zotero.org/styles/nature");
+  assert.equal(settings().prefs.fieldType, "Field");
+  assert.equal(word.xmlParts.length, 1);
+  assert.deepEqual(await session.styleNow(), { id: "nature", title: "nature" });
+  assert.deepEqual([r.total, r.references, r.odd.length], [1, 1, 0]);
+
+  word.cursor("Carbon");
+  await session.insert(["RC", "RB"]);
+  assert.equal(word.text(), "Carbon1,2 sorbs it3. Gels do too.\r");
+  assert.equal(word.xmlParts.length, 1);
+  assert.ok(!word.fields[0].code.includes("my remark"), "private notes stay out of the document");
+});
+
+test("Refresh works with Florilegium closed, and writes nothing when nothing changed", async () => {
+  word.paragraph("One. Two.");
+  word.cursor("One"); await session.insert(["RA"]);
+  word.cursor("Two"); await session.insert(["RB"]);
+  session.connect(null);
+  word.log.writes = 0;
+  assert.equal(describe(await session.refresh())[0].text, "2 citations of 2 references. Everything was already up to date.");
+  assert.equal(word.log.writes, 0);
+  // The first citation is deleted in the text: the other one becomes number 1.
+  const { body } = word;
+  body.nodes.splice(body.nodes.findIndex((n) => n.t === "begin"), body.nodes.findIndex((n) => n.t === "end") - body.nodes.findIndex((n) => n.t === "begin") + 1);
+  await session.refresh();
+  assert.equal(word.text(), "One. Two1.\r");
+});
+
+test("the reference list: in its own empty line, formatted, in Word's Bibliography style, and the text after it stays apart", async () => {
+  word.paragraph("Both").paragraph("").paragraph("Appendix", "Heading 1");
+  word.cursor("Both");
+  await assert.rejects(session.addList(), /empty line/);
+  await session.insert(["RB", "RA"]);
+  word.selection = word.body.range(word.body.nodes.length - 10, word.body.nodes.length - 10);
+  await session.addList();
+  const bib = word.fields.find((f) => f.code.includes("ZOTERO_BIBL"));
+  assert.equal(bib.code, listCode());
+  assert.equal(look(bib), "1.\tBrown, A. Paper RB. <i>Test Journal</i> <b>1</b>, (2019).\r2.\tAdams, A. Paper RA. <i>Test Journal</i> <b>1</b>, (2020).");
+  const styles = word.body.nodes.filter((x) => x.c === "\r").map((x) => x.style);
+  assert.deepEqual(styles, ["Normal", "Bibliography", "Bibliography", "Heading 1"]);
+  assert.ok(word.text().endsWith("(2020).\rAppendix\r"));
+  assert.equal(word.styles.Bibliography.leftIndent > 0 && word.styles.Bibliography.firstLineIndent < 0, true);
+  assert.equal(settings().style.bibliographyStyleHasBeenSet, true);
+
+  word.styles.Bibliography = { mine: true };                    // the person's own changes to the style stay
+  word.cursor("Both"); await session.insert(["RC"]);
+  assert.deepEqual(word.styles.Bibliography, { mine: true });
+  assert.equal(shown(bib).split("\r").length, 3);
+  assert.match(look(bib), /^1\.\tClark/);
+  await assert.rejects(session.addList(), /already has a reference list/);
+});
+
+test("a list Zotero made, which ends with a paragraph mark: the next heading doesn't join the last entry", async () => {
+  useStyle("nature", { bibliographyStyleHasBeenSet: true });
+  word.paragraph(["As shown", zotero("AAAA1111", PAPERS.RA, "7"), "."]);
+  word.paragraph([{ code: listCode(), text: "7.\tOld entry.\rAnother.\r" }, "Appendix"], "Bibliography");
+  await session.refresh();
+  assert.equal(word.text(), "As shown1.\r1.\tAdams, A. Paper RA. Test Journal 1, (2020).\rAppendix\r");
+});
+
+test("a citation in a footnote counts where the footnote's number stands", async () => {
+  useStyle("nature");
+  const cite = (key, id) => zotero(key, PAPERS[id], "9");
+  word.paragraph(["First", cite("AAAA1111", "RA"), " then a note", { note: ["See ", cite("BBBB1111", "RB"), "."] }, " and", cite("CCCC1111", "RC"), "."]);
+  word.paragraph(["End", { kind: "Endnote", note: [cite("BBBB1111", "RB")] }, { note: [cite("DDDD1111", "RZEFGH2345")] }, "."]);
+  const r = await session.refresh();
+  assert.deepEqual(word.fields.map(shown), ["1", "3", "2", "4", "2"]);       // text, text, footnote, footnote, endnote
+  assert.equal(word.text(word.notes.Footnote[0].story), "See 2.\r");
+  assert.deepEqual(word.fields.slice(2).map((f) => data(f).properties.noteIndex), [1, 2, 1]);
+  assert.equal(r.inNotes, 3);
+  assert.match(describe(r)[0].text, /^5 citations of 4 references, 3 in footnotes or endnotes\.$/);
+});
+
+test("a document from the Python script: taken over without a change; then another style for all of it", async () => {
+  loadDocumentXml(word, read("./fixtures/zotero-word-document.xml"));
+  for (const m of read("./fixtures/zotero-word-custom.xml").matchAll(/name="([^"]+)"><vt:lpwstr>([^<]*)</g)) {
+    word.properties.set(m[1], m[2].replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&"));
+  }
+  const before = [word.text(), word.fields.map((f) => f.code)];
+  session.connect(null);
+  await assert.rejects(session.refresh(), /style \(apa\) isn't stored in it yet. Start Florilegium/);
+  session.connect("https://127.0.0.1:23121");
+  const r = await session.refresh();
+  assert.deepEqual([word.text(), word.fields.map((f) => f.code)], before);
+  assert.deepEqual([r.written, r.listsWritten], [0, 0]);
+
+  await session.changeStyle("nature");
+  assert.deepEqual(word.fields.slice(0, 3).map(look), ["<sup>1,2</sup>", "<sup>2</sup>", "<sup>3</sup>"]);
+  assert.match(look(word.fields[3]), /^1\.\tSample, A\. .*\r2\.\tExample, C\., Tester, B\. & Müller/);
+  assert.equal(settings().style.id, "http://www.zotero.org/styles/nature");
+  assert.equal(settings().sessionID, "bNAwzi5b");
+  await session.changeStyle("apa");
+  assert.deepEqual([word.text(), word.fields.map(look).slice(0, 3).join()], [before[0], word.fields.slice(0, 3).map(shown).join()]);   // no superscript left over
+});
+
+test("a citation changed by hand: asked about, then kept or replaced", async () => {
+  useStyle("nature");
+  word.paragraph(["A", zotero("AAAA1111", PAPERS.RA, "1"), " B", { ...zotero("BBBB1111", PAPERS.RB, "2"), text: "2 (my note)" }, "."]);
+  const r = await session.refresh();
+  assert.equal(r.questions.length, 1);
+  assert.equal(word.text(), "A1 B2 (my note).\r");
+  assert.ok(describe(r).some((l) => l.kind === "problem" && /1 citation was changed by hand/.test(l.text)));
+  const answer = (a) => session.refresh({ answers: new Map([[r.questions[0].name, a]]) });
+  const code = word.fields[1].code;
+  await answer("keep");
+  assert.equal(word.text(), "A1 B2 (my note).\r");
+  assert.equal(data(word.fields[1]).properties.dontUpdate, true);
+  assert.equal((await session.refresh()).questions.length, 0);
+  word.fields[1].code = code;
+  await answer("replace");
+  assert.equal(word.text(), "A1 B2.\r");
+});
+
+test("editing: page, order, a paper less; the text follows", async () => {
+  useStyle("apa");
+  word.paragraph("Text here.");
+  word.cursor("Text"); await session.insert(["RA", "RB", "RC"]);
+  await assert.rejects((word.cursor("here"), session.openCitation()), /Click in a citation/);
+  word.cursorIn(word.fields[0]);
+  const model = await session.openCitation();
+  assert.deepEqual(model.items.map((i) => i.line), ["Adams 2020", "Brown 2019", "Clark 2021"]);
+  model.items = [{ ...model.items[2], locator: "44" }, model.items[0]];
+  model.unsorted = true;
+  await session.saveCitation(model);
+  assert.equal(shown(word.fields[0]), "(Clark, 2021, p. 44; Adams, 2020)");
+  await assert.rejects(session.saveCitation(model), /changed or was deleted meanwhile/);
+});
+
+test("the cursor inside a citation, the list or a header: refused, nothing written", async () => {
+  useStyle("nature");
+  word.paragraph(["A", zotero("AAAA1111", PAPERS.RA, "12"), "."]).paragraph([{ code: listCode(), text: "1.\tOld\r2.\tList" }]);
+  word.cursorIn(word.fields[0]);
+  await assert.rejects(session.insert(["RB"]), /inside a citation/);
+  word.cursorIn(word.fields[1]);
+  await assert.rejects(session.insert(["RB"]), /inside the reference list/);
+  word.body.type = "Header";
+  await assert.rejects(session.insert(["RB"]), /not in a header/);
+  assert.equal(word.log.writes, 0);
+  word.body.type = "MainDoc";
+  const before = word.text();
+  for (const f of word.fields) {
+    word.cursorIn(f, true);
+    await assert.rejects(session.insert(["RB"]), /The cursor is inside/);
+  }
+  assert.deepEqual([word.text(), word.fields.length], [before, 2]);
+});
+
+test("Word for the web: it reads, and refuses to write before touching anything", async () => {
+  useStyle("nature");
+  start({ platform: "OfficeOnline" });
+  word.paragraph(["A", zotero("AAAA1111", PAPERS.RA, "5"), "."]);
+  word.cursor("A");
+  assert.deepEqual([doc.support().read, doc.support().write], [true, false]);
+  assert.match(doc.support().why, /Word on your computer/);
+  assert.equal((await session.open()).citations.length, 1);
+  for (const work of [() => session.insert(["RB"]), () => session.refresh(), () => session.changeStyle("apa"), () => session.addList()]) {
+    await assert.rejects(work(), /can't change citations safely/);
+  }
+  assert.deepEqual([word.log.writes, word.properties.size, word.xmlParts.length], [0, 0, 0]);
+  start({ wordApi: 1.4 });
+  assert.deepEqual([doc.support().read, doc.support().write], [false, false]);
+  assert.match(doc.support().why, /too old/);
+  start({ platform: "iOS" });
+  assert.equal(doc.support().write, false);
+});
+
+test("Word doesn't take the first change: it stops there and says so", async () => {
+  useStyle("nature");
+  word.paragraph(["A", zotero("AAAA1111", PAPERS.RA, "8"), " B", zotero("BBBB1111", PAPERS.RB, "9"), "."]);
+  word.changeText = () => "";
+  await assert.rejects(session.refresh(), /Word didn't take the change of a citation: it shows "" where Florilegium wrote "2"/);
+  assert.equal(shown(word.fields[0]), "8");
+});
+
+test("text that lands outside its field is noticed at the first citation, and at the first words of the list", async () => {
+  useStyle("test-notes");
+  word.paragraph(["A", zotero("AAAA1111", PAPERS.RA, "x"), " B", zotero("BBBB1111", PAPERS.RB, "y"), "."]);
+  word.endsOutside = true;
+  await assert.rejects(session.refresh(), /No other citation was changed/);
+  assert.equal(shown(word.fields[0]), "x");
+
+  start();
+  useStyle("nature");
+  word.paragraph(["A", zotero("AAAA1111", PAPERS.RA, "x"), "."]).paragraph([{ code: listCode(), text: "old" }], "Bibliography");
+  word.endsOutside = true;
+  await assert.rejects(session.refresh(), /didn't take the new reference list/);
+  assert.equal(shown(word.fields[0]), "1");
+  assert.ok(!word.text().includes("(2020)"), "the rest of the list isn't written");
+});
+
+test("a new citation Word doesn't store is taken out again", async () => {
+  word.paragraph("Text.");
+  word.cursor("Text");
+  word.changeText = () => "garbage";
+  await assert.rejects(session.insert(["RA"]), /taken out again/);
+  assert.equal(word.text(), "Text.\r");
+  assert.deepEqual([word.fields.length, word.properties.size], [0, 0]);
+});
+
+test("a character Word changes on its way in: Zotero's note of the text follows it", async () => {
+  useStyle("apa");
+  word.paragraph(["A", zotero("AAAA1111", PAPERS.RA, "x"), " B", zotero("BBBB1111", PAPERS.RB, "y"), "."]);
+  word.changeText = (t) => t.replaceAll(" ", "\u00a0");
+  const r = await session.refresh();
+  assert.equal(r.odd.length, 0);
+  for (const f of word.fields) assert.equal(data(f).properties.plainCitation, shown(f));
+  assert.equal(shown(word.fields[0]), "(Adams,\u00a02020)");
+  assert.equal((await session.refresh()).questions.length, 0);
+});
+
+test("typing while Refresh works: it stops without writing over it", async () => {
+  useStyle("nature");
+  word.paragraph(["A", zotero("AAAA1111", PAPERS.RA, "8"), " B", zotero("BBBB1111", PAPERS.RB, "9"), "."]);
+  let mine = null;
+  word.beforeSync = () => {                                      // the person edits the first citation after the first write
+    if (word.log.writes && !mine) mine = word.fields[0].code = zotero("CCCC1111", PAPERS.RC, "8").code;
+  };
+  await assert.rejects(session.refresh(), /changed while Florilegium was working/);
+  assert.equal(word.fields[0].code, mine);
+  assert.equal(word.text(), "A8 B2.\r");
+});
+
+test("typing in a later citation while a long Refresh runs isn't overwritten either", async () => {
+  useStyle("nature");
+  for (let i = 0; i < 60; i++) word.paragraph([`S${i}`, zotero("AAAA1111", PAPERS.RA, "8"), "."]);
+  word.beforeSync = () => {                                      // about 40 are written, from the end; the person is at the start
+    const f = word.fields[2];
+    if (word.fields.filter((x) => shown(x) === "1").length < 30 || shown(f) !== "8") return;
+    const { story } = f;
+    story.nodes.splice(story.nodes.findIndex((n) => n.t === "end" && n.f === f), 0, { t: "ch", c: "!", fmt: {} });
+  };
+  await assert.rejects(session.refresh(), /changed while Florilegium was working/);
+  assert.equal(shown(word.fields[2]), "8!");
+  word.beforeSync = null;
+  assert.equal((await session.refresh()).questions.length, 1);
+  assert.equal(shown(word.fields[59]), "1");
+});
+
+test("Track Changes is paused for the writing and comes back, also after a failure", async () => {
+  useStyle("nature");
+  word.tracking = "TrackAll";
+  word.paragraph(["A", zotero("AAAA1111", PAPERS.RA, "8"), "."]);
+  await session.refresh();
+  assert.deepEqual([word.tracking, word.log.tracked, word.log.modes], ["TrackAll", 0, ["Off", "TrackAll"]]);
+  word.changeText = () => "";
+  word.cursor("A");
+  await assert.rejects(session.insert(["RB"]));
+  assert.equal(word.tracking, "TrackAll");
+});
+
+test("documents Florilegium must not write in", async () => {
+  word.paragraph("Text.");
+  word.cursor("Text");
+  useStyle("nature");
+  word.properties.set("ZOTERO_PREF_1", word.properties.get("ZOTERO_PREF_1").replace('value="Field"', 'value="Bookmark"'));
+  await assert.rejects(session.insert(["RA"]), /as bookmarks/);
+  word.properties.clear();
+  word.properties.set("ZOTERO_PREF_1", '<data data-version="2"><style id="x"/></data>');
+  await assert.rejects(session.refresh(), /old Zotero/);
+  assert.equal(word.log.writes, 0);
+});
+
+test("footnote styles: cited from a footnote; not mixed with citations in the text", async () => {
+  useStyle("test-notes");
+  word.paragraph(["Text", { note: "A note: " }, "."]);
+  word.cursor("Text");
+  await assert.rejects(session.insert(["RA"]), /References > Insert Footnote/);
+  await assert.rejects(session.addList(), /has no reference list/);
+  const { story } = word.notes.Footnote[0];
+  word.cursor("A note: ", story);
+  await session.insert(["RA"]);
+  assert.equal(look(word.fields[0]), "Adams, <i>Paper RA</i>.");
+  assert.equal(data(word.fields[0]).properties.noteIndex, 1);
+  assert.equal(settings().prefs.noteType, "1");
+  await assert.rejects(session.changeStyle("nature"), /in footnotes. Florilegium can't move them yet/);
+
+  start();
+  word.paragraph("Text.");
+  word.cursor("Text");
+  await session.insert(["RA"]);
+  await assert.rejects(session.changeStyle("test-notes"), /in the text. Florilegium can't move them yet/);
+});
+
+test("a citation that can't be read stops Refresh until the person says to go on", async () => {
+  useStyle("nature");
+  word.paragraph(["A", { code: ' ADDIN ZOTERO_ITEM CSL_CITATION {"citationItems": ', text: "[4]" }, " B", zotero("BBBB1111", PAPERS.RB, "9"), "."]);
+  const r = await session.refresh();
+  assert.equal(r.stopped, true);
+  assert.equal(word.log.writes, 0);
+  assert.match(describe(r)[0].text, /^Nothing was changed: 1 citation can't be read/);
+  const went = await session.refresh({ leaveBroken: true });
+  assert.equal(word.text(), "A[4] B1.\r");
+  assert.ok(describe(went).some((l) => /Left alone, can't be read: "\[4\]"/.test(l.text)));
+});
+
+test("other fields are left alone: EndNote, Zotero's leftovers, a table of contents", async () => {
+  useStyle("nature");
+  const others = [" ADDIN EN.CITE <EndNote></EndNote>", " ADDIN ZOTERO_TEMP ", " PAGEREF _Toc \\h "];
+  word.paragraph(["A", ...others.map((code) => ({ code, text: "other" })), zotero("AAAA1111", PAPERS.RA, "8"), "."]);
+  const r = await session.refresh();
+  assert.equal(word.text(), "Aotherotherother1.\r");
+  assert.deepEqual(word.fields.slice(0, 3).map((f) => f.code), others);
+  assert.deepEqual(r.other, { endnote: 1, temp: 1 });
+  assert.ok(describe(r).some((l) => /1 EndNote citation left alone/.test(l.text)));
+});
+
+test("Florilegium is asked for what it may know, also by Zotero's address, and retractions are told", async () => {
+  useStyle("nature");
+  word.paragraph(["A", zotero("EFGH2345", PAPERS.RA, "1"), zotero("QQQQ1111", PAPERS.RC, "2"), "."]);
+  const r = await session.refresh();
+  assert.deepEqual(asked, [["RZEFGH2345", "RZQQQQ1111"]]);
+  assert.equal(data(word.fields[0]).citationItems[0].itemData.author[0].family, "Zhou");
+  assert.deepEqual(r.retracted, []);
+  word.cursor("A");
+  assert.deepEqual((await session.insert(["RB"])).retracted, ["Paper RB"]);
+  await assert.rejects(session.insert(["RNONE"]), /couldn't find/);
+});
+
+test("a style chosen before the first citation is kept for it", async () => {
+  word.paragraph("Text.");
+  assert.equal(await session.styleNow(), null);
+  assert.deepEqual(describe(await session.changeStyle("apa")).map((l) => l.text), ["No citations in this document yet."]);
+  word.cursor("Text");
+  session.connect("https://127.0.0.1:23121");
+  await session.insert(["RA"]);
+  assert.equal(word.text(), "Text(Adams, 2020).\r");
+});
+
+test("citations without a style setting: Florilegium doesn't pick one for the whole document", async () => {
+  word.paragraph(["A", zotero("AAAA1111", PAPERS.RA, "(Adams 2020)"), "."]);
+  word.cursor("A");
+  await assert.rejects(session.refresh(), /Choose one under This document/);
+  await assert.rejects(session.insert(["RB"]), /Choose one under This document/);
+  assert.equal(word.log.writes, 0);
+  await session.changeStyle("nature");
+  assert.equal(word.text(), "A1.\r");
+});
+
+test("showing a citation selects it in the text", async () => {
+  word.paragraph(["A", zotero("AAAA1111", PAPERS.RA, "8"), "."]);
+  const { citations } = await session.open();
+  await doc.showCitation(citations[0]);
+  const { story, a, b } = word.selection;
+  assert.equal(story.text(story.at(a), story.at(b)), "8");
+  await assert.rejects(doc.showCitation({ raw: "x", text: "8" }), /isn't there anymore/);
+});
+
+test("500 citations: numbered in order, a few round trips", async () => {
+  useStyle("nature");
+  const some = Array.from({ length: 120 }, (_, i) => paper("RP" + i, "Author" + i, 2000 + (i % 20)));
+  for (let i = 0; i < 500; i++) {
+    const p = some[(i * 7) % 120];
+    word.paragraph([`Sentence ${i}`, { code: citationCode(newCitation([{ id: p.id, uris: [ITEM_URI + p.id], itemData: p }], "[?]")), text: "[?]" }, "."]);
+  }
+  word.paragraph([{ code: listCode(), text: "{Bibliography}" }], "Bibliography");
+  session.connect(null);
+  await assert.rejects(session.refresh());
+  session.connect("x");
+  const syncs = word.log.syncs;
+  const r = await session.refresh();
+  assert.deepEqual([r.total, r.references, r.written, r.odd.length], [500, 120, 500, 0]);
+  assert.deepEqual([0, 1, 119, 120].map((i) => shown(word.fields[i])), ["1", "2", "120", "1"]);
+  assert.equal(shown(word.fields[500]).split("\r").length, 120);
+  assert.ok(word.log.syncs - syncs < 100, `${word.log.syncs - syncs} round trips`);
+});

@@ -1,0 +1,392 @@
+// A small stand-in for Word's object model, for the tests of word/document.js.
+//
+// It keeps Office.js's loading rules: nothing happens before context.sync(), and reading a property that wasn't loaded
+// throws. A document is a list of nodes per story (the text, each footnote): characters with their format, paragraph marks
+// with their style, field marks (begin, separate, end), and note numbers. Whether real Word does the same is for word/CHECK.md.
+
+const FORMATS = ["italic", "bold", "superscript", "subscript", "smallCaps", "underline"];
+
+export class FakeWord {
+  constructor({ platform = "Mac", wordApi = 1.5 } = {}) {
+    this.platform = platform;
+    this.wordApi = wordApi;
+    this.body = new Story(this, "MainDoc");
+    this.notes = { Footnote: [], Endnote: [] };
+    this.properties = new Map();
+    this.xmlParts = [];
+    this.tracking = "Off";
+    this.styles = { Bibliography: {} };
+    this.selection = null;
+    this.log = { writes: 0, tracked: 0, syncs: 0, modes: [] };
+    this.beforeSync = null;                            // hook: the person types while the add-in works
+    this.changeText = (t) => t;                        // hook: Word alters what is written
+    this.endsOutside = false;                          // hook: text added at the end of a field lands behind the field
+  }
+
+  install() {
+    const fake = this;
+    globalThis.Word = { run: async (work) => { const c = new Context(fake); const r = await work(c); await c.sync(); return r; } };
+    globalThis.Office = {
+      PlatformType: { PC: "PC", Mac: "Mac", OfficeOnline: "OfficeOnline", iOS: "iOS" },
+      context: { platform: this.platform, requirements: { isSetSupported: (set, v) => set === "WordApi" && Number(v) <= this.wordApi } },
+    };
+    return this;
+  }
+
+  // A paragraph from strings, citations {code, text} or {code, runs: [{text, i, ...}]}, and notes {note: [parts]}.
+  paragraph(parts, style = "Normal") { this.body.add([].concat(parts), style); return this; }
+  get fields() { return [...this.body.fields(), ...this.notes.Footnote.concat(this.notes.Endnote).flatMap((n) => n.story.fields())]; }
+  text(story = this.body) { return story.text(0, story.nodes.length); }
+  // Puts the cursor behind `after`, or selects `selected`.
+  cursor(after, story = this.body) { const i = story.find(after) + 1; this.selection = story.range(i, i); }
+  // Puts the cursor inside a field's text: after its first character, or at its very `edge`.
+  cursorIn(f, edge = false) {
+    const { nodes } = f.story;
+    const start = nodes.findIndex((n) => n.t === "sep" && n.f === f);
+    const i = edge ? start + 1 : nodes.findIndex((n, k) => k > start && n.t === "ch") + 1;
+    this.selection = f.story.range(i, i);
+  }
+}
+
+class Story {
+  constructor(word, type) { this.word = word; this.type = type; this.nodes = []; }
+
+  add(parts, style) {
+    for (const p of parts) {
+      if (typeof p === "string") this.nodes.push(...chars(p, {}, style));
+      else if (p.code !== undefined) {
+        const f = { code: p.code, story: this };
+        const runs = p.runs || [{ text: p.text }];
+        this.nodes.push({ t: "begin", f }, { t: "sep", f }, ...runs.flatMap((r) => chars(r.text, fromFlags(r), style)), { t: "end", f });
+      } else if (p.note) {
+        const kind = p.kind || "Footnote";
+        const note = { kind, story: new Story(this.word, kind) };
+        note.story.add([].concat(p.note), "Footnote Text");
+        this.word.notes[kind].push(note);
+        this.nodes.push({ t: "note", note });
+      }
+    }
+    this.nodes.push({ t: "ch", c: "\r", style });
+  }
+
+  fields(i = 0, j = this.nodes.length) { return this.nodes.slice(i, j).filter((n) => n.t === "begin").map((n) => n.f); }
+  text(i, j) { return this.nodes.slice(i, j).filter((n) => n.t === "ch").map((n) => n.c).join(""); }
+  // The index of the last character of `text`.
+  find(text) {
+    const at = this.nodes.map((n, i) => ({ n, i })).filter((x) => x.n.t === "ch");
+    const k = at.map((x) => x.n.c).join("").indexOf(text);
+    if (k < 0) throw new Error(`not in the text: ${text}`);
+    return at[k + text.length - 1].i;
+  }
+
+  // A range is a pair of anchors in the node list, so it moves with the text around it.
+  range(i, j) {
+    const r = { story: this, a: { t: "a" }, b: { t: "a" } };
+    this.nodes.splice(j, 0, r.b);
+    this.nodes.splice(i, 0, r.a);
+    return r;
+  }
+  at(anchor) { return this.nodes.indexOf(anchor); }
+  place(anchor) { let n = 0; for (const x of this.nodes) { if (x === anchor) return n; if (x.t !== "a") n += 1; } return -1; }
+  result(f) {
+    return this.range(this.nodes.findIndex((n) => n.t === "sep" && n.f === f) + 1, this.nodes.findIndex((n) => n.t === "end" && n.f === f));
+  }
+  styleAt(i) { const mark = this.nodes.slice(i).find((n) => n.t === "ch" && n.c === "\r"); return mark ? mark.style : "Normal"; }
+  marks(r) {                                           // the paragraph marks of the paragraphs a range touches
+    const out = [];
+    const b = this.at(r.b);
+    this.nodes.forEach((n, i) => {
+      if (n.t !== "ch" || n.c !== "\r" || i < this.at(r.a)) return;
+      if (i < b || !out.some((m) => this.at(m) >= b)) out.push(n);
+    });
+    return out;
+  }
+}
+
+const chars = (text, fmt, style) => [...text].map((c) => (c === "\n" || c === "\r" ? { t: "ch", c: "\r", style, fmt } : { t: "ch", c, fmt: { ...fmt } }));
+const fromFlags = (r) => ({ ...(r.i ? { italic: true } : {}), ...(r.b ? { bold: true } : {}), ...(r.sup ? { superscript: true } : {}),
+  ...(r.sub ? { subscript: true } : {}), ...(r.u ? { underline: "Single" } : {}) });
+
+class Context {
+  constructor(word) { this.word = word; this.queue = []; this.document = new DocumentP(this); }
+  async sync() {
+    const { word } = this;
+    word.log.syncs += 1;
+    if (word.beforeSync) word.beforeSync(word.log.syncs);
+    const queue = this.queue;
+    this.queue = [];
+    for (const job of queue) job();
+  }
+  change(job) { this.queue.push(() => { this.word.log.writes += 1; if (this.word.tracking !== "Off") this.word.log.tracked += 1; job(); }); }
+}
+
+// A proxy object: `find()` gives the real thing when the queue runs; loaded values are kept in `values`.
+class P {
+  constructor(context, find) { this.context = context; this.findIt = find; this.values = {}; }
+  get real() { return this.findIt(); }
+  load(what) {
+    this.context.queue.push(() => {
+      for (const name of String(what).split(",").map((s) => s.trim())) this.fill(name);
+    });
+  }
+  fill(name) { this.values[name] = this.read(name); }
+  loaded(name) {
+    if (!(name in this.values)) throw new Error(`PropertyNotLoaded: ${this.constructor.name}.${name}`);
+    return this.values[name];
+  }
+}
+class List extends P {
+  constructor(context, find, make) { super(context, find); this.make = make; }
+  get items() { return this.loaded("items"); }
+  load(what) {                                         // new objects every time, as in Office.js
+    this.context.queue.push(() => {
+      this.values.items = this.real.map((x) => this.make(this.context, () => x));
+      for (const name of String(what).split(",").map((s) => s.trim().split("/")[1]).filter(Boolean)) {
+        this.values.items.forEach((p) => p.fill(name));
+      }
+    });
+  }
+  getFirst() { return this.make(this.context, () => this.real[0]); }
+}
+
+class DocumentP extends P {
+  constructor(context) { super(context, () => context.word); this.body = new BodyP(context, () => context.word.body); }
+  read(name) { return name === "changeTrackingMode" ? this.real.tracking : undefined; }
+  get changeTrackingMode() { return this.loaded("changeTrackingMode"); }
+  set changeTrackingMode(v) { this.context.queue.push(() => { this.real.tracking = v; this.real.log.modes.push(v); }); }
+  getSelection() { return new RangeP(this.context, () => this.context.word.selection); }
+  getStyles() {
+    return { getByNameOrNullObject: (name) => {
+      const p = new P(this.context, () => this.context.word.styles[name]);
+      p.read = () => name;
+      p.fill = () => { p.isNullObject = !p.real; };
+      p.paragraphFormat = new Proxy({}, { set: (_t, k, v) => { this.context.queue.push(() => { p.real[k] = v; }); return true; } });
+      return p;
+    } };
+  }
+  get properties() {
+    const { context } = this;
+    const { word } = context;
+    const custom = new List(context, () => [...word.properties.keys()], (c, find) => {
+      const p = new P(c, find);
+      p.read = (name) => (name === "key" ? p.real : word.properties.get(p.real));
+      Object.defineProperties(p, { key: { get: () => p.loaded("key") }, value: { get: () => p.loaded("value") } });
+      p.delete = () => { const key = p.values.key; c.queue.push(() => word.properties.delete(key)); };
+      return p;
+    });
+    custom.add = (key, value) => context.queue.push(() => word.properties.set(key, value));
+    return { customProperties: custom };
+  }
+  get customXmlParts() {
+    const { context } = this;
+    const { word } = context;
+    return {
+      add: (xml) => context.queue.push(() => word.xmlParts.push({ xml })),
+      getByNamespace: (ns) => new List(context, () => word.xmlParts.filter((x) => x.xml.includes(`xmlns="${ns}"`)), (c, find) => {
+        const p = new P(c, find);
+        p.read = () => "id";
+        p.getXml = () => later(c, () => p.real.xml);
+        p.setXml = (xml) => c.queue.push(() => { p.real.xml = xml; });
+        p.delete = () => c.queue.push(() => word.xmlParts.splice(word.xmlParts.indexOf(p.real), 1));
+        return p;
+      }),
+    };
+  }
+}
+
+function later(context, find) {
+  const out = {};
+  let ready = false;
+  let v;
+  context.queue.push(() => { v = find(); ready = true; });
+  Object.defineProperty(out, "value", { get() { if (!ready) throw new Error("ValueNotLoaded"); return v; } });
+  return out;
+}
+
+class BodyP extends P {
+  constructor(context, find) {
+    super(context, find);
+    this.fields = new List(context, () => this.real.fields(), (c, f) => new FieldP(c, f));
+    this.footnotes = new List(context, () => context.word.notes.Footnote, (c, f) => new NoteP(c, f));
+    this.endnotes = new List(context, () => context.word.notes.Endnote, (c, f) => new NoteP(c, f));
+  }
+  get type() { return this.loaded("type"); }
+  read(name) { return this.real[name]; }
+}
+class NoteP extends P {
+  get type() { return this.loaded("type"); }
+  read() { return this.real.kind; }
+  get body() { return this.own || (this.own = new BodyP(this.context, () => this.real.story)); }
+  get reference() {
+    return new RangeP(this.context, () => {
+      const story = this.context.word.body;
+      const i = story.nodes.findIndex((n) => n.t === "note" && n.note === this.real);
+      return story.range(i, i + 1);
+    });
+  }
+}
+
+class FieldP extends P {
+  get code() { return this.loaded("code"); }
+  set code(v) { this.values.code = v; this.context.change(() => { this.real.code = v; }); }
+  read(name) { return this.real[name]; }
+  get result() { return this.own || (this.own = new RangeP(this.context, () => this.real.story.result(this.real), true)); }
+  select() { this.context.queue.push(() => { const s = this.real.story; const i = s.nodes.findIndex((n) => n.t === "end" && n.f === this.real) + 1; this.context.word.selection = s.range(i, i); }); }
+  delete() {
+    this.context.change(() => {
+      const s = this.real.story;
+      const a = s.nodes.findIndex((n) => n.t === "begin" && n.f === this.real);
+      const b = s.nodes.findIndex((n) => n.t === "end" && n.f === this.real);
+      s.nodes.splice(a, b - a + 1, ...s.nodes.slice(a, b + 1).filter((n) => n.t === "a"));
+    });
+  }
+}
+
+class RangeP extends P {
+  constructor(context, find, inField = false) { super(context, find); this.inField = inField; }
+  get text() { return this.loaded("text"); }
+  read(name) {
+    const r = this.real;
+    if (name === "text") return r.story.text(r.story.at(r.a), r.story.at(r.b));
+    throw new Error(`can't load ${name}`);
+  }
+  get parentBody() { return new BodyP(this.context, () => this.real.story); }
+  get paragraphs() { return new List(this.context, () => this.real.story.marks(this.real).map((mark) => ({ mark, story: this.real.story })), (c, f) => new ParagraphP(c, f)); }
+  get fields() { return new List(this.context, () => { const r = this.real; return r.story.fields(r.story.at(r.a), r.story.at(r.b)); }, (c, f) => new FieldP(c, f)); }
+  get font() {
+    return new Proxy({}, { set: (_t, name, v) => {
+      if (!FORMATS.includes(name)) throw new Error(`no font property ${name}`);
+      this.context.change(() => { const r = this.real; r.story.nodes.slice(r.story.at(r.a), r.story.at(r.b)).forEach((n) => { if (n.t === "ch") n.fmt = { ...n.fmt, [name]: v }; }); });
+      return true;
+    } });
+  }
+  select() { this.context.queue.push(() => { this.context.word.selection = this.real; }); }
+  insertText(text, where) {
+    const { word } = this.context;
+    if (word.platform === "OfficeOnline" && this.inField) throw new Error("office-js #4891: the editor froze");
+    let made = null;
+    const p = new RangeP(this.context, () => made, this.inField);
+    this.context.change(() => {
+      const { story, a, b } = this.real;
+      const i = story.at(a);
+      const j = story.at(b);
+      const inside = story.nodes.slice(i, j).filter((n) => n.t === "ch");
+      const style = story.styleAt(j);
+      if (where === "Replace") story.nodes.splice(i, j - i + 1, ...story.nodes.slice(i, j).filter((n) => n.t === "a"), b);
+      const model = where === "Replace" ? inside[0] : inside[inside.length - 1];
+      let at = story.at(b);
+      if (word.endsOutside && where === "End") {
+        const next = story.nodes.findIndex((n, k) => k > at && n.t !== "a");
+        if (next >= 0 && story.nodes[next].t === "end") at = next + 1;
+      }
+      const nodes = chars(word.changeText(text), model && model.fmt ? model.fmt : {}, style);
+      story.nodes.splice(at, 0, ...nodes);
+      made = story.range(at, at + nodes.length);
+    });
+    return p;
+  }
+  insertField(where, type) {
+    if (where !== "End" || type !== "Addin") throw new Error("InvalidArgument");
+    const f = { code: " ADDIN ", story: null };
+    this.context.change(() => {
+      const { story, b } = this.real;
+      f.story = story;
+      story.nodes.splice(story.at(b), 0, { t: "begin", f }, { t: "sep", f }, { t: "end", f });
+    });
+    return new FieldP(this.context, () => f);
+  }
+  compareLocationWith(other) {
+    return later(this.context, () => {
+      const x = this.real;
+      const y = other.real;
+      if (x.story !== y.story) return "Unrelated";
+      const [a, b, c, d] = [x.a, x.b, y.a, y.b].map((n) => x.story.place(n));
+      if (a === c && b === d) return "Equal";
+      if (a <= c && b >= d) return a === c ? "ContainsStart" : b === d ? "ContainsEnd" : "Contains";
+      if (a >= c && b <= d) return a === c ? "InsideStart" : b === d ? "InsideEnd" : "Inside";
+      if (b <= c) return b === c ? "AdjacentBefore" : "Before";
+      if (a >= d) return a === d ? "AdjacentAfter" : "After";
+      return a < c ? "OverlapsBefore" : "OverlapsAfter";
+    });
+  }
+}
+
+class ParagraphP extends P {
+  get style() { return this.loaded("style"); }
+  set style(v) { this.values.style = v; this.context.change(() => { this.real.mark.style = v; }); }
+  set styleBuiltIn(v) { this.context.change(() => { this.real.mark.style = v; }); }
+  get text() { return this.loaded("text"); }
+  whole() {
+    const { story, mark } = this.real;
+    const j = story.at(mark);
+    let i = j;
+    while (i > 0 && !(story.nodes[i - 1].t === "ch" && story.nodes[i - 1].c === "\r")) i -= 1;
+    return { story, i, j: j + 1 };
+  }
+  read(name) {
+    if (name === "style") return this.real.mark.style;
+    const { story, i, j } = this.whole();
+    return story.text(i, j - 1);
+  }
+  getRange() { return new RangeP(this.context, () => { const { story, i, j } = this.whole(); return story.range(i, j); }); }
+}
+
+// ------------------------------------------------------------------ looking at a document
+export const shown = (f) => { const s = f.story; const r = s.result(f); return s.text(s.at(r.a), s.at(r.b)); };
+// A field's text with its formats: "[1]", "<sup>1</sup>", "<i>Water</i> <b>3</b>".
+export function look(f) {
+  const s = f.story;
+  const r = s.result(f);
+  const tags = [["italic", "i"], ["bold", "b"], ["superscript", "sup"], ["subscript", "sub"]];
+  let out = "";
+  let open = [];
+  for (const n of [...s.nodes.slice(s.at(r.a), s.at(r.b)).filter((x) => x.t === "ch"), { c: "", fmt: {} }]) {
+    const want = tags.filter(([k]) => n.fmt && n.fmt[k]).map(([, t]) => t);
+    if (want.join() !== open.join()) { out += open.reverse().map((t) => `</${t}>`).join("") + want.map((t) => `<${t}>`).join(""); open = want; }
+    out += n.c;
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ .docx parts in and out (word/document.xml)
+const unxml = (s) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
+const xml = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+export function loadDocumentXml(word, text) {
+  const { body } = word;
+  for (const p of text.matchAll(/<w:p[ >][\s\S]*?<\/w:p>/g)) {
+    const style = (/<w:pStyle w:val="([^"]+)"/.exec(p[0]) || [])[1] || "Normal";
+    for (const [run] of p[0].matchAll(/<w:r[ >][\s\S]*?<\/w:r>/g)) {
+      const fmt = { ...(/<w:i\/>/.test(run) ? { italic: true } : {}), ...(/<w:b\/>/.test(run) ? { bold: true } : {}),
+        ...(/"superscript"/.test(run) ? { superscript: true } : {}), ...(/"subscript"/.test(run) ? { subscript: true } : {}) };
+      const mark = (/<w:fldChar w:fldCharType="(\w+)"/.exec(run) || [])[1];
+      const open = body.nodes.filter((n) => n.t === "begin" && !body.nodes.some((m) => m.t === "end" && m.f === n.f)).pop();
+      if (mark === "begin") body.nodes.push({ t: "begin", f: { code: "", story: body } });
+      else if (mark) body.nodes.push({ t: mark === "separate" ? "sep" : "end", f: open.f });
+      for (const m of run.matchAll(/<w:(instrText|t)(?: [^>]*)?>([^<]*)<|<w:(tab)\/>/g)) {
+        if (m[1] === "instrText") open.f.code += unxml(m[2]);
+        else body.nodes.push(...chars(m[3] ? "\t" : unxml(m[2]), fmt, style));
+      }
+    }
+    body.nodes.push({ t: "ch", c: "\r", style });
+  }
+  return word;
+}
+
+export function documentXml(word) {
+  const run = (inner, fmt = {}) => {
+    const props = (fmt.bold ? "<w:b/>" : "") + (fmt.italic ? "<w:i/>" : "") +
+      (fmt.superscript ? '<w:vertAlign w:val="superscript"/>' : fmt.subscript ? '<w:vertAlign w:val="subscript"/>' : "");
+    return `<w:r>${props ? `<w:rPr>${props}</w:rPr>` : ""}${inner}</w:r>`;
+  };
+  let out = "";
+  let p = "";
+  for (const n of word.body.nodes) {
+    if (n.t === "begin") p += run('<w:fldChar w:fldCharType="begin"/>') + run(`<w:instrText xml:space="preserve">${xml(n.f.code)}</w:instrText>`);
+    else if (n.t === "sep" || n.t === "end") p += run(`<w:fldChar w:fldCharType="${n.t === "sep" ? "separate" : "end"}"/>`);
+    else if (n.t === "ch" && n.c === "\r") { out += `<w:p><w:pPr><w:pStyle w:val="${n.style}"/></w:pPr>${p}</w:p>`; p = ""; }
+    else if (n.t === "ch") p += run(n.c === "\t" ? "<w:tab/>" : `<w:t xml:space="preserve">${xml(n.c)}</w:t>`, n.fmt);
+  }
+  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:document xmlns:w="http://schemas.openxmlformats.org/' +
+    `wordprocessingml/2006/main"><w:body>${out}</w:body></w:document>`;
+}

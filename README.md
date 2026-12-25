@@ -1,21 +1,33 @@
 # Florilegium for Office
 
 Office add-ins for Florilegium, a free citation manager:
-citations in PowerPoint now, Word later.
+citations in PowerPoint, and a first version for Word.
 
-**Status: early.** Version 0.2.1 cites in PowerPoint: search your library from the pane, insert numbered citations
-at the cursor, get a short reference line at the bottom of each slide and a References slide in the style you
-pick. Word comes later.
+**Status: early.** Version 0.3.0 cites in PowerPoint: search your library from the pane, insert citations at the
+cursor (numbers, or author and year), get a short reference line at the bottom of each slide and a References slide in
+the style you pick. The Word add-in is new and still being tested: use it on copies of your documents
+([`word/CHECK.md`](word/CHECK.md) lists what to try).
 
 ## Using it
 
 1. Start Florilegium, open a presentation and click **Citations** on the Home tab.
 2. Click in a slide's text where the citation goes. In the pane, search (or click *Use what's selected in
-   Florilegium*), tick one or more references and click **Insert citation**.
-3. After moving or deleting slides, click **Refresh**. **Add References slide** adds a full list at the end.
+   Florilegium*), tick one or more references and click **Insert citation**. Papers you ticked stay listed while you
+   search for more.
+3. After moving, copying or deleting slides or text, click **Refresh**. It numbers the citations again, repairs markers
+   that were changed by hand and says what it did. **Add References slide** adds a full list at the end.
+4. **Citation style** sets how everything looks. With a style such as APA, *Citations in the text* chooses between
+   "(Kim et al., 2020)" and numbers.
 
 The presentation keeps the references it cites and the style, so anyone it is shared with can Refresh it with
 the add-in, even without Florilegium.
+
+## Word (first version)
+
+Word citations are stored in Zotero's own format, so coauthors can refresh the document in Zotero, and Florilegium
+refreshes theirs. Click where the citation goes, search and tick papers, **Insert citation**; **Add reference list** puts
+the list at the cursor. **Edit citation** adds a page, words before or after, or leaves out the author. A citation you
+changed by hand is never overwritten without asking. In Word for the web the pane only reads for now.
 
 ## How it works
 
@@ -24,13 +36,14 @@ on Mac and on the web, for anyone the presentation is shared with. It talks only
 computer**, at `127.0.0.1` (HTTPS on port 23121, or http on port 23120). Nothing from your library is sent anywhere
 else, and nothing outside your computer can reach Florilegium.
 
-Presentations carry the data of the references they cite (CSL-JSON in hidden tags) and the style, so citations
-stay readable, and can be refreshed, for people who don't have Florilegium. Formatting runs in the pane with
+Presentations carry the data of the references they cite (CSL-JSON in hidden tags, without abstracts, keywords or your
+own notes) and the style, so citations stay readable, and can be refreshed, for people who don't have Florilegium. Formatting runs in the pane with
 citeproc-js, the same engine as Florilegium and Zotero.
 
 ## Install (sideload)
 
-The manifest is [`manifest/powerpoint.xml`](manifest/powerpoint.xml) (download it first).
+The manifest is [`manifest/powerpoint.xml`](manifest/powerpoint.xml) (download it first). For Word it is
+[`manifest/word.xml`](manifest/word.xml); the steps are in [`word/CHECK.md`](word/CHECK.md).
 
 - **PowerPoint for the web:** Home > Add-ins > Advanced (or *More add-ins*) > My add-ins > **Upload My Add-in**,
   then choose the manifest.

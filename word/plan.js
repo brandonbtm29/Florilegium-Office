@@ -1,0 +1,291 @@
+// Works out what a Refresh has to write, from what the document holds now. No Office here, so it can be tested.
+//
+// The rules, the same as Zotero's:
+// - Citations count in the order they stand in the document. References that share a URI are one reference.
+// - A citation's text belongs to the program, unless the person changed it. Zotero notes the text it wrote
+//   (plainCitation); if the document shows something else, the person is asked, and nothing is written until they
+//   answer. "Keep mine" is noted as dontUpdate, which Zotero respects too.
+// - Only what differs is written.
+
+import {
+  ITEM_URI, citationCode, florilegiumId, itemForDocument, listCode, namesOf, newCitation, parseCitation, parseList,
+  randomId, sameWork,
+} from "./zotero.js?v=0.3.0";
+import { FLAGS, htmlRuns, mergeRuns, plainText, rtfRuns, runsRtf, sameRuns, sameText } from "./richtext.js?v=0.3.0";
+
+// A citation as the person knows it, to find it again after they answered a question about it.
+export const nameOfCitation = (c) => `${c.raw}\n${c.text}`;
+
+// Parts of a reference's data that no style prints: a difference there is no reason to write a citation again.
+const UNPRINTED = new Set(["id", "abstract", "note", "source", "call-number", "keyword", "annote", "citation-key"]);
+const plainly = (v) => (Array.isArray(v) ? v.map(plainly) : v && typeof v === "object"
+  ? Object.keys(v).sort().map((k) => [k, plainly(v[k])]) : String(v));
+const printed = (item) => JSON.stringify(plainly(Object.fromEntries(
+  Object.entries(item || {}).filter(([k]) => !UNPRINTED.has(k)))));
+
+// ------------------------------------------------------------------ which references a document cites
+// `citations`: [{raw, text, noteIndex}] in document order. Returns {cites, refs}: each citation with its parsed data
+// (or its problem) and its items' references; each reference with every URI it goes by and the first data found.
+export function readReferences(citations) {
+  const byName = new Map();
+  const live = (ref) => { while (ref.into) ref = ref.into; return ref; };
+  const all = [];
+  const cites = citations.map((c, index) => {
+    const { data, problem } = parseCitation(c.raw);
+    if (problem) return { ...c, index, problem, items: [] };
+    const items = data.citationItems.map((item) => {
+      const names = namesOf(item);
+      const known = [...new Set(names.filter((n) => byName.has(n)).map((n) => live(byName.get(n))))];
+      let ref = known[0];
+      if (!ref) { ref = { key: "r" + all.length, uris: [], data: null }; all.push(ref); }
+      for (const other of known.slice(1)) {            // this item shows that two of them are one
+        other.into = ref;
+        ref.uris.push(...other.uris.filter((u) => !ref.uris.includes(u)));
+        ref.data = ref.data || other.data;
+      }
+      names.forEach((n) => byName.set(n, ref));
+      ref.uris.push(...item.uris.filter((u) => !ref.uris.includes(u)));
+      ref.data = ref.data || item.itemData || null;
+      return { item, ref };
+    });
+    return { ...c, index, data, items };
+  });
+  for (const c of cites) for (const it of c.items) it.ref = live(it.ref);
+  const refs = all.filter((r) => !r.into);
+  for (const r of refs) r.id = florilegiumId(r.uris);
+  return { cites, refs, find: (name) => (byName.has(name) ? live(byName.get(name)) : null) };
+}
+
+// The references to ask Florilegium for, by their ID there.
+export function idsToFetch(citations, lists = []) {
+  const ids = readReferences(citations).refs.map((r) => r.id);
+  for (const l of lists) {
+    const { data } = parseList(l.raw);
+    for (const uris of (data ? data.uncited : [])) ids.push(florilegiumId(uris));
+  }
+  return [...new Set(ids.filter(Boolean))];
+}
+
+// ------------------------------------------------------------------ a Refresh
+// `citations` and `lists` (reference lists): [{raw, text, noteIndex}] in document order; `formatter`: see cite.js;
+// `library`: Florilegium's data by ID, for what it still knows (empty when it is closed); `answers`: Map of
+// nameOfCitation -> "keep" or "replace", for citations the person changed by hand.
+// Returns {citations: [{index, code?, runs?, text}], lists: [...], questions, kept, broken, listProblems, references,
+// twins, unprinted, layout}. An `index` counts in the `citations` or `lists` given here.
+export function planRefresh({ citations, lists = [], formatter, library = {}, answers = new Map() }) {
+  const { cites, refs, find } = readReferences(citations);
+  const broken = [];
+  for (const c of cites) {
+    if (c.problem) broken.push({ index: c.index, text: c.text, why: c.problem });
+    else if (c.items.some((it) => !it.ref.data && !library[it.ref.id])) {
+      broken.push({ index: c.index, text: c.text, why: "it doesn't carry its reference" });
+    }
+  }
+  const stuck = new Set(broken.map((b) => b.index));
+  const good = cites.filter((c) => !stuck.has(c.index));
+
+  const data = {};
+  for (const r of refs) {
+    const now = library[r.id] || r.data;
+    if (now) data[r.key] = oneLine(now);
+  }
+  const listPlans = lists.map((l) => readList(l, find, library, data, good));
+  const uncited = [...new Set(listPlans.flatMap((l) => l.uncited || []))];
+  const made = formatter.format(good.map((c) => ({
+    noteIndex: c.noteIndex,
+    unsorted: Boolean(c.data.properties.unsorted),
+    citationItems: c.items.map(({ item, ref }) => citeItem(item, ref.key)),
+  })), data, uncited);
+
+  const out = { citations: [], lists: [], questions: [], kept: [], broken, listProblems: [], unprinted: [],
+    references: new Set(good.flatMap((c) => c.items.map((it) => it.ref.key))).size,
+    twins: twins(good, data), layout: made.list };
+  const usedIds = new Set();
+  good.forEach((c, i) => {
+    const runs = htmlRuns(made.citations[i]);
+    if (!runs.length || /\[CSL STYLE ERROR|\[NO_PRINTED_FORM\]/.test(plainText(runs))) {
+      out.unprinted.push({ index: c.index, text: c.text });      // the style prints nothing for it: its text stays
+      usedIds.add(c.data.citationID);
+      return;
+    }
+    planCitation(c, runs, { answers, library, usedIds, out });
+  });
+  listPlans.forEach((l, index) => planList(l, index, made.list, out, good.length));
+  return out;
+}
+
+const citeItem = (item, id) => {
+  const out = { id };
+  for (const k of ["locator", "label", "prefix", "suffix", "suppress-author", "author-only"]) {
+    if (item[k] !== undefined && item[k] !== "" && item[k] !== false) out[k] = item[k];
+  }
+  return out;
+};
+const oneLine = (item) => (/[\r\n]/.test(item.title || "")
+  ? { ...item, title: item.title.replace(/\s*[\r\n]+\s*/g, " ") } : item);
+
+function planCitation(c, runs, { answers, library, usedIds, out }) {
+  const props = c.data.properties;
+  const text = plainText(runs);
+  // Copying a citation in the text copies its ID too: from the second one on, it gets its own.
+  const copied = !c.data.citationID || usedIds.has(c.data.citationID);
+  usedIds.add(c.data.citationID);
+  if (props.dontUpdate || props.custom) {
+    out.kept.push({ index: c.index, text: c.text, would: text, why: props.dontUpdate ? "kept" : "custom" });
+    return;
+  }
+  const data = JSON.parse(JSON.stringify(c.data));
+  const changedByHand = Boolean(props.plainCitation) && !sameText(props.plainCitation, c.text) && !sameText(text, c.text);
+  const answer = changedByHand ? answers.get(nameOfCitation(c)) : null;
+  if (changedByHand && !answer) {
+    out.questions.push({ index: c.index, name: nameOfCitation(c), was: props.plainCitation, now: c.text, would: text });
+    return;
+  }
+  if (copied) data.citationID = randomId();
+  data.properties.noteIndex = c.noteIndex;
+  c.items.forEach(({ ref }, k) => {
+    const it = data.citationItems[k];
+    it.uris = [...it.uris, ...ref.uris.filter((u) => !it.uris.includes(u))];
+    if (!it.uris.length) it.uris = [ref.anonymous || (ref.anonymous = "urn:florilegium:embedded:" + randomId())];
+    const fresh = library[ref.id];
+    if (!it.itemData) it.itemData = fresh || ref.data;
+    else if (fresh && printed(fresh) !== printed(it.itemData)) it.itemData = fresh;
+    if (it.id === undefined) it.id = it.itemData.id;
+  });
+
+  const write = { index: c.index, text: c.text };
+  if (answer === "keep") {
+    data.properties.dontUpdate = true;
+    data.properties.plainCitation = c.text;
+    out.kept.push({ index: c.index, text: c.text, would: text, why: "kept" });
+  } else {
+    const before = rtfRuns(props.formattedCitation || "");
+    const sameLook = sameRuns(before, runs) || (unformatted(before) && unformatted(runs));
+    if (!sameText(text, c.text) || !sameLook) Object.assign(write, { text, runs, before });
+    data.properties.formattedCitation = sameRuns(before, runs) ? props.formattedCitation : runsRtf(runs);
+    data.properties.plainCitation = write.runs ? text : c.text;
+  }
+  const code = citationCode(data);
+  if (code !== citationCode(c.data)) write.code = code;
+  if (write.code || write.runs) out.citations.push({ ...write, data });
+}
+
+const unformatted = (runs) => !runs.some((r) => FLAGS.some((f) => r[f]));
+
+// ------------------------------------------------------------------ the reference list
+function readList(l, find, library, data, good) {
+  const { data: settings, problem } = parseList(l.raw);
+  if (problem) return { ...l, problem };
+  const refOf = (uris) => namesOf({ uris }).map(find).find(Boolean);
+  const cited = new Set(good.flatMap((c) => c.items.map((it) => it.ref.key)));
+  const uncited = [];
+  let absent = 0;
+  for (const uris of settings.uncited) {
+    const ref = refOf(uris);
+    if (ref && cited.has(ref.key)) continue;
+    const item = library[florilegiumId(uris)];
+    if (!item) { absent += 1; continue; }
+    const key = "u:" + florilegiumId(uris);
+    data[key] = oneLine(item);
+    uncited.push(key);
+  }
+  const keysOf = (uris) => { const ref = refOf(uris); return ref ? ref.key : "u:" + florilegiumId(uris); };
+  return { ...l, settings, uncited, absent,
+    omitted: new Set(settings.omitted.map(keysOf)),
+    custom: new Map(settings.custom.map(([uris, rtf]) => [keysOf(uris), rtf])) };
+}
+
+function planList(l, index, made, out, cited) {
+  const leave = (why) => out.listProblems.push({ index, why });
+  if (l.problem) { leave(l.problem); return; }
+  if (l.absent) { leave(`it shows ${l.absent} reference(s) added by hand in Zotero, which this file doesn't carry`); return; }
+  if (!cited) return;
+  if (!made) { leave("this style has no reference list"); return; }
+  const entries = made.entries.filter((e) => !l.omitted.has(e.id));
+  const runs = [];
+  entries.forEach((e, i) => {
+    if (i) runs.push({ text: "\n" });
+    runs.push(...(l.custom.has(e.id) ? rtfRuns(l.custom.get(e.id)) : htmlRuns(e.html)));
+  });
+  const merged = mergeRuns(runs);
+  const text = plainText(merged);
+  // Zotero misses a list's settings when the space in front of its code is gone, and Mendeley's code has none.
+  const settings = l.settings.uncited.length + l.settings.omitted.length + l.settings.custom.length;
+  const code = !/^\s*ADDIN ZOTERO_BIBL\b/.test(l.raw) || (settings && !l.raw.startsWith(" ")) ? listCode(l.settings) : null;
+  const write = { index, ...(code ? { code } : {}) };
+  if (!sameText(text, l.text)) Object.assign(write, { text, runs: merged });
+  if (write.code || write.runs) out.lists.push(write);
+}
+
+// References with the same DOI but no shared URI (cited from two libraries): Zotero lists both, so Florilegium does too,
+// and says so.
+function twins(good, data) {
+  const seen = [...new Set(good.flatMap((c) => c.items.map((it) => it.ref.key)))];
+  const out = [];
+  seen.forEach((a, i) => seen.slice(i + 1).forEach((b) => {
+    if (sameWork(data[a], data[b])) out.push(String(data[a].title || data[a].DOI));
+  }));
+  return out;
+}
+
+// ------------------------------------------------------------------ citing and editing
+// A new citation of Florilegium's `items` (CSL-JSON). If the document already cites the same work under other URIs (a
+// coauthor's Zotero), it gets those too, so both programs keep it as one reference.
+export function citationOf(items, citations = []) {
+  const { refs } = readReferences(citations);
+  return newCitation(items.map((item) => {
+    const uris = [ITEM_URI + item.id];
+    if (!refs.some((r) => r.uris.includes(uris[0]))) {
+      const twin = refs.find((r) => r.uris.length && sameWork(r.data, item));
+      if (twin) uris.push(...twin.uris);
+    }
+    return { id: item.id, uris, itemData: itemForDocument(item) };
+  }));
+}
+
+export const LOCATORS = ["page", "chapter", "section", "paragraph", "figure", "table", "equation", "appendix", "part",
+  "volume", "line", "note", "verse"];
+
+// What the pane shows of a citation to edit, and that citation again after the edit. `items` keep their place in the
+// original (`from`), so moving and removing them is safe.
+export function editModel(raw, text) {
+  const { data, problem } = parseCitation(raw);
+  if (problem) throw new Error(`This citation can't be edited here: ${problem}.`);
+  const p = data.properties;
+  return {
+    raw, text,
+    byHand: Boolean(p.dontUpdate || p.custom || (p.plainCitation && !sameText(p.plainCitation, text))),
+    unsorted: Boolean(p.unsorted),
+    items: data.citationItems.map((it, from) => {
+      const d = it.itemData || {};
+      const who = (d.author || d.editor || []).map((n) => n.family || n.literal || n.given || "").filter(Boolean);
+      const year = d.issued && d.issued["date-parts"] && d.issued["date-parts"][0] ? d.issued["date-parts"][0][0] : "";
+      return { from, title: d.title || "(no title)",
+        line: [who.length > 2 ? `${who[0]} et al.` : who.join(" and "), year].filter(Boolean).join(" "),
+        locator: it.locator || "", label: it.label || "page", prefix: it.prefix || "", suffix: it.suffix || "",
+        suppressAuthor: Boolean(it["suppress-author"]) };
+    }),
+  };
+}
+
+export function applyEdit(model) {
+  const { data } = parseCitation(model.raw);
+  if (!model.items.length) throw new Error("A citation needs at least one paper. To remove it, delete it in the text.");
+  data.citationItems = model.items.map((m) => {
+    const it = { ...data.citationItems[m.from] };
+    const set = (key, value) => { if (value) it[key] = value; else delete it[key]; };
+    const locator = String(m.locator || "").trim();
+    set("locator", locator);
+    set("label", locator ? m.label || "page" : "");
+    set("prefix", m.prefix);
+    set("suffix", m.suffix);
+    set("suppress-author", Boolean(m.suppressAuthor));
+    return it;
+  });
+  // The next Refresh writes its text again, also if it was changed by hand before: the pane says so.
+  data.properties.plainCitation = model.text;
+  delete data.properties.dontUpdate;
+  delete data.properties.custom;
+  if (model.unsorted) data.properties.unsorted = true; else delete data.properties.unsorted;
+  return citationCode(data);
+}

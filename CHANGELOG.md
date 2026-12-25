@@ -5,6 +5,44 @@ All notable changes to the Florilegium add-ins are listed here, newest first. Ve
 
 ## [Unreleased]
 
+## 0.3.0 - 2026-12-24
+
+Formatted references, author-year citations, a Refresh that copes with what people do to a slide by hand, and a first
+version for Word.
+
+### Added
+
+- **Word, first version (being tested, use copies).** Search your library, insert citations, add a reference list and
+  change the style. Citations are stored in Zotero's own format, so coauthors can refresh the document in Zotero, and
+  Florilegium refreshes theirs. Edit a citation to add a page or words around it, leave out the author or change the
+  order. A citation changed by hand is never overwritten without asking. In Word for the web the pane only reads.
+- **Italics, bold, subscripts and superscripts** in the References slide and in the lines at the bottom of each slide,
+  as the style writes them. The References heading is now bold and larger. Refresh only touches formatting that isn't
+  right, so a name you made bold in the list stays bold until the list changes.
+- **Author and year in the text:** with a style such as APA, citations read "(Kim et al., 2020)", with a and b where two
+  papers need them and both papers in one pair of brackets. Changing the style changes every slide. *Citations in the
+  text* in the pane goes back to numbers. Presentations made before this version keep their numbers until you choose.
+- **Refresh repairs what was changed by hand and says what it did, slide by slide.** A deleted marker takes its citation
+  out, an edited one gets its text back, words typed over one stay with the marker after them. Copied slides, copied
+  text boxes, text moved to another box and grouped boxes keep their citations. If Refresh can't tell which citation a
+  marker is, it leaves it alone and says so. References that left with a deleted slide are named too.
+- **The papers you ticked stay in view** while you search for more, each with a button to take it out.
+
+### Changed
+
+- After *Insert citation* the cursor stands behind the new marker, so typing on doesn't replace it.
+- The search results use the free height of the pane, with titles cut to two lines, and no longer push the status line
+  out of sight. The green and orange text is lighter in dark mode.
+
+### Fixed
+
+- **Your own remarks no longer travel with a presentation.** Earlier versions stored each cited reference with its notes
+  (Zotero's Extra field), keywords and call number. Only PMID and PMCID lines of the notes are kept now, and one Refresh
+  cleans a presentation made before. Copies you already shared keep what they had.
+- "Use what's selected in Florilegium" with nothing selected says so, and clears the old search.
+- A slow answer to an earlier search no longer replaces the results of a later one.
+- With styles that number their list without a period, the number is no longer printed twice.
+
 ## 0.2.1 - 2026-12-22
 
 Fixes from the first test in real PowerPoint for the web.

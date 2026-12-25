@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Florilegium</title>
+  <link rel="stylesheet" href="taskpane.css?v=0.3.0">
+  <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+  <script type="module" src="taskpane.js?v=0.3.0"></script>
+</head>
+<body>
+  <header>
+    <img src="../assets/icon-32.png" alt="" width="24" height="24">
+    <h1>Florilegium</h1>
+    <span id="conn-dot" class="dot" title="Looking for Florilegium"></span>
+  </header>
+
+  <section id="limits" class="card" hidden><p id="limits-text"></p></section>
+
+  <section id="connection" class="card" aria-live="polite">
+    <p id="status-text">Looking for Florilegium on this computer…</p>
+    <p id="hint" class="hint" hidden></p>
+    <button id="retry" type="button" hidden>Try again</button>
+  </section>
+
+  <section id="cite" class="card grow">
+    <h2>Cite</h2>
+    <input id="search" type="search" placeholder="Search your library: author, title, year…" autocomplete="off"
+           aria-label="Search your library" disabled>
+    <button id="use-selection" type="button" class="link" disabled>Use what's selected in Florilegium</button>
+    <ul id="results" aria-label="Results"></ul>
+    <p id="results-note" class="hint" hidden></p>
+    <ul id="chosen" class="chips" aria-label="Papers for the next citation" hidden></ul>
+    <button id="insert" type="button" class="primary" disabled>Insert citation</button>
+    <p class="hint">Click in the text where the citation goes, tick one or more papers, then Insert.</p>
+  </section>
+
+  <section id="edit" class="card grow" hidden>
+    <h2>Edit citation</h2>
+    <p id="edit-note" class="problem" hidden>This citation's text was changed by hand. Saving replaces that text.</p>
+    <ol id="edit-items"></ol>
+    <label class="check"><input id="edit-unsorted" type="checkbox"> Keep this order (otherwise the style sorts them)</label>
+    <div class="buttons">
+      <button id="edit-save" type="button" class="primary">Save</button>
+      <button id="edit-cancel" type="button">Cancel</button>
+    </div>
+    <p class="hint">To remove the whole citation, delete it in the text, then Refresh.</p>
+  </section>
+
+  <section id="questions" class="card" hidden>
+    <h2>Changed by hand</h2>
+    <p class="hint">These citations don't show the text the style gives them. Nothing is changed until you choose.</p>
+    <ul id="question-list"></ul>
+  </section>
+
+  <section id="document" class="card">
+    <h2>This document</h2>
+    <label for="style">Citation style</label>
+    <select id="style" disabled><option value="">(set when you first cite)</option></select>
+    <div class="buttons">
+      <button id="refresh" type="button">Refresh</button>
+      <button id="edit-open" type="button" title="Click in a citation in the text first">Edit citation</button>
+      <button id="add-list" type="button" title="Click in an empty line first">Add reference list</button>
+    </div>
+    <ul id="report" aria-live="polite"></ul>
+    <button id="refresh-rest" type="button" hidden>Refresh the others</button>
+  </section>
+
+  <details id="details">
+    <summary>Details</summary>
+    <pre id="details-text"></pre>
+  </details>
+</body>
+</html>

@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Florilegium for Word. Add-in only manifest; the pages are served from GitHub Pages. -->
+<OfficeApp xmlns="http://schemas.microsoft.com/office/appforoffice/1.1"
+           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+           xmlns:bt="http://schemas.microsoft.com/office/officeappbasictypes/1.0"
+           xmlns:ov="http://schemas.microsoft.com/office/taskpaneappversionoverrides"
+           xsi:type="TaskPaneApp">
+  <Id>4d603b11-1e87-46fc-9ecc-90b49bc6f5f1</Id>
+  <Version>0.3.0.0</Version>
+  <ProviderName>Florilegium</ProviderName>
+  <DefaultLocale>en-US</DefaultLocale>
+  <DisplayName DefaultValue="Florilegium"/>
+  <Description DefaultValue="Cite references from your Florilegium library in Word, in Zotero's format."/>
+  <IconUrl DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/icon-32.png"/>
+  <HighResolutionIconUrl DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/icon-64.png"/>
+  <SupportUrl DefaultValue="https://github.com/brandonbtm29/Florilegium-Office"/>
+  <AppDomains>
+    <AppDomain>https://brandonbtm29.github.io</AppDomain>
+  </AppDomains>
+  <Hosts>
+    <Host Name="Document"/>
+  </Hosts>
+  <DefaultSettings>
+    <SourceLocation DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/word/taskpane.html"/>
+  </DefaultSettings>
+  <Permissions>ReadWriteDocument</Permissions>
+
+  <VersionOverrides xmlns="http://schemas.microsoft.com/office/taskpaneappversionoverrides" xsi:type="VersionOverridesV1_0">
+    <Hosts>
+      <Host xsi:type="Document">
+        <DesktopFormFactor>
+          <GetStarted>
+            <Title resid="GetStarted.Title"/>
+            <Description resid="GetStarted.Description"/>
+            <LearnMoreUrl resid="GetStarted.LearnMoreUrl"/>
+          </GetStarted>
+          <FunctionFile resid="Commands.Url"/>
+          <ExtensionPoint xsi:type="PrimaryCommandSurface">
+            <OfficeTab id="TabHome">
+              <Group id="Florilegium.Group">
+                <Label resid="Group.Label"/>
+                <Icon>
+                  <bt:Image size="16" resid="Icon.16"/>
+                  <bt:Image size="32" resid="Icon.32"/>
+                  <bt:Image size="80" resid="Icon.80"/>
+                </Icon>
+                <Control xsi:type="Button" id="Florilegium.ShowPane">
+                  <Label resid="Button.Label"/>
+                  <Supertip>
+                    <Title resid="Button.Label"/>
+                    <Description resid="Button.Tooltip"/>
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="Icon.16"/>
+                    <bt:Image size="32" resid="Icon.32"/>
+                    <bt:Image size="80" resid="Icon.80"/>
+                  </Icon>
+                  <Action xsi:type="ShowTaskpane">
+                    <TaskpaneId>FlorilegiumPane</TaskpaneId>
+                    <SourceLocation resid="Taskpane.Url"/>
+                  </Action>
+                </Control>
+              </Group>
+            </OfficeTab>
+          </ExtensionPoint>
+        </DesktopFormFactor>
+      </Host>
+    </Hosts>
+    <Resources>
+      <bt:Images>
+        <bt:Image id="Icon.16" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/icon-16.png"/>
+        <bt:Image id="Icon.32" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/icon-32.png"/>
+        <bt:Image id="Icon.80" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/icon-80.png"/>
+      </bt:Images>
+      <bt:Urls>
+        <bt:Url id="Commands.Url" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/word/commands.html"/>
+        <bt:Url id="Taskpane.Url" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/word/taskpane.html"/>
+        <bt:Url id="GetStarted.LearnMoreUrl" DefaultValue="https://github.com/brandonbtm29/Florilegium-Office"/>
+      </bt:Urls>
+      <bt:ShortStrings>
+        <bt:String id="GetStarted.Title" DefaultValue="Florilegium is ready"/>
+        <bt:String id="Group.Label" DefaultValue="Florilegium"/>
+        <bt:String id="Button.Label" DefaultValue="Citations"/>
+      </bt:ShortStrings>
+      <bt:LongStrings>
+        <bt:String id="GetStarted.Description" DefaultValue="Open Florilegium from the Home tab to cite references from your library."/>
+        <bt:String id="Button.Tooltip" DefaultValue="Open the Florilegium pane to cite references from your library."/>
+      </bt:LongStrings>
+    </Resources>
+  </VersionOverrides>
+</OfficeApp>
