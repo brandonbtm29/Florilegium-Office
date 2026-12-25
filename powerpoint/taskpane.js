@@ -1,11 +1,12 @@
-import { findFlorilegium } from "../shared/connection.js?v=0.3.3";
-import { ADDIN_VERSION } from "../shared/version.js?v=0.3.3";
-import { library, describe } from "../shared/library.js?v=0.3.3";
-import { makeFormatter, withSuffixes } from "../shared/cite.js?v=0.3.3";
-import { styleInfo, markersOf } from "../shared/citations.js?v=0.3.3";
-import { itemForDocument } from "../shared/private.js?v=0.3.3";
-import { repairLines, statusLine } from "./messages.js?v=0.3.3";
-import * as deck from "./deck.js?v=0.3.3";
+import { findFlorilegium } from "../shared/connection.js?v=0.4.0";
+import { connectRibbon, goTo } from "../shared/ribbon.js?v=0.4.0";
+import { ADDIN_VERSION } from "../shared/version.js?v=0.4.0";
+import { library, describe } from "../shared/library.js?v=0.4.0";
+import { makeFormatter, withSuffixes } from "../shared/cite.js?v=0.4.0";
+import { styleInfo, markersOf } from "../shared/citations.js?v=0.4.0";
+import { itemForDocument } from "../shared/private.js?v=0.4.0";
+import { repairLines, statusLine } from "./messages.js?v=0.4.0";
+import * as deck from "./deck.js?v=0.4.0";
 
 /* global Office */
 
@@ -20,6 +21,16 @@ let busy = false;
 let searches = 0;                      // so a slow answer to an earlier search doesn't replace a later one
 let connected = false;                 // Florilegium answers and can be searched
 let canChooseMarkers = false;          // the presentation's style can cite by author and year
+
+// The tab's buttons wait until the pane has looked for Florilegium. Registered at once: Office may already be asking.
+let isReady;
+const ready = new Promise((resolve) => { isReady = resolve; });
+connectRibbon({
+  insertCitation: () => goTo($("search")),
+  refreshCitations: () => guarded(() => refresh()),
+  addReferences: () => guarded(addReferences),
+  chooseStyle: () => goTo($("style")),
+}, ready);
 
 Office.onReady(() => {
   const d = (Office.context && Office.context.diagnostics) || {};
@@ -40,7 +51,7 @@ Office.onReady(() => {
   updateControls();
   new ResizeObserver(fitResults).observe(document.body);
   window.addEventListener("resize", fitResults);
-  connect();
+  connect().finally(isReady);
   guarded(showDeck, { quiet: true });
 });
 
@@ -303,11 +314,11 @@ async function fetchText(path) {
   return r.text();
 }
 async function shortStyle() {
-  shortXml = shortXml || await fetchText("../styles/slide-short.csl?v=0.3.3");
+  shortXml = shortXml || await fetchText("../styles/slide-short.csl?v=0.4.0");
   return shortXml;
 }
 async function localesFor(locale) {
-  enUS = enUS || await fetchText("../vendor/locales-en-US.xml?v=0.3.3");
+  enUS = enUS || await fetchText("../vendor/locales-en-US.xml?v=0.4.0");
   return { "en-US": enUS, ...(locale && locale.lang && locale.xml ? { [locale.lang]: locale.xml } : {}) };
 }
 async function formatter(key, xml, locale) {

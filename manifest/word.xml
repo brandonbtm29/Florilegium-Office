@@ -6,7 +6,7 @@
            xmlns:ov="http://schemas.microsoft.com/office/taskpaneappversionoverrides"
            xsi:type="TaskPaneApp">
   <Id>4d603b11-1e87-46fc-9ecc-90b49bc6f5f1</Id>
-  <Version>0.3.3.0</Version>
+  <Version>0.4.0.0</Version>
   <ProviderName>Florilegium</ProviderName>
   <DefaultLocale>en-US</DefaultLocale>
   <DisplayName DefaultValue="Florilegium"/>
@@ -20,6 +20,11 @@
   <Hosts>
     <Host Name="Document"/>
   </Hosts>
+  <Requirements>
+    <Sets DefaultMinVersion="1.1">
+      <Set Name="SharedRuntime"/>
+    </Sets>
+  </Requirements>
   <DefaultSettings>
     <SourceLocation DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/word/taskpane.html"/>
   </DefaultSettings>
@@ -28,40 +33,146 @@
   <VersionOverrides xmlns="http://schemas.microsoft.com/office/taskpaneappversionoverrides" xsi:type="VersionOverridesV1_0">
     <Hosts>
       <Host xsi:type="Document">
+        <Runtimes>
+          <Runtime resid="Taskpane.Url" lifetime="long"/>
+        </Runtimes>
         <DesktopFormFactor>
           <GetStarted>
             <Title resid="GetStarted.Title"/>
             <Description resid="GetStarted.Description"/>
             <LearnMoreUrl resid="GetStarted.LearnMoreUrl"/>
           </GetStarted>
-          <FunctionFile resid="Commands.Url"/>
+          <FunctionFile resid="Taskpane.Url"/>
           <ExtensionPoint xsi:type="PrimaryCommandSurface">
-            <OfficeTab id="TabHome">
-              <Group id="Florilegium.Group">
-                <Label resid="Group.Label"/>
+            <CustomTab id="Florilegium.Tab">
+              <Group id="Florilegium.Cite">
+                <Label resid="Group.Cite"/>
                 <Icon>
                   <bt:Image size="16" resid="Icon.16"/>
+                  <bt:Image size="20" resid="Icon.20"/>
+                  <bt:Image size="24" resid="Icon.24"/>
                   <bt:Image size="32" resid="Icon.32"/>
+                  <bt:Image size="40" resid="Icon.40"/>
+                  <bt:Image size="48" resid="Icon.48"/>
+                  <bt:Image size="64" resid="Icon.64"/>
                   <bt:Image size="80" resid="Icon.80"/>
                 </Icon>
-                <Control xsi:type="Button" id="Florilegium.ShowPane">
-                  <Label resid="Button.Label"/>
+                <Control xsi:type="Button" id="Florilegium.Insert">
+                  <Label resid="Insert.Label"/>
                   <Supertip>
-                    <Title resid="Button.Label"/>
-                    <Description resid="Button.Tooltip"/>
+                    <Title resid="Insert.Label"/>
+                    <Description resid="Insert.Tip"/>
                   </Supertip>
                   <Icon>
-                    <bt:Image size="16" resid="Icon.16"/>
-                    <bt:Image size="32" resid="Icon.32"/>
-                    <bt:Image size="80" resid="Icon.80"/>
+                    <bt:Image size="16" resid="Cite.16"/>
+                    <bt:Image size="20" resid="Cite.20"/>
+                    <bt:Image size="24" resid="Cite.24"/>
+                    <bt:Image size="32" resid="Cite.32"/>
+                    <bt:Image size="40" resid="Cite.40"/>
+                    <bt:Image size="48" resid="Cite.48"/>
+                    <bt:Image size="64" resid="Cite.64"/>
+                    <bt:Image size="80" resid="Cite.80"/>
                   </Icon>
-                  <Action xsi:type="ShowTaskpane">
-                    <TaskpaneId>FlorilegiumPane</TaskpaneId>
-                    <SourceLocation resid="Taskpane.Url"/>
+                  <Action xsi:type="ExecuteFunction">
+                    <FunctionName>insertCitation</FunctionName>
+                  </Action>
+                </Control>
+                <Control xsi:type="Button" id="Florilegium.Edit">
+                  <Label resid="Edit.Label"/>
+                  <Supertip>
+                    <Title resid="Edit.Label"/>
+                    <Description resid="Edit.Tip"/>
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="Edit.16"/>
+                    <bt:Image size="20" resid="Edit.20"/>
+                    <bt:Image size="24" resid="Edit.24"/>
+                    <bt:Image size="32" resid="Edit.32"/>
+                    <bt:Image size="40" resid="Edit.40"/>
+                    <bt:Image size="48" resid="Edit.48"/>
+                    <bt:Image size="64" resid="Edit.64"/>
+                    <bt:Image size="80" resid="Edit.80"/>
+                  </Icon>
+                  <Action xsi:type="ExecuteFunction">
+                    <FunctionName>editCitation</FunctionName>
                   </Action>
                 </Control>
               </Group>
-            </OfficeTab>
+              <Group id="Florilegium.Document">
+                <Label resid="Group.Document"/>
+                <Icon>
+                  <bt:Image size="16" resid="Icon.16"/>
+                  <bt:Image size="20" resid="Icon.20"/>
+                  <bt:Image size="24" resid="Icon.24"/>
+                  <bt:Image size="32" resid="Icon.32"/>
+                  <bt:Image size="40" resid="Icon.40"/>
+                  <bt:Image size="48" resid="Icon.48"/>
+                  <bt:Image size="64" resid="Icon.64"/>
+                  <bt:Image size="80" resid="Icon.80"/>
+                </Icon>
+                <Control xsi:type="Button" id="Florilegium.Refresh">
+                  <Label resid="Refresh.Label"/>
+                  <Supertip>
+                    <Title resid="Refresh.Label"/>
+                    <Description resid="Refresh.Tip"/>
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="Refresh.16"/>
+                    <bt:Image size="20" resid="Refresh.20"/>
+                    <bt:Image size="24" resid="Refresh.24"/>
+                    <bt:Image size="32" resid="Refresh.32"/>
+                    <bt:Image size="40" resid="Refresh.40"/>
+                    <bt:Image size="48" resid="Refresh.48"/>
+                    <bt:Image size="64" resid="Refresh.64"/>
+                    <bt:Image size="80" resid="Refresh.80"/>
+                  </Icon>
+                  <Action xsi:type="ExecuteFunction">
+                    <FunctionName>refreshCitations</FunctionName>
+                  </Action>
+                </Control>
+                <Control xsi:type="Button" id="Florilegium.References">
+                  <Label resid="References.Label"/>
+                  <Supertip>
+                    <Title resid="References.Label"/>
+                    <Description resid="References.Tip"/>
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="References.16"/>
+                    <bt:Image size="20" resid="References.20"/>
+                    <bt:Image size="24" resid="References.24"/>
+                    <bt:Image size="32" resid="References.32"/>
+                    <bt:Image size="40" resid="References.40"/>
+                    <bt:Image size="48" resid="References.48"/>
+                    <bt:Image size="64" resid="References.64"/>
+                    <bt:Image size="80" resid="References.80"/>
+                  </Icon>
+                  <Action xsi:type="ExecuteFunction">
+                    <FunctionName>addReferences</FunctionName>
+                  </Action>
+                </Control>
+                <Control xsi:type="Button" id="Florilegium.Style">
+                  <Label resid="Style.Label"/>
+                  <Supertip>
+                    <Title resid="Style.Label"/>
+                    <Description resid="Style.Tip"/>
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="Style.16"/>
+                    <bt:Image size="20" resid="Style.20"/>
+                    <bt:Image size="24" resid="Style.24"/>
+                    <bt:Image size="32" resid="Style.32"/>
+                    <bt:Image size="40" resid="Style.40"/>
+                    <bt:Image size="48" resid="Style.48"/>
+                    <bt:Image size="64" resid="Style.64"/>
+                    <bt:Image size="80" resid="Style.80"/>
+                  </Icon>
+                  <Action xsi:type="ExecuteFunction">
+                    <FunctionName>chooseStyle</FunctionName>
+                  </Action>
+                </Control>
+              </Group>
+              <Label resid="Tab.Label"/>
+            </CustomTab>
           </ExtensionPoint>
         </DesktopFormFactor>
       </Host>
@@ -69,22 +180,76 @@
     <Resources>
       <bt:Images>
         <bt:Image id="Icon.16" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/icon-16.png"/>
+        <bt:Image id="Icon.20" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/icon-20.png"/>
+        <bt:Image id="Icon.24" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/icon-24.png"/>
         <bt:Image id="Icon.32" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/icon-32.png"/>
+        <bt:Image id="Icon.40" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/icon-40.png"/>
+        <bt:Image id="Icon.48" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/icon-48.png"/>
+        <bt:Image id="Icon.64" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/icon-64.png"/>
         <bt:Image id="Icon.80" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/icon-80.png"/>
+        <bt:Image id="Cite.16" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/cite-16.png"/>
+        <bt:Image id="Cite.20" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/cite-20.png"/>
+        <bt:Image id="Cite.24" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/cite-24.png"/>
+        <bt:Image id="Cite.32" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/cite-32.png"/>
+        <bt:Image id="Cite.40" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/cite-40.png"/>
+        <bt:Image id="Cite.48" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/cite-48.png"/>
+        <bt:Image id="Cite.64" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/cite-64.png"/>
+        <bt:Image id="Cite.80" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/cite-80.png"/>
+        <bt:Image id="Edit.16" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/edit-16.png"/>
+        <bt:Image id="Edit.20" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/edit-20.png"/>
+        <bt:Image id="Edit.24" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/edit-24.png"/>
+        <bt:Image id="Edit.32" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/edit-32.png"/>
+        <bt:Image id="Edit.40" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/edit-40.png"/>
+        <bt:Image id="Edit.48" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/edit-48.png"/>
+        <bt:Image id="Edit.64" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/edit-64.png"/>
+        <bt:Image id="Edit.80" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/edit-80.png"/>
+        <bt:Image id="Refresh.16" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/refresh-16.png"/>
+        <bt:Image id="Refresh.20" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/refresh-20.png"/>
+        <bt:Image id="Refresh.24" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/refresh-24.png"/>
+        <bt:Image id="Refresh.32" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/refresh-32.png"/>
+        <bt:Image id="Refresh.40" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/refresh-40.png"/>
+        <bt:Image id="Refresh.48" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/refresh-48.png"/>
+        <bt:Image id="Refresh.64" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/refresh-64.png"/>
+        <bt:Image id="Refresh.80" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/refresh-80.png"/>
+        <bt:Image id="References.16" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/references-16.png"/>
+        <bt:Image id="References.20" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/references-20.png"/>
+        <bt:Image id="References.24" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/references-24.png"/>
+        <bt:Image id="References.32" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/references-32.png"/>
+        <bt:Image id="References.40" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/references-40.png"/>
+        <bt:Image id="References.48" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/references-48.png"/>
+        <bt:Image id="References.64" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/references-64.png"/>
+        <bt:Image id="References.80" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/references-80.png"/>
+        <bt:Image id="Style.16" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/style-16.png"/>
+        <bt:Image id="Style.20" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/style-20.png"/>
+        <bt:Image id="Style.24" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/style-24.png"/>
+        <bt:Image id="Style.32" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/style-32.png"/>
+        <bt:Image id="Style.40" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/style-40.png"/>
+        <bt:Image id="Style.48" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/style-48.png"/>
+        <bt:Image id="Style.64" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/style-64.png"/>
+        <bt:Image id="Style.80" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/style-80.png"/>
       </bt:Images>
       <bt:Urls>
-        <bt:Url id="Commands.Url" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/word/commands.html"/>
         <bt:Url id="Taskpane.Url" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/word/taskpane.html"/>
         <bt:Url id="GetStarted.LearnMoreUrl" DefaultValue="https://github.com/brandonbtm29/Florilegium-Office"/>
       </bt:Urls>
       <bt:ShortStrings>
         <bt:String id="GetStarted.Title" DefaultValue="Florilegium is ready"/>
-        <bt:String id="Group.Label" DefaultValue="Florilegium"/>
-        <bt:String id="Button.Label" DefaultValue="Citations"/>
+        <bt:String id="Tab.Label" DefaultValue="Florilegium"/>
+        <bt:String id="Group.Cite" DefaultValue="Cite"/>
+        <bt:String id="Group.Document" DefaultValue="This document"/>
+        <bt:String id="Insert.Label" DefaultValue="Insert citation"/>
+        <bt:String id="Edit.Label" DefaultValue="Edit citation"/>
+        <bt:String id="Refresh.Label" DefaultValue="Refresh"/>
+        <bt:String id="References.Label" DefaultValue="Add references"/>
+        <bt:String id="Style.Label" DefaultValue="Style"/>
       </bt:ShortStrings>
       <bt:LongStrings>
-        <bt:String id="GetStarted.Description" DefaultValue="Open Florilegium from the Home tab to cite references from your library."/>
-        <bt:String id="Button.Tooltip" DefaultValue="Open the Florilegium pane to cite references from your library."/>
+        <bt:String id="GetStarted.Description" DefaultValue="Use the Florilegium tab to cite references from your library."/>
+        <bt:String id="Insert.Tip" DefaultValue="Search your library in the pane and cite at the cursor."/>
+        <bt:String id="Edit.Tip" DefaultValue="Click in a citation first. Add a page or words around it, or change its papers."/>
+        <bt:String id="Refresh.Tip" DefaultValue="Number the citations again and update the reference list."/>
+        <bt:String id="References.Tip" DefaultValue="Put the reference list at the cursor. Click in an empty line first."/>
+        <bt:String id="Style.Tip" DefaultValue="Choose the citation style of this document."/>
       </bt:LongStrings>
     </Resources>
   </VersionOverrides>

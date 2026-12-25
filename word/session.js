@@ -3,9 +3,9 @@
 
 import {
   itemForDocument, newPrefs, parsePrefs, prefsProperties, styleAddress, styleName, unescapeXml,
-} from "./zotero.js?v=0.3.3";
-import { makeDocumentFormatter } from "./cite.js?v=0.3.3";
-import { applyEdit, citationOf, editModel, idsToFetch, planRefresh } from "./plan.js?v=0.3.3";
+} from "./zotero.js?v=0.4.0";
+import { makeDocumentFormatter } from "./cite.js?v=0.4.0";
+import { applyEdit, citationOf, editModel, idsToFetch, planRefresh } from "./plan.js?v=0.4.0";
 
 const US = "en-US";
 const some = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
@@ -229,6 +229,10 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {} }
     openCitation, saveCitation };
 }
 
+// The conversion is in the app: it makes a copy, and reads what EndNote keeps beside its codes, which Word doesn't show here.
+export const endnoteLine = (n) => `${some(n, "EndNote citation")} left alone. To change ${n === 1 ? "it" : "them"} into ` +
+  "Florilegium's, close this document and choose Library > Convert a Word document… in Florilegium. It makes a copy.";
+
 // ------------------------------------------------------------------ what happened, in words: [{text, kind}]
 export function describe(r) {
   const out = [];
@@ -271,7 +275,7 @@ export function describe(r) {
   if (r.style && !r.shared) {
     say("This style isn't in Zotero's collection: a coauthor needs its .csl file in Zotero to refresh this document.");
   }
-  if (other.endnote) say(`${some(other.endnote, "EndNote citation")} left alone: only EndNote can change those.`);
+  if (other.endnote) say(endnoteLine(other.endnote));
   if (other.temp) say(`${some(other.temp, "unfinished Zotero citation")} left alone.`);
   return out;
 }

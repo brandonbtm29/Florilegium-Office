@@ -11,8 +11,8 @@ you saw. If a step fails, stop there, press Undo, and note the message in the pa
 Take `manifest/word.xml` from this repository (the pages it points to must be online).
 
 - **Mac:** copy it into `~/Library/Containers/com.microsoft.Word/Data/Documents/wef` (make the `wef` folder if it isn't
-  there) and restart Word. Then Home > Add-ins > **Developer Add-ins** > Florilegium. That opens the pane and puts the
-  **Citations** button on the Home tab. The button is gone after Word quits: start it from Add-ins again each time.
+  there) and restart Word. Then Home > Add-ins > **Developer Add-ins** > Florilegium. That puts the **Florilegium** tab in
+  the ribbon. The tab is gone after Word quits: start it from Add-ins again each time.
 - **Windows:** put it in a shared folder, add that folder under File > Options > Trust Center > Trust Center Settings >
   Trusted Add-in Catalogs (tick *Show in Menu*), restart Word, then Home > Add-ins > Advanced > Shared Folder.
 - **Web:** Home > Add-ins > More add-ins > My add-ins > Upload My Add-in.
@@ -48,6 +48,8 @@ New document. Type three paragraphs of a few sentences, an empty line, and a las
 | A20 | Press Undo until the last insert is gone, then Refresh | The document is whole. Note how many Undos one insert takes |
 | A21 | Quit Florilegium. Save, close and reopen the document, open the pane, delete a citation, Refresh | Orange dot, and Refresh still works |
 | A22 | Your longest real document with citations, **as a copy**: Refresh | Note the time and the number of citations. Check the list and ten citations against the original |
+| A23 | The Florilegium tab with the pane closed: Insert citation, Edit citation (in a citation, and beside one), Refresh, Add references, Style | The pane opens each time and does it, or says why not |
+| A24 | A document with EndNote citations: Library > Convert a Word document… in Florilegium, open the copy, Refresh | The same numbers as before; the list in the style you chose; the text around them unchanged |
 
 ## B. With Zotero (Mac and Windows)
 

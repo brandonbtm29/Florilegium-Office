@@ -5,6 +5,16 @@ All notable changes to the Florilegium add-ins are listed here, newest first. Ve
 
 ## [Unreleased]
 
+## 0.4.0 - 2026-12-25
+
+### Added
+
+- **A Florilegium tab** in the ribbon of PowerPoint and Word, like the ones Zotero and EndNote have: Insert citation,
+  Refresh, Add references and Style, and Edit citation in Word. A button opens the pane, and the pane says what it did.
+  The tab replaces the Citations button on the Home tab. **It needs the new manifest:** install it again (README).
+- **Word documents with EndNote citations:** the pane says how many there are and how to change them into Florilegium's,
+  in a copy (Library > Convert a Word document… in Florilegium 0.13.0).
+
 ## 0.3.3 - 2026-12-24
 
 Fixes from the first test of 0.3.0 in real PowerPoint.

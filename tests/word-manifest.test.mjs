@@ -15,7 +15,7 @@ test("the manifest is Word's own, with the add-in's version", () => {
   assert.equal(/<Version>([^<]+)</.exec(manifest)[1], `${ADDIN_VERSION}.0`);
   assert.match(manifest, /<Host Name="Document"\/>/);
   assert.match(manifest, /<Host xsi:type="Document">/);
-  assert.match(manifest, /<OfficeTab id="TabHome">/);
+  assert.match(manifest, /<CustomTab id="Florilegium.Tab">/);
   assert.ok(!/powerpoint|Presentation/i.test(manifest));
   const defined = new Set([...manifest.matchAll(/<bt:\w+ id="([^"]+)"/g)].map((m) => m[1]));
   for (const m of manifest.matchAll(/resid="([^"]+)"/g)) assert.ok(defined.has(m[1]), m[1]);

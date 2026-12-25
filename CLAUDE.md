@@ -20,7 +20,7 @@ for everyone who has the add-in**.
 ## Where things are
 - `shared/` has no Office in it: `citations.js` (tags, markers, numbering, lines), `markers.js` (finding citations again
   after hand edits), `rich.js` (italics and bold as pieces of text), `cite.js` (citeproc), `library.js` and
-  `connection.js` (Florilegium).
+  `connection.js` (Florilegium), `ribbon.js` (the tab's buttons, which run in the pane's page: a shared runtime).
 - `powerpoint/`: `deck.js` (the presentation), `messages.js` (what the pane says), `taskpane.*` (the pane).
 - `word/`: `zotero.js` (Zotero's field format), `richtext.js`, `cite.js` (citeproc), `plan.js` (what a Refresh writes),
   `document.js` (the only file with Word API calls), `session.js` (what the buttons do), `taskpane.*`. Hand test:

@@ -1,10 +1,11 @@
 // The pane in Word. What its buttons do is in session.js; this file shows it.
-import { findFlorilegium } from "../shared/connection.js?v=0.3.3";
-import { ADDIN_VERSION } from "../shared/version.js?v=0.3.3";
-import { library, describe as describeResult } from "../shared/library.js?v=0.3.3";
-import * as doc from "./document.js?v=0.3.3";
-import { LOCATORS } from "./plan.js?v=0.3.3";
-import { createSession, describe } from "./session.js?v=0.3.3";
+import { findFlorilegium } from "../shared/connection.js?v=0.4.0";
+import { connectRibbon, goTo } from "../shared/ribbon.js?v=0.4.0";
+import { ADDIN_VERSION } from "../shared/version.js?v=0.4.0";
+import { library, describe as describeResult } from "../shared/library.js?v=0.4.0";
+import * as doc from "./document.js?v=0.4.0";
+import { LOCATORS } from "./plan.js?v=0.4.0";
+import { createSession, describe, endnoteLine } from "./session.js?v=0.4.0";
 
 /* global Office */
 
@@ -22,13 +23,24 @@ const answers = new Map();             // what the person decided about citation
 let localeText = null;
 async function usEnglish() {
   if (!localeText) {
-    const r = await fetch(new URL("../vendor/locales-en-US.xml?v=0.3.3", import.meta.url));
+    const r = await fetch(new URL("../vendor/locales-en-US.xml?v=0.4.0", import.meta.url));
     if (!r.ok) throw new Error(`Couldn't load the add-in's language file (HTTP ${r.status}).`);
     localeText = await r.text();
   }
   return localeText;
 }
 const session = createSession({ doc, library, usEnglish, onProgress: (text) => showReport([{ text }]) });
+
+// The tab's buttons wait until the pane has looked for Florilegium. Registered at once: Office may already be asking.
+let isReady;
+const ready = new Promise((resolve) => { isReady = resolve; });
+connectRibbon({
+  insertCitation: () => { showEditor(null); goTo($("search")); },
+  editCitation: () => work(openEditor),
+  refreshCitations: () => work(() => session.refresh({ answers })),
+  addReferences: () => work(() => session.addList()),
+  chooseStyle: () => goTo($("style")),
+}, ready);
 
 Office.onReady(() => {
   const d = (Office.context && Office.context.diagnostics) || {};
@@ -49,7 +61,7 @@ Office.onReady(() => {
   $("edit-cancel").addEventListener("click", () => showEditor(null));
   $("edit-unsorted").addEventListener("change", () => { editing.unsorted = $("edit-unsorted").checked; });
   update();
-  connect();
+  connect().finally(isReady);
   showDocument();
 });
 
@@ -291,7 +303,9 @@ async function showDocument() {
     const n = d.citations.length;
     if (!$("report").children.length) {
       const list = d.lists.length ? " and a reference list" : "";
-      showReport([{ text: n ? `${n} citation${n === 1 ? "" : "s"}${list} in this document.` : "No citations in this document yet." }]);
+      const lines = [{ text: n ? `${n} citation${n === 1 ? "" : "s"}${list} in this document.` : "No citations in this document yet." }];
+      if (d.other.endnote) lines.push({ text: endnoteLine(d.other.endnote) });
+      showReport(lines);
     }
   } catch (err) {
     showReport([{ text: `Word couldn't show the citations: ${err.message}`, kind: "problem" }]);

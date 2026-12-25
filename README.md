@@ -3,17 +3,17 @@
 Office add-ins for Florilegium, a free citation manager:
 citations in PowerPoint, and a first version for Word.
 
-**Status: early.** Version 0.3.3 cites in PowerPoint: search your library from the pane, insert citations at the
+**Status: early.** Version 0.4.0 cites in PowerPoint: search your library from the pane, insert citations at the
 cursor (numbers, or author and year), get a short reference line at the bottom of each slide and a References slide in
 the style you pick. The Word add-in is new and still being tested: use it on copies of your documents
 ([`word/CHECK.md`](word/CHECK.md) lists what to try).
 
 ## Using it
 
-1. Start Florilegium, open a presentation and click **Citations** on the Home tab.
+1. Start Florilegium, open a presentation and click **Insert citation** on the **Florilegium** tab.
 2. Click in a slide's text where the citation goes. In the pane, search (or click *Use what's selected in
-   Florilegium*), tick one or more references and click **Insert citation**. Papers you ticked stay listed while you
-   search for more.
+   Florilegium*), tick one or more references and click **Insert citation** there. Papers you ticked stay listed while
+   you search for more.
 3. After moving, copying or deleting slides or text, click **Refresh**. It numbers the citations again, repairs markers
    that were changed by hand and says what it did. **Add References slide** adds a full list at the end.
 4. **Citation style** sets how everything looks. With a style such as APA, *Citations in the text* chooses between
@@ -28,6 +28,9 @@ Word citations are stored in Zotero's own format, so coauthors can refresh the d
 refreshes theirs. Click where the citation goes, search and tick papers, **Insert citation**; **Add reference list** puts
 the list at the cursor. **Edit citation** adds a page, words before or after, or leaves out the author. A citation you
 changed by hand is never overwritten without asking. In Word for the web the pane only reads for now.
+
+A document with EndNote citations: choose **Library > Convert a Word document…** in Florilegium. It makes a copy with the
+same text whose citations Florilegium and Zotero can refresh.
 
 ## How it works
 
@@ -49,7 +52,8 @@ The manifest is [`manifest/powerpoint.xml`](manifest/powerpoint.xml) (download i
   then choose the manifest.
 - **PowerPoint for Mac:** copy the manifest into
   `~/Library/Containers/com.microsoft.Powerpoint/Data/Documents/wef` (create the `wef` folder if needed), restart
-  PowerPoint, then Home > Add-ins and pick Florilegium.
+  PowerPoint, then Home > Add-ins and pick Florilegium. The **Florilegium** tab is there until you quit PowerPoint; pick
+  the add-in again after a restart.
 - **PowerPoint for Windows:** put the manifest in a shared folder, add that folder under File > Options > Trust
   Center > Trust Center Settings > Trusted Add-in Catalogs (tick *Show in Menu*), restart PowerPoint, then
   Home > Add-ins > Advanced > Shared Folder.
@@ -69,6 +73,8 @@ node --test 'tests/*.test.mjs'
 - `vendor/citeproc.js`: citeproc-js by Frank Bennett (https://github.com/Juris-M/citeproc-js), dual-licensed
   CPAL 1.0 or AGPL 3.0 (`vendor/LICENSE-citeproc-js.txt`); used here under the AGPL. The same version Florilegium
   bundles, with its last line changed from `module.exports = CSL` to `export default CSL;`.
+- `assets/cite-*.png`, `edit-*`, `refresh-*`, `references-*`, `style-*`: icons from Lucide (https://lucide.dev), ISC
+  license (`assets/LICENSE-lucide.txt`), colored for this project.
 - `vendor/locales-en-US.xml`: the CSL US English locale (https://github.com/citation-style-language/locales),
   CC BY-SA 3.0.
 - `tests/fixtures/*.csl`: CSL styles from https://github.com/citation-style-language/styles (CC BY-SA 3.0; authors
