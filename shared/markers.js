@@ -8,7 +8,7 @@
 // A stored citation that none of them finds was deleted by hand. It is dropped and reported, never silently. When it
 // can't be told which of two citations a marker is, nothing is changed and that is reported.
 
-import { findMarkers, idsFromLink } from "./citations.js?v=0.3.0";
+import { findMarkers, idsFromLink } from "./citations.js?v=0.3.1";
 
 export const NEW_MARKER = "[?]";
 
@@ -43,9 +43,13 @@ function looksEdited(t, want) {
   return !foreign.length || (foreign.length < theirs.length && foreign.length <= 2);
 }
 
+// A marker that has lost its end: "(Kim et al., 2020; ".
+const unclosed = (t) => (t.match(/[[(]/g) || []).length > (t.match(/[\])]/g) || []).length;
+
 // The box's citation links in reading order: [{start, length, text, ids, address, parts}]. `links`: [{start, length,
 // text, address, at}] as the program gives them (`at`: its place in the program's list). A marker whose link came in
-// several parts is one again, and equal markers side by side are two. `known(ids)`: the texts these IDs' markers have.
+// several parts is one again, also when PowerPoint leaves a word typed into it out of the link (until the file is
+// saved), and equal markers side by side are two. `known(ids)`: the texts these IDs' markers have.
 // null when links can't be read, or don't fit the text.
 function citationLinks(links, text, idsOf, known) {
   if (!links) return null;
@@ -67,10 +71,14 @@ function citationLinks(links, text, idsOf, known) {
     const t = text.substr(l.start, l.length);
     return findMarkers(t).length > 0 || known(l.ids).some((w) => t.includes(w));
   };
+  const torn = (a, b) => {
+    const gap = text.slice(a.start + a.length, b.start);
+    return gap.length <= 60 && !/[\r\n\v]/.test(gap) && unclosed(text.substr(a.start, a.length)) && !whole(b);
+  };
   const joined = [];
   for (const l of out) {
     const last = joined[joined.length - 1];
-    if (last && last.start + last.length >= l.start && same(last.ids, l.ids) && !(whole(last) && whole(l))) {
+    if (last && same(last.ids, l.ids) && (last.start + last.length >= l.start ? !(whole(last) && whole(l)) : torn(last, l))) {
       last.length = Math.max(last.length, l.start + l.length - last.start);
       last.parts.push(...l.parts);
     } else joined.push(l);

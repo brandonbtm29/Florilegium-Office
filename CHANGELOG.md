@@ -5,6 +5,14 @@ All notable changes to the Florilegium add-ins are listed here, newest first. Ve
 
 ## [Unreleased]
 
+## 0.3.1 - 2026-12-24
+
+A fix from the first test of 0.3.0 in real PowerPoint.
+
+### Fixed
+
+- A word typed into the middle of a citation no longer makes Refresh write the citation twice.
+
 ## 0.3.0 - 2026-12-24
 
 Formatted references, author-year citations, a Refresh that copes with what people do to a slide by hand, and a first

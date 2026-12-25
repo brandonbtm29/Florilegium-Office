@@ -1,10 +1,10 @@
 // The pane in Word. What its buttons do is in session.js; this file shows it.
-import { findFlorilegium } from "../shared/connection.js?v=0.3.0";
-import { ADDIN_VERSION } from "../shared/version.js?v=0.3.0";
-import { library, describe as describeResult } from "../shared/library.js?v=0.3.0";
-import * as doc from "./document.js?v=0.3.0";
-import { LOCATORS } from "./plan.js?v=0.3.0";
-import { createSession, describe } from "./session.js?v=0.3.0";
+import { findFlorilegium } from "../shared/connection.js?v=0.3.1";
+import { ADDIN_VERSION } from "../shared/version.js?v=0.3.1";
+import { library, describe as describeResult } from "../shared/library.js?v=0.3.1";
+import * as doc from "./document.js?v=0.3.1";
+import { LOCATORS } from "./plan.js?v=0.3.1";
+import { createSession, describe } from "./session.js?v=0.3.1";
 
 /* global Office */
 
@@ -22,7 +22,7 @@ const answers = new Map();             // what the person decided about citation
 let localeText = null;
 async function usEnglish() {
   if (!localeText) {
-    const r = await fetch(new URL("../vendor/locales-en-US.xml?v=0.3.0", import.meta.url));
+    const r = await fetch(new URL("../vendor/locales-en-US.xml?v=0.3.1", import.meta.url));
     if (!r.ok) throw new Error(`Couldn't load the add-in's language file (HTTP ${r.status}).`);
     localeText = await r.text();
   }

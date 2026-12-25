@@ -10,8 +10,8 @@
 import {
   ITEM_URI, citationCode, florilegiumId, itemForDocument, listCode, namesOf, newCitation, parseCitation, parseList,
   randomId, sameWork,
-} from "./zotero.js?v=0.3.0";
-import { FLAGS, htmlRuns, mergeRuns, plainText, rtfRuns, runsRtf, sameRuns, sameText } from "./richtext.js?v=0.3.0";
+} from "./zotero.js?v=0.3.1";
+import { FLAGS, htmlRuns, mergeRuns, plainText, rtfRuns, runsRtf, sameRuns, sameText } from "./richtext.js?v=0.3.1";
 
 // A citation as the person knows it, to find it again after they answered a question about it.
 export const nameOfCitation = (c) => `${c.raw}\n${c.text}`;

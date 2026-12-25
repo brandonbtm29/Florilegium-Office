@@ -72,6 +72,30 @@ test("a link in several parts that spread over other words is taken off all of t
   assert.deepEqual(w.links.map((l) => text.substr(l.index, l.length)), ["(Müller-β, 2020)"]);
 });
 
+test("a word typed into a marker splits its link in two: still one marker", () => {
+  const want = "(Kim et al., 2020; Lee, 2021)";
+  const text = "As in (Kim et al., 2020; WRONG, 2021) here.";
+  const box = { text, clusters: [["A", "B"]], texts: [want], addresses: ["https://doi.org/10.1/x#florilegium=A,B"],
+    links: [link(text, "(Kim et al., 2020; ", "A,B"), { ...link(text, ", 2021)", "A,B"), at: 1 }] };
+  assert.deepEqual(found(box), [["(Kim et al., 2020; WRONG, 2021)", "A+B", "edited"]]);
+  const w = boxWork(box, matchBox(box), () => want, () => "https://doi.org/10.1/x#florilegium=A,B");
+  assert.deepEqual(w.texts, [{ index: 6, length: 31, text: want }]);
+  assert.deepEqual(w.links.map((l) => [l.index, l.length]), [[6, want.length]]);
+  const n = "Two [1, x 2] here.";
+  assert.deepEqual(found({ text: n, clusters: [["A", "B"]], texts: ["[1, 2]"], links: [link(n, "[1, ", "A,B"), link(n, " 2]", "A,B")] }),
+    [["[1, x 2]", "A+B", "edited"]]);
+});
+
+test("two markers of the same paper stay two, also when the first lost its end", () => {
+  const want = "(Kim, 2020)";
+  const text = "One (Kim, 20 and one (Kim, 2020).";
+  const box = { text, clusters: [["A"], ["A"]], texts: [want, want], links: [link(text, "(Kim, 20", "A"), link(text, want, "A")] };
+  assert.equal(found(box).length, 2);
+  const lines = "One (Kim,\nnext 2020) line.";
+  const b2 = { text: lines, clusters: [["A"]], texts: [want], links: [link(lines, "(Kim,", "A"), link(lines, " 2020)", "A")] };
+  assert.equal(found(b2).length, 2);
+});
+
 test("the same paper cited twice side by side is two markers, however the links come", () => {
   const w = "(Kim, 2020)";
   const text = `So ${w}${w}.`;
