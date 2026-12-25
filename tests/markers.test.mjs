@@ -99,6 +99,21 @@ test("only a piece of the link is reported after typing into a marker: the marke
     .map((x) => x[1]), ["A", "B"]);
 });
 
+test("the link of a marker someone typed in isn't reported at all: the marker is still found, not taken out", () => {
+  const box = (text, clusters, texts, links = []) => ({ text, clusters, texts, addresses: clusters.map((c) => `https://doi.org/10.1/x#florilegium=${c}`), links });
+  assert.deepEqual(found(box("Cited here [3, xx4].", [["A", "B"]], ["[3, 4]"])), [["[3, xx4]", "A+B", "edited"]]);
+  assert.deepEqual(found(box("Cited here [3, xx4].", [["A", "B"]], [])), [["[3, xx4]", "A+B", "edited"]]);   // a deck from 0.2
+  assert.deepEqual(found(box("As in (Kim et al., 2020; WRONG et al., 2021).", [["A", "B"]], ["(Kim et al., 2020; Lee et al., 2021)"])),
+    [["(Kim et al., 2020; WRONG et al., 2021)", "A+B", "edited"]]);
+  assert.deepEqual(found(box("One [1x] and two [2y].", [["A"], ["B"]], ["[1]", "[2]"])), [["[1x]", "A", "edited"], ["[2y]", "B", "edited"]]);
+  const gone = (text, want) => matchBox(box(text, [["A"]], [want])).dropped.length;
+  assert.equal(gone("Deleted, with my own words (see below).", "(Kim et al., 2020)"), 1);
+  assert.equal(gone("Deleted, with my own year (ca. 2020).", "(Kim et al., 2020)"), 1);
+  assert.equal(gone("Deleted, with my own words (see Table 3).", "[1]"), 1);
+  const two = matchBox(box("One [x9] here.", [["A"], ["B"]], ["[1]", "[2]"]));
+  assert.deepEqual([two.dropped.length, two.unsure.length], [0, 1]);               // can't tell which: nothing is changed
+});
+
 test("two markers of the same paper stay two, also when the first lost its end", () => {
   const want = "(Kim, 2020)";
   const text = "One (Kim, 20 and one (Kim, 2020).";

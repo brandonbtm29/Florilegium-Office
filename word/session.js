@@ -3,9 +3,9 @@
 
 import {
   itemForDocument, newPrefs, parsePrefs, prefsProperties, styleAddress, styleName, unescapeXml,
-} from "./zotero.js?v=0.3.1";
-import { makeDocumentFormatter } from "./cite.js?v=0.3.1";
-import { applyEdit, citationOf, editModel, idsToFetch, planRefresh } from "./plan.js?v=0.3.1";
+} from "./zotero.js?v=0.3.2";
+import { makeDocumentFormatter } from "./cite.js?v=0.3.2";
+import { applyEdit, citationOf, editModel, idsToFetch, planRefresh } from "./plan.js?v=0.3.2";
 
 const US = "en-US";
 const some = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;

@@ -8,7 +8,7 @@
 // A stored citation that none of them finds was deleted by hand. It is dropped and reported, never silently. When it
 // can't be told which of two citations a marker is, nothing is changed and that is reported.
 
-import { findMarkers, idsFromLink } from "./citations.js?v=0.3.1";
+import { findMarkers, idsFromLink } from "./citations.js?v=0.3.2";
 
 export const NEW_MARKER = "[?]";
 
@@ -62,6 +62,17 @@ function wholePlace(text, start, end, texts) {
   } else return null;
   const mine = texts.flatMap(wordsIn);
   return wordsIn(text.slice(a, b)).filter((w) => !mine.includes(w)).length <= 2 ? [a, b] : null;
+}
+
+// Is `t`, from bracket to bracket, what is left of the marker `want` after someone typed in it? For when PowerPoint doesn't
+// report its link at all until the file is saved. It must still have the marker's look: "[3, xx4]" for numbers, one of
+// the names for author and year. "(see below)" is the person's own.
+function isDamaged(t, want) {
+  const theirs = wordsIn(t);
+  if (!want || isNumeric(want)) return /^\[[^\]]*\d[^\]]*\]$/.test(t) && t.length <= 40 && theirs.length <= 2;
+  const mine = wordsIn(want);
+  const names = mine.filter((w) => w.length > 2 && !["and", "und"].includes(w));
+  return t.length <= want.length + 40 && theirs.some((w) => names.includes(w)) && theirs.filter((w) => !mine.includes(w)).length <= 2;
 }
 
 // The box's citation links in reading order: [{start, length, text, ids, address, parts}]. `links`: [{start, length,
@@ -222,6 +233,20 @@ export function matchBox({ text: raw, clusters = [], texts = [], others = [], ad
   for (const c of rest.slice()) {                            // a copy of a marker of this box, without its link
     const ks = c.text === NEW_MARKER ? [] : clusters.flatMap((_x, k) => (known(k) === c.text ? [k] : []));
     if (ks.length && ks.every((k) => same(clusters[k], clusters[ks[0]]))) place(c, clusters[ks[0]], null, "ok");
+  }
+
+  // Markers someone typed in, when their link isn't reported.
+  const torn = [...text.matchAll(/[[(][^[\](){}\r\n\v]{1,160}[\])]/g)].map((x) => ({ index: x.index, length: x[0].length, text: x[0] }))
+    .filter((c) => !isTaken(c.index, c.length) && !marks.some((m) => m.index < c.index + c.length && m.index + m.length > c.index)
+      && !seen.some((s) => s.index < c.index + c.length && s.index + s.length > c.index));
+  for (const c of torn) {
+    const ks = [...free].filter((k) => isDamaged(c.text, known(k)));
+    if (!ks.length) continue;
+    const rivals = torn.filter((o) => o !== c && !marks.some((m) => m.index === o.index) && ks.some((k) => isDamaged(o.text, known(k))));
+    if (ks.length === rivals.length + 1 || ks.every((k) => same(clusters[k], clusters[ks[0]]))) {
+      free.delete(ks[0]);
+      place(c, clusters[ks[0]], ks[0], "edited");
+    } else { doubt(ks, [c, ...rivals]); break; }
   }
 
   // 3. Places: what is left, between the markers already found.

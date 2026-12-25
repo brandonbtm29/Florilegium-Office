@@ -7,7 +7,7 @@
 // reference IDs per marker ("clusters"). Refresh numbers references by first use, slide by slide, and writes the
 // numbers into the markers.
 
-import { asPieces, plain, tidy, withoutStart } from "./rich.js?v=0.3.1";
+import { asPieces, plain, tidy, withoutStart } from "./rich.js?v=0.3.2";
 
 export const TAGS = {
   CITES: "FLOR_CITES",        // shape: the clusters of this text box, in reading order (JSON)
