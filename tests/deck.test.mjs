@@ -93,6 +93,25 @@ test("deck data round-trips through the presentation's tags", async () => {
   assert.deepEqual(await deck.citedIds(), []);
 });
 
+test("a pane that opens before PowerPoint is ready asks again", async () => {
+  setup({});
+  await deck.writeDeckData({ items: ITEMS, markers: "author-year" });
+  const { run } = globalThis.PowerPoint;
+  const { warn } = console;
+  let refused = 0;
+  globalThis.PowerPoint.run = (fn) => (refused < 2 ? (refused++, Promise.reject(new Error("GeneralException"))) : run(fn));
+  console.warn = () => {};
+  try {
+    assert.equal((await deck.firstDeckData([1, 1, 1])).markers, "author-year");
+    assert.equal(refused, 2);
+    globalThis.PowerPoint.run = () => Promise.reject(new Error("GeneralException"));
+    await assert.rejects(deck.firstDeckData([1]), /GeneralException/);
+  } finally {
+    globalThis.PowerPoint.run = run;
+    console.warn = warn;
+  }
+});
+
 test("PowerPoint for the web: citing on one slide leaves the text of the others alone, and comes back to it", async () => {
   setup({ web: true });
   await cite(0, "carbon", ["A"]); await deck.refresh(opts);

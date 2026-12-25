@@ -13,10 +13,10 @@
 // What each PowerPointApi version adds here: 1.4 italic and bold, 1.5 the least the add-in needs, 1.8 subscript,
 // superscript and what is inside a group, 1.10 links on text (setting and reading them).
 
-import { TAGS, parseClusters, markerText, referenceLines, linkFor, sameText } from "../shared/citations.js?v=0.3.2";
-import { NEW_MARKER, matchBox, planDeck, boxWork, placeForNew, parseTexts } from "../shared/markers.js?v=0.3.2";
-import { itemForDocument, itemsForDocument } from "../shared/private.js?v=0.3.2";
-import { flatten, placeRuns, signature } from "../shared/rich.js?v=0.3.2";
+import { TAGS, parseClusters, markerText, referenceLines, linkFor, sameText } from "../shared/citations.js?v=0.3.3";
+import { NEW_MARKER, matchBox, planDeck, boxWork, placeForNew, parseTexts } from "../shared/markers.js?v=0.3.3";
+import { itemForDocument, itemsForDocument } from "../shared/private.js?v=0.3.3";
+import { flatten, placeRuns, signature } from "../shared/rich.js?v=0.3.3";
 
 /* global Office, PowerPoint */
 
@@ -54,6 +54,15 @@ export async function readDeckData() {
     return { items: itemsForDocument(parse(TAGS.ITEMS, {})), style: parse(TAGS.STYLE, null), locale: parse(TAGS.LOCALE, null),
       markers: tags[TAGS.MARKERS].isNullObject ? null : tags[TAGS.MARKERS].value };
   });
+}
+
+// The same, for a pane that has just opened: PowerPoint for the web can still be opening the file then, and refuse.
+export async function firstDeckData(waits = [500, 1500, 4000]) {
+  for (const ms of waits) {
+    try { return await readDeckData(); } catch (err) { console.warn(err); }
+    await new Promise((resolve) => { setTimeout(resolve, ms); });
+  }
+  return readDeckData();
 }
 
 export async function writeDeckData({ items, style, locale, markers } = {}) {

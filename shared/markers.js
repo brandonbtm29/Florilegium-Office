@@ -8,7 +8,7 @@
 // A stored citation that none of them finds was deleted by hand. It is dropped and reported, never silently. When it
 // can't be told which of two citations a marker is, nothing is changed and that is reported.
 
-import { findMarkers, idsFromLink } from "./citations.js?v=0.3.2";
+import { findMarkers, idsFromLink } from "./citations.js?v=0.3.3";
 
 export const NEW_MARKER = "[?]";
 

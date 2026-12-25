@@ -1,17 +1,18 @@
-import { findFlorilegium } from "../shared/connection.js?v=0.3.2";
-import { ADDIN_VERSION } from "../shared/version.js?v=0.3.2";
-import { library, describe } from "../shared/library.js?v=0.3.2";
-import { makeFormatter, withSuffixes } from "../shared/cite.js?v=0.3.2";
-import { styleInfo, markersOf } from "../shared/citations.js?v=0.3.2";
-import { itemForDocument } from "../shared/private.js?v=0.3.2";
-import { repairLines, statusLine } from "./messages.js?v=0.3.2";
-import * as deck from "./deck.js?v=0.3.2";
+import { findFlorilegium } from "../shared/connection.js?v=0.3.3";
+import { ADDIN_VERSION } from "../shared/version.js?v=0.3.3";
+import { library, describe } from "../shared/library.js?v=0.3.3";
+import { makeFormatter, withSuffixes } from "../shared/cite.js?v=0.3.3";
+import { styleInfo, markersOf } from "../shared/citations.js?v=0.3.3";
+import { itemForDocument } from "../shared/private.js?v=0.3.3";
+import { repairLines, statusLine } from "./messages.js?v=0.3.3";
+import * as deck from "./deck.js?v=0.3.3";
 
 /* global Office */
 
 const $ = (id) => document.getElementById(id);
 let office = { host: "?", platform: "?", version: "?" };
 let lastResult = null;
+let lastData = null;                   // what the presentation carries, as last read
 let base = null;                       // Florilegium's address, once found
 const chosen = new Map();              // id -> search result, ticked for the next citation
 let shown = [];                        // results on screen
@@ -302,11 +303,11 @@ async function fetchText(path) {
   return r.text();
 }
 async function shortStyle() {
-  shortXml = shortXml || await fetchText("../styles/slide-short.csl?v=0.3.2");
+  shortXml = shortXml || await fetchText("../styles/slide-short.csl?v=0.3.3");
   return shortXml;
 }
 async function localesFor(locale) {
-  enUS = enUS || await fetchText("../vendor/locales-en-US.xml?v=0.3.2");
+  enUS = enUS || await fetchText("../vendor/locales-en-US.xml?v=0.3.3");
   return { "en-US": enUS, ...(locale && locale.lang && locale.xml ? { [locale.lang]: locale.xml } : {}) };
 }
 async function formatter(key, xml, locale) {
@@ -330,10 +331,11 @@ async function loadStyles() {
     o.value = s.id; o.textContent = s.title; o.selected = s.id === current;
     sel.append(o);
   }
+  await showDeck(data);                                 // the reading when the pane opened may have failed or be waiting
 }
 
 async function showDeck(data) {
-  data = data || await deck.readDeckData();
+  data = data || await deck.firstDeckData();
   const n = Object.keys(data.items).length;
   if (!$("deck-status").textContent) {
     setDeckStatus(n ? `This file carries ${n} reference${n === 1 ? "" : "s"}` +
@@ -405,7 +407,8 @@ function showHint(text) { const el = $("hint"); el.textContent = text; el.hidden
 function note(text, kind = "") { const el = $("results-note"); el.textContent = text; el.hidden = !text; el.className = "hint " + kind; }
 function setDeckStatus(text, kind = "") { const el = $("deck-status"); el.textContent = text; el.className = "hint " + kind; }
 
-function showDetails(data) {
+function showDetails(data = lastData) {
+  lastData = data;
   const lines = [
     `Add-in: ${ADDIN_VERSION}`,
     `Office: ${office.host} | ${office.platform} | ${office.version}`,

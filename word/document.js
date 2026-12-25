@@ -10,8 +10,8 @@
 // - Track Changes is paused while it writes: with it on, a field shows its old and new text together, and Zotero then
 //   takes every citation for one changed by hand.
 
-import { EXTRAS_NS, PREF_KEY, citationCode, extrasXml, fieldKind, listCode, parseExtras } from "./zotero.js?v=0.3.2";
-import { FLAGS, sameText } from "./richtext.js?v=0.3.2";
+import { EXTRAS_NS, PREF_KEY, citationCode, extrasXml, fieldKind, listCode, parseExtras } from "./zotero.js?v=0.3.3";
+import { FLAGS, sameText } from "./richtext.js?v=0.3.3";
 
 /* global Office, Word */
 

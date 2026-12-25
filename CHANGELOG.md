@@ -5,7 +5,7 @@ All notable changes to the Florilegium add-ins are listed here, newest first. Ve
 
 ## [Unreleased]
 
-## 0.3.2 - 2026-12-24
+## 0.3.3 - 2026-12-24
 
 Fixes from the first test of 0.3.0 in real PowerPoint.
 
@@ -13,6 +13,8 @@ Fixes from the first test of 0.3.0 in real PowerPoint.
 
 - Typing into the middle of a citation no longer makes Refresh write it twice or take it out: it gets its text back, and
   the pane says so. PowerPoint for Mac reports such a citation's link in pieces, or not at all, until the file is saved.
+- PowerPoint for the web: the pane shows from the start how the presentation cites (numbers, or author and year), not
+  only after a Refresh.
 
 ## 0.3.0 - 2026-12-24
 

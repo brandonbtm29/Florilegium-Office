@@ -3,7 +3,7 @@
 Office add-ins for Florilegium, a free citation manager:
 citations in PowerPoint, and a first version for Word.
 
-**Status: early.** Version 0.3.2 cites in PowerPoint: search your library from the pane, insert citations at the
+**Status: early.** Version 0.3.3 cites in PowerPoint: search your library from the pane, insert citations at the
 cursor (numbers, or author and year), get a short reference line at the bottom of each slide and a References slide in
 the style you pick. The Word add-in is new and still being tested: use it on copies of your documents
 ([`word/CHECK.md`](word/CHECK.md) lists what to try).
