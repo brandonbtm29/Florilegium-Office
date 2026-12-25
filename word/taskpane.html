@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Florilegium</title>
-  <link rel="stylesheet" href="taskpane.css?v=0.5.0">
+  <link rel="stylesheet" href="taskpane.css?v=0.5.1">
   <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
-  <script type="module" src="taskpane.js?v=0.5.0"></script>
+  <script type="module" src="taskpane.js?v=0.5.1"></script>
 </head>
 <body>
   <header>
@@ -25,8 +25,8 @@
 
   <section id="cite" class="card grow">
     <h2>Cite</h2>
-    <input id="search" type="search" placeholder="Search your library: author, title, year…" autocomplete="off"
-           aria-label="Search your library" disabled>
+    <input id="search" type="search" placeholder="Search your library: author, title, year…"
+           autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="Search your library" disabled>
     <button id="use-selection" type="button" class="link" disabled>Use what's selected in Florilegium</button>
     <ul id="results" aria-label="Results"></ul>
     <p id="results-note" class="hint" hidden></p>

@@ -28,6 +28,9 @@ for everyone who has the add-in**.
 - Seen in Word for Mac 16.121, and in the stand-in since 0.5.0: text added at the end of a range goes in front of a
   paragraph mark that ends it, and replacing a range's text leaves that mark there. So no piece of text ends in a line
   break (`breaksFirst`), and the list's last breaks are counted before any are added.
+- Also seen there: an Addin field made with `insertField` has no place for text (its result lands behind it, and the field
+  object says it is in it), so `addField` makes a Quote field and changes its code, then reads the document again.
+  `paragraph.style` is "" for the paragraph a list's field starts in.
 
 ## Check in real PowerPoint before a release (web, Mac, Windows)
 The stand-in can't show these; do them on the web first, with several slides, and look at every slide afterwards.

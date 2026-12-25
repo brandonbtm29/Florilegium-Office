@@ -10,9 +10,9 @@
 // - Track Changes is paused while it writes: with it on, a field shows its old and new text together, and Zotero then
 //   takes every citation for one changed by hand.
 
-import { EXTRAS_NS, PREF_KEY, citationCode, extrasXml, fieldKind, listCode, parseExtras } from "./zotero.js?v=0.5.0";
-import { FLAGS, breaksFirst, sameText } from "./richtext.js?v=0.5.0";
-import { WILDCARDS } from "./typed.js?v=0.5.0";
+import { EXTRAS_NS, PREF_KEY, citationCode, extrasXml, fieldKind, listCode, parseExtras } from "./zotero.js?v=0.5.1";
+import { FLAGS, breaksFirst, sameText } from "./richtext.js?v=0.5.1";
+import { WILDCARDS } from "./typed.js?v=0.5.1";
 
 /* global Office, Word */
 
@@ -303,10 +303,11 @@ async function writeList(context, field, w, old, layout, onProgress) {
   if (w.code) field.code = w.code;
   if (!w.runs) { await context.sync(); return ""; }
   const result = field.result;
-  const firstParagraph = result.paragraphs.getFirst();
-  firstParagraph.load("style");
+  const were = result.paragraphs;
+  were.load("items/style");
   await context.sync();
-  const { style } = firstParagraph;
+  // Word gives no style ("") for the paragraph the list starts in, and doesn't take that back either.
+  const { style } = were.items.find((p) => p.style) || { style: "" };
 
   const runs = breaksFirst(w.runs);
   let missing = 0;
@@ -337,7 +338,7 @@ async function writeList(context, field, w, old, layout, onProgress) {
       paragraphs.load("items/style");
       await context.sync();
       const entries = w.text.split("\n").length;       // a paragraph after them isn't the list's
-      paragraphs.items.slice(0, entries).forEach((p) => { if (p.style !== style) p.style = style; });
+      paragraphs.items.slice(0, entries).forEach((p) => { if (p.style && p.style !== style) p.style = style; });
       await context.sync();
     } catch (err) { unstyled = wordError(err); }
   }
@@ -421,18 +422,24 @@ export async function citationAtCursor() {
 
 // A new field after the selection (or behind another range: `where` "After"). If Word doesn't take it as it was written,
 // it is removed again.
+// Word makes an Addin field without a place for text: what is written to its result lands behind the field (Word for Mac
+// 16.121). A Quote field has text, and stays whole when it gets another code, so a citation starts as one.
 async function addField(context, sel, code, text, where = "End") {
-  const field = sel.insertField(where, "Addin");
-  field.code = code;
+  const field = sel.insertField(where, "Quote", '"[?]"', false);
   await context.sync();
   let took = false;
   try {
+    field.code = code;
     field.result.insertText(text, "Replace");
     await context.sync();
-    field.load("code");
-    field.result.load("text");
+    // Read from the document again: the field at hand says what it was given, also when the text landed elsewhere.
+    const { fields } = field.result.paragraphs.getFirst().getRange("Whole");
+    fields.load("items/code");
     await context.sync();
-    took = sameCode(field.code, code) && bare(field.result.text) === bare(text);
+    const same = fields.items.filter((f) => sameCode(f.code, code));
+    same.forEach((f) => f.result.load("text"));
+    await context.sync();
+    took = same.some((f) => bare(f.result.text) === bare(text));
   } catch (err) {
     took = false;
   }

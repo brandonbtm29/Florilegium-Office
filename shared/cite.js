@@ -2,8 +2,8 @@
 // way in Office as in Florilegium, with or without Florilegium running: the document carries the style and the
 // references (see citations.js, TAGS).
 
-import CSL from "../vendor/citeproc.js?v=0.5.0";
-import { mark, unmarked, fromMarked } from "./rich.js?v=0.5.0";
+import CSL from "../vendor/citeproc.js?v=0.5.1";
+import { mark, unmarked, fromMarked } from "./rich.js?v=0.5.1";
 
 // citeproc's plain text output, with the formatting marked (rich.js reads the marks). Functions, not templates:
 // citeproc fills templates with String.replace, which would trip over a "$" in a title.

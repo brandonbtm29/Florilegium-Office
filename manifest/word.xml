@@ -6,7 +6,7 @@
            xmlns:ov="http://schemas.microsoft.com/office/taskpaneappversionoverrides"
            xsi:type="TaskPaneApp">
   <Id>4d603b11-1e87-46fc-9ecc-90b49bc6f5f1</Id>
-  <Version>0.5.0.0</Version>
+  <Version>0.5.1.0</Version>
   <ProviderName>Florilegium</ProviderName>
   <DefaultLocale>en-US</DefaultLocale>
   <DisplayName DefaultValue="Florilegium"/>

@@ -5,6 +5,18 @@ All notable changes to the Florilegium add-ins are listed here, newest first. Ve
 
 ## [Unreleased]
 
+## 0.5.1 - 2026-12-25
+
+### Fixed
+
+- Word: a new citation, a new reference list and a converted text marker showed their hidden code, and the number stood
+  behind them instead of in them. Refresh then took them for changed by hand. To repair one made with 0.5.0 or earlier:
+  delete it and cite again. Citations made in Zotero, or converted from EndNote, were never affected.
+- Word: the add-in now reads a new citation back from the document before it counts as done.
+- Word: the cause of "InvalidArgument" after a Refresh. Word names no style for the paragraph a reference list starts in,
+  and refused that empty name.
+- The search box no longer corrects what you type.
+
 ## 0.5.0 - 2026-12-25
 
 Fixes from the first test on a real thesis in Word (116 citations, 103 references), and citations typed as text.

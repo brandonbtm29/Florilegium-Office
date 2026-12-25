@@ -99,7 +99,12 @@ class Story {
   }
   at(anchor) { return this.nodes.indexOf(anchor); }
   place(anchor) { let n = 0; for (const x of this.nodes) { if (x === anchor) return n; if (x.t !== "a") n += 1; } return -1; }
+  // An Addin field Word made itself has no place for text: what is written to its result lands behind it.
   result(f) {
+    if (!this.nodes.some((n) => n.t === "sep" && n.f === f)) {
+      const i = this.nodes.findIndex((n) => n.t === "end" && n.f === f) + 1;
+      return this.range(i, i);
+    }
     return this.range(this.nodes.findIndex((n) => n.t === "sep" && n.f === f) + 1, this.nodes.findIndex((n) => n.t === "end" && n.f === f));
   }
   styleAt(i) { const mark = this.nodes.slice(i).find((n) => n.t === "ch" && n.c === "\r"); return mark ? mark.style : "Normal"; }
@@ -319,13 +324,14 @@ class RangeP extends P {
     });
     return p;
   }
-  insertField(where, type) {
-    if (!["End", "After"].includes(where) || type !== "Addin") throw new Error("InvalidArgument");
-    const f = { code: " ADDIN ", story: null };
+  insertField(where, type, text = "") {
+    if (!["End", "After"].includes(where) || !["Addin", "Quote"].includes(type)) throw new Error("InvalidArgument");
+    const f = { code: type === "Quote" ? ` QUOTE ${text} \\* MERGEFORMAT ` : " ADDIN ", story: null };
+    const inside = type === "Quote" ? [{ t: "sep", f }, ...chars(this.context.word.changeText(text.replace(/"/g, "")), {}, "Normal")] : [];
     this.context.change(() => {
       const { story, b } = this.real;
       f.story = story;
-      story.nodes.splice(story.at(b) + (where === "After" ? 1 : 0), 0, { t: "begin", f }, { t: "sep", f }, { t: "end", f });
+      story.nodes.splice(story.at(b) + (where === "After" ? 1 : 0), 0, { t: "begin", f }, ...inside, { t: "end", f });
     });
     return new FieldP(this.context, () => f);
   }
@@ -366,8 +372,11 @@ class ParagraphP extends P {
     return { story, i, j: j + 1 };
   }
   read(name) {
-    if (name === "style") return this.real.mark.style;
     const { story, i, j } = this.whole();
+    if (name === "style") {                            // "" for the paragraph a list's field starts in (Word for Mac 16.121)
+      const some = story.nodes.slice(i, j);
+      return some.some((n) => n.t === "begin" && !some.some((m) => m.t === "end" && m.f === n.f)) ? "" : this.real.mark.style;
+    }
     return story.text(i, j - 1);
   }
   getRange() { return new RangeP(this.context, () => { const { story, i, j } = this.whole(); return story.range(i, j); }); }
