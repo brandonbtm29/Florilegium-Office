@@ -10,8 +10,9 @@
 // - Track Changes is paused while it writes: with it on, a field shows its old and new text together, and Zotero then
 //   takes every citation for one changed by hand.
 
-import { EXTRAS_NS, PREF_KEY, citationCode, extrasXml, fieldKind, listCode, parseExtras } from "./zotero.js?v=0.4.0";
-import { FLAGS, sameText } from "./richtext.js?v=0.4.0";
+import { EXTRAS_NS, PREF_KEY, citationCode, extrasXml, fieldKind, listCode, parseExtras } from "./zotero.js?v=0.5.0";
+import { FLAGS, breaksFirst, sameText } from "./richtext.js?v=0.5.0";
+import { WILDCARDS } from "./typed.js?v=0.5.0";
 
 /* global Office, Word */
 
@@ -192,16 +193,21 @@ function writeRuns(range, runs, before, piece = null) {
 const anyOf = (runs) => Object.fromEntries(FLAGS.map((f) => [f, runs.some((r) => r[f])]));
 
 const bare = (s) => String(s || "").replace(/[\s\u00a0\u200b\u200e\u200f\u0000-\u001f]+/g, "");
+// The entries of a list, whatever breaks Word puts between them: joined entries must not pass for the same.
+const entriesOf = (s) => String(s || "").split(/[\r\n\v]+/).map(bare).filter(Boolean);
+const sameEntries = (a, b) => entriesOf(a).join("\n") === entriesOf(b).join("\n");
+const breaksAfter = (s) => /[\r\n\v]*$/.exec(String(s || ""))[0].replace(/\r\n/g, "\n").length;
 const sameCode = (a, b) => String(a || "").trim() === String(b || "").trim();
 const unchanged = (now, then) => now.length === then.length &&
   now.every((r, i) => sameCode(r.raw, then[i].raw) && r.text === then[i].text);
 const MOVED = "The document changed while Florilegium was working on it, so it stopped. Click Refresh again.";
 
 // Writes a plan (planRefresh in plan.js) made from `seen` (readDocument). Returns {written, listsWritten, odd: [{text,
-// wanted}]}: `odd` is where Word shows something else than it was given.
+// wanted}], unstyled}: `odd` is where Word shows something else than it was given, `unstyled` why the reference list didn't
+// get its paragraph style ("" if it did).
 export async function applyPlan(seen, plan, { onProgress = () => {}, listStyle = false } = {}) {
   mustWrite();
-  if (!plan.citations.length && !plan.lists.length) return { written: 0, listsWritten: 0, odd: [] };
+  if (!plan.citations.length && !plan.lists.length) return { written: 0, listsWritten: 0, odd: [], unstyled: "" };
   const latest = plan.citations.slice().sort((a, b) => b.index - a.index);    // from the end of the document
   const first = latest.find((w) => w.runs && w.runs.length > 1) || latest.find((w) => w.runs) || latest[0];
   const steps = first ? [[first], latest.filter((w) => w !== first)].filter((s) => s.length) : [];
@@ -214,6 +220,7 @@ export async function applyPlan(seen, plan, { onProgress = () => {}, listStyle =
     return untracked(context, async () => {
       const odd = [];
       let done = 0;
+      let unstyled = "";
       for (const step of steps) {
         for (let i = 0; i < step.length; i += BATCH) {
           const some = step.slice(i, i + BATCH);
@@ -244,17 +251,18 @@ export async function applyPlan(seen, plan, { onProgress = () => {}, listStyle =
 
       for (const w of plan.lists.slice().sort((a, b) => b.index - a.index)) {
         const { text } = seen.lists[w.index];
-        await writeList(context, now.lists[w.index].field, w, text, listStyle ? plan.layout : null, onProgress);
+        const { field } = now.lists[w.index];
+        unstyled = await writeList(context, field, w, text, listStyle ? plan.layout : null, onProgress) || unstyled;
       }
       if (plan.lists.length) {
         now = await collect(context);
         if (now.citations.length !== holds.length || now.lists.length !== seen.lists.length) throw lost(holds, now);
         for (const w of plan.lists.filter((x) => x.runs)) {
           const { text } = now.lists[w.index];
-          if (bare(text) !== bare(w.text)) odd.push({ list: true, text, wanted: w.text });
+          if (!sameEntries(text, w.text)) odd.push({ list: true, text, wanted: w.text });
         }
       }
-      return { written: plan.citations.length, listsWritten: plan.lists.length, odd };
+      return { written: plan.citations.length, listsWritten: plan.lists.length, odd, unstyled };
     });
   });
 }
@@ -288,18 +296,20 @@ async function check(context, now, step, holds) {
 }
 
 // The reference list. Paragraph marks at the end of the old text stay: in lists Zotero made, the last one belongs to the
-// list, and without it the text after the list would join its last entry.
+// list, and without it the text after the list would join its last entry. Word on a Mac leaves the very last one there
+// itself, so only what is missing is added; otherwise the list would get an empty line with every change.
+// Returns why the paragraphs didn't get their style, or "".
 async function writeList(context, field, w, old, layout, onProgress) {
   if (w.code) field.code = w.code;
-  if (!w.runs) { await context.sync(); return; }
+  if (!w.runs) { await context.sync(); return ""; }
   const result = field.result;
   const firstParagraph = result.paragraphs.getFirst();
   firstParagraph.load("style");
   await context.sync();
   const { style } = firstParagraph;
 
-  const tail = /[\r\n\v]*$/.exec(old)[0].replace(/\r\n|[\r\v]/g, "\n");
-  const runs = tail ? [...w.runs, { text: tail }] : w.runs;
+  const runs = breaksFirst(w.runs);
+  let missing = 0;
   let before = Object.fromEntries(FLAGS.map((f) => [f, true]));    // the old text may start in any format
   let piece = null;
   for (let i = 0; i < runs.length;) {
@@ -312,17 +322,34 @@ async function writeList(context, field, w, old, layout, onProgress) {
       throw new Error("Word didn't take the new reference list: its first words landed somewhere else. Undo in Word takes them " +
         "back. The citations are done.");
     }
+    if (!i) missing = breaksAfter(old) - breaksAfter(result.text);
     i += some.length;
     onProgress(`Writing the reference list: ${Math.round((100 * i) / runs.length)}%…`);
   }
 
-  const { paragraphs } = field.result;
-  paragraphs.load("items/style");
-  await context.sync();
-  const entries = w.text.split("\n").length;           // a paragraph after them isn't the list's
-  paragraphs.items.slice(0, entries).forEach((p) => { if (p.style !== style) p.style = style; });
-  await context.sync();
+  if (missing > 0) { piece.insertText("\n".repeat(missing), "End"); await context.sync(); }
+
+  // The text is right by now, and new paragraphs mostly take the style by themselves. So if Word refuses, it goes on.
+  let unstyled = "";
+  if (style) {
+    try {
+      const { paragraphs } = field.result;
+      paragraphs.load("items/style");
+      await context.sync();
+      const entries = w.text.split("\n").length;       // a paragraph after them isn't the list's
+      paragraphs.items.slice(0, entries).forEach((p) => { if (p.style !== style) p.style = style; });
+      await context.sync();
+    } catch (err) { unstyled = wordError(err); }
+  }
   if (layout) await setListStyle(context, layout);
+  return unstyled;
+}
+
+// Word's own errors say little ("InvalidArgument"); where it happened is beside it.
+export function wordError(err) {
+  const at = err && err.debugInfo && err.debugInfo.errorLocation;
+  const name = (err && (err.code || err.message)) || String(err);
+  return at ? `${name} at ${at}` : name;
 }
 
 // Once per document, like Zotero: indents and spacing of the style "Bibliography", which is the person's to change after.
@@ -392,9 +419,10 @@ export async function citationAtCursor() {
   });
 }
 
-// A new field after the selection. If Word doesn't take it as it was written, it is removed again.
-async function addField(context, sel, code, text) {
-  const field = sel.insertField("End", "Addin");
+// A new field after the selection (or behind another range: `where` "After"). If Word doesn't take it as it was written,
+// it is removed again.
+async function addField(context, sel, code, text, where = "End") {
+  const field = sel.insertField(where, "Addin");
   field.code = code;
   await context.sync();
   let took = false;
@@ -454,6 +482,43 @@ export async function insertList() {
       const field = await addField(context, sel, listCode(), EMPTY_LIST_TEXT);
       field.result.paragraphs.getFirst().styleBuiltIn = "Bibliography";
       await context.sync();
+    });
+  });
+}
+
+// ------------------------------------------------------------------ citations typed as text (typed.js)
+async function findMarkers(context) {
+  const { body } = context.document;
+  const notes = [body.footnotes, body.endnotes];
+  notes.forEach((n) => n.load("items/type"));
+  await context.sync();
+  const found = [[body, "text"], ...notes.flatMap((n) => n.items.map((note) => [note.body, "note"]))].map(([where, story]) => {
+    const hits = where.search(WILDCARDS, { matchWildcards: true });
+    hits.load("items/text");
+    return { hits, story };
+  });
+  await context.sync();
+  return found.flatMap(({ hits, story }) => hits.items.map((range) => ({ range, text: range.text, story })));
+}
+
+export async function readMarkers() {
+  return Word.run(async (context) => (await findMarkers(context)).map(({ text, story }) => ({ text, story })));
+}
+
+// Puts a citation in the place of markers. `seen`: what readMarkers gave; `jobs`: [{index, data}]. The marker goes when Word
+// has taken its citation, so nothing is lost if it doesn't.
+export async function replaceMarkers(seen, jobs) {
+  mustWrite();
+  await Word.run(async (context) => {
+    const now = await findMarkers(context);
+    if (now.length !== seen.length || now.some((m, i) => m.text !== seen[i].text)) throw new Error(MOVED);
+    await untracked(context, async () => {
+      for (const { index, data } of jobs.slice().sort((a, b) => b.index - a.index)) {
+        const { range } = now[index];
+        await addField(context, range, citationCode(data), data.properties.plainCitation, "After");
+        range.delete();
+        await context.sync();
+      }
     });
   });
 }

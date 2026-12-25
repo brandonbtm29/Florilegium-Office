@@ -120,6 +120,65 @@ test("a list Zotero made, which ends with a paragraph mark: the next heading doe
   assert.equal(word.text(), "As shown1.\r1.\tAdams, A. Paper RA. Test Journal 1, (2020).\rAppendix\r");
 });
 
+test("a list that ends with a paragraph mark gets no empty lines, however often the style changes", async () => {
+  for (const keepsMark of [true, false]) {             // Word on a Mac leaves the last mark there itself
+    start();
+    word.keepsMark = keepsMark;
+    useStyle("nature", { bibliographyStyleHasBeenSet: true });
+    word.paragraph(["As shown", zotero("AAAA1111", PAPERS.RA, "7"), zotero("BBBB1111", PAPERS.RB, "8"), "."]);
+    word.paragraph([{ code: listCode(), text: "7.\tOld entry.\rAnother.\r" }, "Appendix"], "Bibliography");
+    for (const style of ["apa", "nature", "apa", "nature"]) {
+      const r = await session.changeStyle(style);
+      assert.deepEqual([r.listsWritten, r.odd, r.unstyled], [1, [], ""]);
+      assert.match(word.text(), /[^\r]\r[^\r]+\r[^\r]+\rAppendix\r$/, `${style}, ${keepsMark}`);
+    }
+    assert.equal((await session.refresh()).listsWritten, 0);
+  }
+});
+
+test("an entry that starts in italics (a work without an author) stays apart from the one before it", async () => {
+  useStyle("apa");
+  const note = { id: "RN", type: "report", title: "Understanding rheology", issued: { "date-parts": [[2015]] }, publisher: "TA" };
+  word.paragraph([zotero("AAAA1111", PAPERS.RA, "x"), zotero("NNNN1111", note, "y"), zotero("ZZZZ1111", PAPERS.RZEFGH2345, "z")]);
+  word.paragraph([{ code: listCode(), text: "old\r" }], "Bibliography");
+  const r = await session.refresh();
+  assert.match(look(word.fields[3]), /<i>\rUnderstanding rheology<\/i>/);      // the break goes with the entry behind it
+  const entries = shown(word.fields[3]).split("\r");
+  assert.equal(entries.length, 4);                     // three and the list's own last mark
+  assert.match(entries[0], /^Adams, A\. \(2020\)/);
+  assert.match(entries[1], /^Understanding rheology\. \(2015\)/);
+  assert.match(entries[2], /^Zhou/);
+  assert.deepEqual(r.odd, []);
+});
+
+test("two entries that Word joined are noticed, and the next Refresh sets them apart again", async () => {
+  useStyle("nature");
+  word.paragraph(["A", zotero("AAAA1111", PAPERS.RA, "x"), zotero("BBBB1111", PAPERS.RB, "y"), "."]);
+  word.paragraph([{ code: listCode(), text: "old" }], "Bibliography");
+  word.changeText = (t) => t.replace("\n", "");
+  const r = await session.refresh();
+  assert.equal(r.odd.length, 1);
+  assert.match(describe(r).map((l) => l.text).join("\n"), /shows something else than Florilegium wrote in 1 place/);
+  word.changeText = (t) => t;
+  assert.equal((await session.refresh()).listsWritten, 1);
+  assert.equal(shown(word.fields[2]).split("\r").length, 2);
+});
+
+test("Word refuses the paragraph style: the list is written all the same, and the pane says so", async () => {
+  useStyle("nature");
+  word.paragraph(["A", zotero("AAAA1111", PAPERS.RA, "x"), zotero("BBBB1111", PAPERS.RB, "y"), "."]);
+  word.paragraph([{ code: listCode(), text: "old" }], "Bibliography");
+  word.changeText = (t) => {                           // new paragraphs come in another style
+    if (/Paper R/.test(t)) word.body.nodes.forEach((n) => { if (n.c === "\r") n.style = "Other"; });
+    return t;
+  };
+  word.refuseStyle = true;
+  const r = await session.refresh();
+  assert.equal(shown(word.fields[2]), "1.\tAdams, A. Paper RA. Test Journal 1, (2020).\r2.\tBrown, A. Paper RB. Test Journal 1, (2019).");
+  assert.equal(r.unstyled, "InvalidArgument at Paragraph.style");
+  assert.match(describe(r).map((l) => l.text).join("\n"), /didn't take the style of its paragraphs.*InvalidArgument at Paragraph\.style/);
+});
+
 test("a citation in a footnote counts where the footnote's number stands", async () => {
   useStyle("nature");
   const cite = (key, id) => zotero(key, PAPERS[id], "9");
@@ -424,4 +483,70 @@ test("500 citations: numbered in order, a few round trips", async () => {
   assert.deepEqual([0, 1, 119, 120].map((i) => shown(word.fields[i])), ["1", "2", "120", "1"]);
   assert.equal(shown(word.fields[500]).split("\r").length, 120);
   assert.ok(word.log.syncs - syncs < 100, `${word.log.syncs - syncs} round trips`);
+});
+
+// ------------------------------------------------------------------ citations typed as text
+Object.assign(PAPERS, Object.fromEntries([paper("RKMARKER00001", "Kim", 2020), paper("RKMARKER00002", "Lee", 2021)].map((p) => [p.id, p])));
+
+test("text markers become citations at Refresh, numbered with the others; what isn't a marker stays", async () => {
+  useStyle("nature");
+  word.paragraph(["Old ", zotero("ABCD2345", PAPERS.RA, "1"), " and new [[flor: Kim 2020 #RKMARKER00001]]."]);
+  word.paragraph("Both [[Flor: Lee 2021 #RKMARKER00002; whoever #RKMARKER00001]], f = {@a, @b}, x[[1]], [[note]].");
+  word.paragraph(["End", { note: ["[[flor: Kim 2020 #RKMARKER00001]]"] }, "."]);
+  const r = await session.refresh();
+  assert.equal(word.text(), "Old 1 and new 2.\rBoth 2,3, f = {@a, @b}, x[[1]], [[note]].\rEnd.\r");
+  assert.equal(shown(word.notes.Footnote[0].story.fields()[0]), "2");
+  assert.deepEqual(r.markers, { done: 3, left: [] });
+  assert.equal(describe(r)[0].text, "Turned 3 text markers into citations.");
+  assert.deepEqual(data(word.body.fields()[1]).citationItems[0].uris, [ITEM_URI + "RKMARKER00001"]);
+  const again = await session.refresh();
+  assert.deepEqual([again.written, again.markers.done], [0, 0]);
+});
+
+test("a marker in a document without citations: Florilegium's own style is used", async () => {
+  word.paragraph("Seen [[flor: see | Kim 2020 #RKMARKER00001, p. 12]].");
+  await session.refresh();
+  assert.equal(word.text(), "Seen see 1.\r");
+  const [item] = data(word.fields[0]).citationItems;
+  assert.deepEqual([item.prefix, item.locator, item.label], ["see", "12", "page"]);
+  assert.equal(settings().style.id, "http://www.zotero.org/styles/nature");
+  await session.changeStyle("apa");
+  assert.equal(word.text(), "Seen (see Kim, 2020, p. 12).\r");
+});
+
+test("Word refuses to search for markers: the citations are refreshed all the same", async () => {
+  useStyle("nature");
+  word.paragraph(["Old", zotero("ABCD2345", PAPERS.RA, "9"), " and [[flor: Kim 2020 #RKMARKER00001]]."]);
+  word.refuseSearch = true;
+  const r = await session.refresh();
+  assert.equal(word.text(), "Old1 and [[flor: Kim 2020 #RKMARKER00001]].\r");
+  assert.match(describe(r)[0].text, /couldn't look for text markers.*InvalidArgument/);
+});
+
+test("markers that can't be converted stay as text, with the reason", async () => {
+  const text = "A [[flor: Kim 2020]] B [[flor: Poe 1840 #RNOTINLIBRARY; Kim #RKMARKER00001]] C.";
+  word.paragraph(text);
+  const r = await session.refresh();
+  assert.equal(word.text(), text + "\r");
+  assert.deepEqual(r.markers.left.map((m) => m.why), ["a paper in it has no ID", "not in your library: RNOTINLIBRARY"]);
+  assert.match(describe(r).map((l) => l.text).join("\n"), /Left as text, not in your library: RNOTINLIBRARY: \[\[flor: Poe/);
+  start();
+  session.connect(null);                               // Florilegium is closed
+  word.paragraph("A [[flor: Kim 2020 #RKMARKER00001]].");
+  assert.deepEqual((await session.refresh()).markers.left.map((m) => m.why), ["Florilegium isn't running"]);
+  assert.equal(word.text(), "A [[flor: Kim 2020 #RKMARKER00001]].\r");
+});
+
+test("a marker stays when Word doesn't take its citation", async () => {
+  word.paragraph("A [[flor: Kim 2020 #RKMARKER00001]].");
+  word.changeText = () => "other";
+  await assert.rejects(session.refresh(), /didn't store the citation/);
+  assert.equal(word.text(), "A [[flor: Kim 2020 #RKMARKER00001]].\r");
+});
+
+test("a style with footnotes: a marker in the text stays, one in a footnote is converted", async () => {
+  useStyle("test-notes");
+  word.paragraph(["A [[flor: Kim 2020 #RKMARKER00001]]", { note: ["[[flor: Lee 2021 #RKMARKER00002]]"] }, "."]);
+  const r = await session.refresh();
+  assert.deepEqual([r.markers.done, r.markers.left.map((m) => m.why)], [1, ["this style puts citations in footnotes"]]);
 });

@@ -3,7 +3,7 @@
 Office add-ins for Florilegium, a free citation manager:
 citations in PowerPoint, and a first version for Word.
 
-**Status: early.** Version 0.4.0 cites in PowerPoint: search your library from the pane, insert citations at the
+**Status: early.** Version 0.5.0 cites in PowerPoint: search your library from the pane, insert citations at the
 cursor (numbers, or author and year), get a short reference line at the bottom of each slide and a References slide in
 the style you pick. The Word add-in is new and still being tested: use it on copies of your documents
 ([`word/CHECK.md`](word/CHECK.md) lists what to try).
@@ -31,6 +31,11 @@ changed by hand is never overwritten without asking. In Word for the web the pan
 
 A document with EndNote citations: choose **Library > Convert a Word document…** in Florilegium. It makes a copy with the
 same text whose citations Florilegium and Zotero can refresh.
+
+Citations typed as text: `[[flor: Kim et al. 2020 #RAB12CD34E]]` becomes a citation when you click **Refresh**. In
+Florilegium, right-click references > **Copy as text marker**. Several papers go in one marker with `;` between them. Put
+words in front with `|` and a page behind the ID (`[[flor: see | Kim 2020 #RAB12CD34E, p. 12]]`), and `-` before the name
+to leave out the author. Only the ID after `#` counts, and only if the paper is in your library.
 
 ## How it works
 

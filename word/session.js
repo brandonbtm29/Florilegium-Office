@@ -3,9 +3,10 @@
 
 import {
   itemForDocument, newPrefs, parsePrefs, prefsProperties, styleAddress, styleName, unescapeXml,
-} from "./zotero.js?v=0.4.0";
-import { makeDocumentFormatter } from "./cite.js?v=0.4.0";
-import { applyEdit, citationOf, editModel, idsToFetch, planRefresh } from "./plan.js?v=0.4.0";
+} from "./zotero.js?v=0.5.0";
+import { makeDocumentFormatter } from "./cite.js?v=0.5.0";
+import { applyEdit, citationOf, editModel, idsToFetch, planRefresh } from "./plan.js?v=0.5.0";
+import { parseMarker } from "./typed.js?v=0.5.0";
 
 const US = "en-US";
 const some = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
@@ -161,10 +162,59 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {} }
 
   // `answers`: Map of a question's name -> "keep" or "replace"; `leaveBroken`: go on although some citations can't be read.
   async function refresh({ answers = new Map(), leaveBroken = false } = {}) {
-    const d = await open();
+    let d = await open();
     refuse(d);
-    if (!d.citations.length) return { total: 0, lists: d.lists.length, other: d.other };
-    return run(d, await styleOf(d), { answers, leaveBroken });
+    const markers = await readTyped();
+    if (!d.citations.length && !markers.ready.length) {
+      return { total: 0, lists: d.lists.length, other: d.other, markers: told(0, markers) };
+    }
+    const chosen = await styleOf(d);
+    const done = markers.ready.length ? await convertTyped(d, markers, chosen) : 0;
+    if (done) d = await open();
+    if (!d.citations.length) return { total: 0, lists: d.lists.length, other: d.other, markers: told(done, markers) };
+    return { ...(await run(d, chosen, { answers, leaveBroken })), markers: told(done, markers) };
+  }
+
+  // ---------------------------------------------------------------- citations typed as text
+  // {seen, ready: [{index, papers}], left: [{text, why}], items}: those whose papers Florilegium has, and the others.
+  // `problem`: Word didn't search for them; the citations are refreshed all the same.
+  const told = (done, { left, problem = "" }) => ({ done, left, ...(problem ? { problem } : {}) });
+  async function readTyped() {
+    let seen;
+    try { seen = await doc.readMarkers(); } catch (err) { return { seen: [], ready: [], left: [], items: {}, problem: doc.wordError(err) }; }
+    const left = [];
+    const papers = seen.map((m) => parseMarker(m.text));
+    papers.forEach((p, i) => { if (!p) left.push({ text: seen[i].text, why: "a paper in it has no ID" }); });
+    let items = {};
+    if (papers.some(Boolean) && base) ({ items } = await fetchItems([...new Set(papers.flatMap((p) => (p || []).map((x) => x.id)))]));
+    const ready = [];
+    papers.forEach((p, index) => {
+      if (!p) return;
+      const unknown = p.filter((x) => !items[x.id]);
+      if (!base) left.push({ text: seen[index].text, why: "Florilegium isn't running" });
+      else if (unknown.length) left.push({ text: seen[index].text, why: `not in your library: ${unknown.map((x) => x.id).join(", ")}` });
+      else ready.push({ index, papers: p });
+    });
+    return { seen, ready, left, items };
+  }
+
+  async function convertTyped(d, { seen, ready, left, items }, chosen) {
+    const { notes } = await formatterFor(chosen);
+    const jobs = [];
+    for (const { index, papers } of ready) {
+      if (notes && seen[index].story === "text") {
+        left.push({ text: seen[index].text, why: "this style puts citations in footnotes" });
+        continue;
+      }
+      const data = citationOf(papers.map((p) => items[p.id]), d.citations);
+      data.citationItems.forEach((it, k) => { const { id, ...how } = papers[k]; Object.assign(it, how); });
+      jobs.push({ index, data });
+    }
+    if (jobs.length) {
+      onProgress(`Turning ${some(jobs.length, "text marker")} into ${jobs.length === 1 ? "a citation" : "citations"}…`);
+      await doc.replaceMarkers(seen, jobs);
+    }
+    return jobs.length;
   }
 
   // ---------------------------------------------------------------- the other buttons
@@ -240,6 +290,11 @@ export function describe(r) {
   const quote = (list) => list.slice(0, 3).map((x) => `"${String(x.text || x).slice(0, 80)}"`).join(", ") +
     (list.length > 3 ? ` and ${list.length - 3} more` : "");
   const other = r.other || {};
+  const { done = 0, left = [], problem = "" } = r.markers || {};
+  if (problem) say(`Word couldn't look for text markers ([[flor: …]]) this time. (${problem})`);
+  if (done) say(`Turned ${some(done, "text marker")} into ${done === 1 ? "a citation" : "citations"}.`, "ok");
+  for (const m of left.slice(0, 5)) say(`Left as text, ${m.why}: ${m.text.slice(0, 80)}`, "problem");
+  if (left.length > 5) say(`Left as text: ${left.length - 5} more markers.`, "problem");
   if (!r.total) {
     say(r.lists ? "No citations yet. The reference list fills in with your first one." : "No citations in this document yet.");
   } else if (r.stopped) {
@@ -255,6 +310,10 @@ export function describe(r) {
   if (r.odd && r.odd.length) {
     say(`Word shows something else than Florilegium wrote in ${some(r.odd.length, "place")}: ${quote(r.odd)}. Undo in Word ` +
       "takes it back.", "problem");
+  }
+  if (r.unstyled) {
+    say("The reference list is written, but Word didn't take the style of its paragraphs. If it looks wrong, select it and " +
+      `choose a style in Word. (${r.unstyled})`);
   }
   if (r.broken && r.broken.length) say(`Left alone, can't be read: ${quote(r.broken)}.`, "problem");
   if (r.questions && r.questions.length) {

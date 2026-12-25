@@ -1,11 +1,11 @@
 // The pane in Word. What its buttons do is in session.js; this file shows it.
-import { findFlorilegium } from "../shared/connection.js?v=0.4.0";
-import { connectRibbon, goTo } from "../shared/ribbon.js?v=0.4.0";
-import { ADDIN_VERSION } from "../shared/version.js?v=0.4.0";
-import { library, describe as describeResult } from "../shared/library.js?v=0.4.0";
-import * as doc from "./document.js?v=0.4.0";
-import { LOCATORS } from "./plan.js?v=0.4.0";
-import { createSession, describe, endnoteLine } from "./session.js?v=0.4.0";
+import { findFlorilegium } from "../shared/connection.js?v=0.5.0";
+import { connectRibbon, goTo } from "../shared/ribbon.js?v=0.5.0";
+import { ADDIN_VERSION } from "../shared/version.js?v=0.5.0";
+import { library, describe as describeResult } from "../shared/library.js?v=0.5.0";
+import * as doc from "./document.js?v=0.5.0";
+import { LOCATORS } from "./plan.js?v=0.5.0";
+import { createSession, describe, endnoteLine } from "./session.js?v=0.5.0";
 
 /* global Office */
 
@@ -14,6 +14,7 @@ let office = { host: "?", platform: "?", version: "?" };
 let can = { read: false, write: false, why: "" };
 let base = null;                       // Florilegium's address, once found
 let lastResult = null;
+let lastError = "";                    // where Word's last error came from, for Details
 const chosen = new Map();              // id -> search result, ticked for the next citation
 let shown = [];                        // results on screen
 let busy = false;
@@ -23,7 +24,7 @@ const answers = new Map();             // what the person decided about citation
 let localeText = null;
 async function usEnglish() {
   if (!localeText) {
-    const r = await fetch(new URL("../vendor/locales-en-US.xml?v=0.4.0", import.meta.url));
+    const r = await fetch(new URL("../vendor/locales-en-US.xml?v=0.5.0", import.meta.url));
     if (!r.ok) throw new Error(`Couldn't load the add-in's language file (HTTP ${r.status}).`);
     localeText = await r.text();
   }
@@ -242,7 +243,11 @@ async function work(fn) {
     }
   } catch (err) {
     console.error(err);
-    showReport([{ text: (err && err.message) || String(err), kind: "problem" }]);
+    const text = (err && err.message) || String(err);
+    const word = Boolean(err && err.debugInfo);        // one of Word's own, often a single word
+    lastError = word ? `${doc.wordError(err)}: ${text}` : "";
+    showReport([{ text: word ? `Word stopped with an error (${doc.wordError(err)}). Click Refresh to see whether everything is ` +
+      "in place; Undo in Word takes the last changes back." : text, kind: "problem" }]);
   } finally {
     busy = false;
     document.body.style.cursor = "";
@@ -333,5 +338,6 @@ function showDetails() {
     `Page: ${location.origin}`,
     `Citations: read ${can.read ? "yes" : "no"}, write ${can.write ? "yes" : "no"}`];
   if (lastResult) for (const t of lastResult.tried) lines.push(`${t.base}: ${t.ok ? "OK" : t.error} (${t.ms} ms)`);
+  if (lastError) lines.push(`Word's last error: ${lastError}`);
   $("details-text").textContent = lines.join("\n");
 }

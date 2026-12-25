@@ -22,9 +22,12 @@ for everyone who has the add-in**.
   after hand edits), `rich.js` (italics and bold as pieces of text), `cite.js` (citeproc), `library.js` and
   `connection.js` (Florilegium), `ribbon.js` (the tab's buttons, which run in the pane's page: a shared runtime).
 - `powerpoint/`: `deck.js` (the presentation), `messages.js` (what the pane says), `taskpane.*` (the pane).
-- `word/`: `zotero.js` (Zotero's field format), `richtext.js`, `cite.js` (citeproc), `plan.js` (what a Refresh writes),
+- `word/`: `zotero.js` (Zotero's field format), `typed.js` (text markers, `[[flor: Kim 2020 #ID]]`), `richtext.js`, `cite.js` (citeproc), `plan.js` (what a Refresh writes),
   `document.js` (the only file with Word API calls), `session.js` (what the buttons do), `taskpane.*`. Hand test:
   `word/CHECK.md`. Tests use `tests/word-fake.mjs`.
+- Seen in Word for Mac 16.121, and in the stand-in since 0.5.0: text added at the end of a range goes in front of a
+  paragraph mark that ends it, and replacing a range's text leaves that mark there. So no piece of text ends in a line
+  break (`breaksFirst`), and the list's last breaks are counted before any are added.
 
 ## Check in real PowerPoint before a release (web, Mac, Windows)
 The stand-in can't show these; do them on the web first, with several slides, and look at every slide afterwards.

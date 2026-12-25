@@ -13,10 +13,10 @@
 // What each PowerPointApi version adds here: 1.4 italic and bold, 1.5 the least the add-in needs, 1.8 subscript,
 // superscript and what is inside a group, 1.10 links on text (setting and reading them).
 
-import { TAGS, parseClusters, markerText, referenceLines, linkFor, sameText } from "../shared/citations.js?v=0.4.0";
-import { NEW_MARKER, matchBox, planDeck, boxWork, placeForNew, parseTexts } from "../shared/markers.js?v=0.4.0";
-import { itemForDocument, itemsForDocument } from "../shared/private.js?v=0.4.0";
-import { flatten, placeRuns, signature } from "../shared/rich.js?v=0.4.0";
+import { TAGS, parseClusters, markerText, referenceLines, linkFor, sameText } from "../shared/citations.js?v=0.5.0";
+import { NEW_MARKER, matchBox, planDeck, boxWork, placeForNew, parseTexts } from "../shared/markers.js?v=0.5.0";
+import { itemForDocument, itemsForDocument } from "../shared/private.js?v=0.5.0";
+import { flatten, placeRuns, signature } from "../shared/rich.js?v=0.5.0";
 
 /* global Office, PowerPoint */
 

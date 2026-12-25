@@ -1,12 +1,12 @@
-import { findFlorilegium } from "../shared/connection.js?v=0.4.0";
-import { connectRibbon, goTo } from "../shared/ribbon.js?v=0.4.0";
-import { ADDIN_VERSION } from "../shared/version.js?v=0.4.0";
-import { library, describe } from "../shared/library.js?v=0.4.0";
-import { makeFormatter, withSuffixes } from "../shared/cite.js?v=0.4.0";
-import { styleInfo, markersOf } from "../shared/citations.js?v=0.4.0";
-import { itemForDocument } from "../shared/private.js?v=0.4.0";
-import { repairLines, statusLine } from "./messages.js?v=0.4.0";
-import * as deck from "./deck.js?v=0.4.0";
+import { findFlorilegium } from "../shared/connection.js?v=0.5.0";
+import { connectRibbon, goTo } from "../shared/ribbon.js?v=0.5.0";
+import { ADDIN_VERSION } from "../shared/version.js?v=0.5.0";
+import { library, describe } from "../shared/library.js?v=0.5.0";
+import { makeFormatter, withSuffixes } from "../shared/cite.js?v=0.5.0";
+import { styleInfo, markersOf } from "../shared/citations.js?v=0.5.0";
+import { itemForDocument } from "../shared/private.js?v=0.5.0";
+import { repairLines, statusLine } from "./messages.js?v=0.5.0";
+import * as deck from "./deck.js?v=0.5.0";
 
 /* global Office */
 
@@ -314,11 +314,11 @@ async function fetchText(path) {
   return r.text();
 }
 async function shortStyle() {
-  shortXml = shortXml || await fetchText("../styles/slide-short.csl?v=0.4.0");
+  shortXml = shortXml || await fetchText("../styles/slide-short.csl?v=0.5.0");
   return shortXml;
 }
 async function localesFor(locale) {
-  enUS = enUS || await fetchText("../vendor/locales-en-US.xml?v=0.4.0");
+  enUS = enUS || await fetchText("../vendor/locales-en-US.xml?v=0.5.0");
   return { "en-US": enUS, ...(locale && locale.lang && locale.xml ? { [locale.lang]: locale.xml } : {}) };
 }
 async function formatter(key, xml, locale) {

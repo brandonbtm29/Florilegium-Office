@@ -111,7 +111,7 @@ export function newCitation(items, text = "[?]") {
 
 // ------------------------------------------------------------------ references
 // What a document carries for a reference: without the abstract and the person's own notes (coauthors get this file).
-export { itemForDocument } from "../shared/private.js?v=0.4.0";
+export { itemForDocument } from "../shared/private.js?v=0.5.0";
 
 // The Florilegium ID in a reference's URIs, if it has one. A reference imported from Zotero has the ID "RZ" and its
 // Zotero key, so a citation Zotero made of it is found in Florilegium too.

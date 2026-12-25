@@ -150,6 +150,19 @@ export function rtfRuns(rtf) {
   return mergeRuns(runs);
 }
 
+// The same runs with no line break at the end of any of them: it goes to the front of the next one. Word on a Mac puts what
+// is added after a break in front of it, and an entry that starts in italics would join the one before.
+export function breaksFirst(runs) {
+  const out = [];
+  let held = "";
+  for (const r of runs) {
+    const text = held + r.text;
+    held = /\n*$/.exec(text)[0];
+    if (held.length < text.length) out.push({ ...r, text: text.slice(0, text.length - held.length) });
+  }
+  return out;
+}
+
 // The same text, however Word gives its line breaks back, whatever breaks come after it.
 export function sameText(a, b) {
   const plain = (t) => String(t || "").replace(/\r\n|[\r\v]/g, "\n").replace(/\n+$/, "");

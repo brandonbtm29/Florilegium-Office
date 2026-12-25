@@ -50,6 +50,8 @@ New document. Type three paragraphs of a few sentences, an empty line, and a las
 | A22 | Your longest real document with citations, **as a copy**: Refresh | Note the time and the number of citations. Check the list and ten citations against the original |
 | A23 | The Florilegium tab with the pane closed: Insert citation, Edit citation (in a citation, and beside one), Refresh, Add references, Style | The pane opens each time and does it, or says why not |
 | A24 | A document with EndNote citations: Library > Convert a Word document… in Florilegium, open the copy, Refresh | The same numbers as before; the list in the style you chose; the text around them unchanged |
+| A25 | Type `[[flor: x #ID]]` with the ID of a paper of yours (Florilegium: Copy as text marker), and one with a made-up ID. Refresh | The first becomes a citation with the right number. The second stays, and the pane says why. `{ }`, `[1]` and `[[note]]` elsewhere stay |
+| A26 | A document with a long reference list: change the style to APA, Nature, ACS and back | No red text in the pane; as many entries as references each time, each on its own line; no empty lines added at the end |
 
 ## B. With Zotero (Mac and Windows)
 

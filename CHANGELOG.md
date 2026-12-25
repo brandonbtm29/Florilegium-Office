@@ -5,6 +5,27 @@ All notable changes to the Florilegium add-ins are listed here, newest first. Ve
 
 ## [Unreleased]
 
+## 0.5.0 - 2026-12-25
+
+Fixes from the first test on a real thesis in Word (116 citations, 103 references), and citations typed as text.
+
+### Added
+
+- **Word: citations typed as text.** A marker like `[[flor: Kim et al. 2020 #RAB12CD34E]]` becomes a real citation at the
+  next Refresh. Florilegium 0.13.0 copies them (right-click a reference > Copy as text marker), so you can cite in notes,
+  Google Docs or Markdown and paste the text into Word later. Add a page or words around it in the marker:
+  `[[flor: see | Kim 2020 #RAB12CD34E, p. 12]]`. A marker counts only when every paper in it is in your library; other
+  text in brackets or braces is never touched, and the pane says which markers it left and why.
+
+### Fixed
+
+- Word for Mac: an entry of the reference list that starts in italics, such as a report without an author in APA, was
+  joined to the entry before it.
+- Word for Mac: a reference list taken over from EndNote or Zotero got an empty line at its end each time it was rewritten.
+- Word: a Refresh that had written everything could still end with "InvalidArgument". The pane now goes on if Word doesn't
+  take the style of the list's paragraphs, and says so.
+- Word's own errors say where they happened, under Details too.
+
 ## 0.4.0 - 2026-12-25
 
 ### Added

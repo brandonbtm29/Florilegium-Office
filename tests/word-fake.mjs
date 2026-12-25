@@ -21,6 +21,17 @@ export class FakeWord {
     this.beforeSync = null;                            // hook: the person types while the add-in works
     this.changeText = (t) => t;                        // hook: Word alters what is written
     this.endsOutside = false;                          // hook: text added at the end of a field lands behind the field
+    this.refuseStyle = false;                          // hook: Word doesn't take a paragraph's style
+    this.refuseSearch = false;                         // hook: Word doesn't search with wildcards
+    this.keepsMark = true;                             // as seen in Word for Mac 16.121 (Dec 2026): a paragraph mark at the
+  }                                                    // end of a range stays when its text is replaced or added to
+
+  // Where a range ends for writing: in front of the paragraph mark it ends with, if Word leaves that alone.
+  writeEnd(story, i, j) {
+    let k = j;
+    while (k > i && story.nodes[k - 1].t === "a") k -= 1;
+    const last = story.nodes[k - 1];
+    return this.keepsMark && k > i && last.t === "ch" && last.c === "\r" ? k - 1 : j;
   }
 
   install() {
@@ -212,6 +223,20 @@ class BodyP extends P {
   }
   get type() { return this.loaded("type"); }
   read(name) { return this.real[name]; }
+  // Word's search with wildcards, as far as the add-in uses it: "\\[" is a bracket, "[!\\]]@" anything but one.
+  search(pattern, { matchWildcards = false } = {}) {
+    if (!matchWildcards || pattern !== "\\[\\[flor:[!\\]]@\\]\\]") throw new Error("InvalidArgument");
+    return new List(this.context, () => {
+      if (this.context.word.refuseSearch) throw new Error("InvalidArgument");
+      const story = this.real;
+      const at = story.nodes.filter((n) => n.t === "ch");
+      return [...at.map((n) => n.c).join("").matchAll(/\[\[flor:[^\]]+\]\]/gi)].map((m) => {
+        const [first, last] = [at[m.index], at[m.index + m[0].length - 1]];
+        const r = story.range(story.at(first), story.at(last) + 1);
+        return r;
+      });
+    }, (c, f) => new RangeP(c, f));
+  }
 }
 class NoteP extends P {
   get type() { return this.loaded("type"); }
@@ -261,6 +286,13 @@ class RangeP extends P {
     } });
   }
   select() { this.context.queue.push(() => { this.context.word.selection = this.real; }); }
+  delete() {
+    this.context.change(() => {
+      const { story, a, b } = this.real;
+      const [i, j] = [story.at(a), story.at(b)];
+      story.nodes.splice(i, j - i, ...story.nodes.slice(i, j).filter((n) => n.t === "a"));
+    });
+  }
   insertText(text, where) {
     const { word } = this.context;
     if (word.platform === "OfficeOnline" && this.inField) throw new Error("office-js #4891: the editor froze");
@@ -272,9 +304,11 @@ class RangeP extends P {
       const j = story.at(b);
       const inside = story.nodes.slice(i, j).filter((n) => n.t === "ch");
       const style = story.styleAt(j);
-      if (where === "Replace") story.nodes.splice(i, j - i + 1, ...story.nodes.slice(i, j).filter((n) => n.t === "a"), b);
+      const stop = word.writeEnd(story, i, j);
+      const kept = stop < j;
       const model = where === "Replace" ? inside[0] : inside[inside.length - 1];
-      let at = story.at(b);
+      if (where === "Replace") story.nodes.splice(i, stop - i, ...story.nodes.slice(i, stop).filter((n) => n.t === "a"));
+      let at = kept ? story.nodes.indexOf(inside[inside.length - 1]) : story.at(b);
       if (word.endsOutside && where === "End") {
         const next = story.nodes.findIndex((n, k) => k > at && n.t !== "a");
         if (next >= 0 && story.nodes[next].t === "end") at = next + 1;
@@ -286,12 +320,12 @@ class RangeP extends P {
     return p;
   }
   insertField(where, type) {
-    if (where !== "End" || type !== "Addin") throw new Error("InvalidArgument");
+    if (!["End", "After"].includes(where) || type !== "Addin") throw new Error("InvalidArgument");
     const f = { code: " ADDIN ", story: null };
     this.context.change(() => {
       const { story, b } = this.real;
       f.story = story;
-      story.nodes.splice(story.at(b), 0, { t: "begin", f }, { t: "sep", f }, { t: "end", f });
+      story.nodes.splice(story.at(b) + (where === "After" ? 1 : 0), 0, { t: "begin", f }, { t: "sep", f }, { t: "end", f });
     });
     return new FieldP(this.context, () => f);
   }
@@ -313,7 +347,15 @@ class RangeP extends P {
 
 class ParagraphP extends P {
   get style() { return this.loaded("style"); }
-  set style(v) { this.values.style = v; this.context.change(() => { this.real.mark.style = v; }); }
+  set style(v) {
+    this.values.style = v;
+    this.context.change(() => {
+      if (this.context.word.refuseStyle || !v) {
+        throw Object.assign(new Error("InvalidArgument"), { code: "InvalidArgument", debugInfo: { errorLocation: "Paragraph.style" } });
+      }
+      this.real.mark.style = v;
+    });
+  }
   set styleBuiltIn(v) { this.context.change(() => { this.real.mark.style = v; }); }
   get text() { return this.loaded("text"); }
   whole() {
