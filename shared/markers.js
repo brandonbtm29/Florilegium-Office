@@ -36,20 +36,38 @@ function looksEdited(t, want) {
   if (!want) return bracketed(t) && t.length <= 120;
   if (t.length > want.length + 40) return false;
   if (bracketed(t)) return true;
-  const words = (s) => (s.match(/\p{L}{2,}/gu) || []).map((w) => w.toLowerCase());
-  const mine = words(want);
-  const theirs = words(t);
+  const mine = wordsIn(want);
+  const theirs = wordsIn(t);
   const foreign = theirs.filter((w) => !mine.includes(w));
   return !foreign.length || (foreign.length < theirs.length && foreign.length <= 2);
 }
 
-// A marker that has lost its end: "(Kim et al., 2020; ".
-const unclosed = (t) => (t.match(/[[(]/g) || []).length > (t.match(/[\])]/g) || []).length;
+const wordsIn = (s) => (s.match(/\p{L}{2,}/gu) || []).map((w) => w.toLowerCase());
+
+// The rest of a marker whose link covers only a piece of it, such as "[3, " of "[3, xx4]": the place [start, end] from
+// bracket to bracket in the same line, or null. `texts`: what the marker can say; more than two words that aren't in
+// there are the person's own, and stay.
+function wholePlace(text, start, end, texts) {
+  const piece = text.slice(start, end);
+  const more = (piece.match(/[[(]/g) || []).length - (piece.match(/[\])]/g) || []).length;
+  let [a, b] = [start, end];
+  if (more === 1) {
+    const m = /^[^[\](){}\r\n\v]{0,60}[\])]/.exec(text.slice(end));
+    if (!m) return null;
+    b = end + m[0].length;
+  } else if (more === -1) {
+    const m = /[[(][^[\](){}\r\n\v]{0,60}$/.exec(text.slice(0, start));
+    if (!m) return null;
+    a = start - m[0].length;
+  } else return null;
+  const mine = texts.flatMap(wordsIn);
+  return wordsIn(text.slice(a, b)).filter((w) => !mine.includes(w)).length <= 2 ? [a, b] : null;
+}
 
 // The box's citation links in reading order: [{start, length, text, ids, address, parts}]. `links`: [{start, length,
 // text, address, at}] as the program gives them (`at`: its place in the program's list). A marker whose link came in
-// several parts is one again, also when PowerPoint leaves a word typed into it out of the link (until the file is
-// saved), and equal markers side by side are two. `known(ids)`: the texts these IDs' markers have.
+// several parts is one again, also when PowerPoint gives only pieces of it after a word was typed into it (until the
+// file is saved), and equal markers side by side are two. `known(ids)`: the texts these IDs' markers have.
 // null when links can't be read, or don't fit the text.
 function citationLinks(links, text, idsOf, known) {
   if (!links) return null;
@@ -71,14 +89,17 @@ function citationLinks(links, text, idsOf, known) {
     const t = text.substr(l.start, l.length);
     return findMarkers(t).length > 0 || known(l.ids).some((w) => t.includes(w));
   };
-  const torn = (a, b) => {
-    const gap = text.slice(a.start + a.length, b.start);
-    return gap.length <= 60 && !/[\r\n\v]/.test(gap) && unclosed(text.substr(a.start, a.length)) && !whole(b);
-  };
+  for (const l of out) {
+    const place = whole(l) ? null : wholePlace(text, l.start, l.start + l.length, known(l.ids));
+    if (!place || out.some((o) => o !== l && !same(o.ids, l.ids) && o.start < place[1] && o.start + o.length > place[0])) continue;
+    [l.start, l.length] = [place[0], place[1] - place[0]];
+  }
+  out.sort((a, b) => a.start - b.start);
   const joined = [];
   for (const l of out) {
     const last = joined[joined.length - 1];
-    if (last && same(last.ids, l.ids) && (last.start + last.length >= l.start ? !(whole(last) && whole(l)) : torn(last, l))) {
+    const end = last ? last.start + last.length : -1;
+    if (last && same(last.ids, l.ids) && (end > l.start || (end === l.start && !(whole(last) && whole(l))))) {
       last.length = Math.max(last.length, l.start + l.length - last.start);
       last.parts.push(...l.parts);
     } else joined.push(l);

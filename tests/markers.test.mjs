@@ -86,6 +86,19 @@ test("a word typed into a marker splits its link in two: still one marker", () =
     [["[1, x 2]", "A+B", "edited"]]);
 });
 
+test("only a piece of the link is reported after typing into a marker: the marker is still found whole", () => {
+  const at = (text, piece) => found({ text, clusters: [["A", "B"]], texts: ["[3, 4]"], links: [link(text, piece, "A,B")] });
+  assert.deepEqual(at("Cited here [3, xx4] and on.", "[3, "), [["[3, xx4]", "A+B", "edited"]]);
+  assert.deepEqual(at("Cited here [xx3, 4] and on.", "3, 4]"), [["[xx3, 4]", "A+B", "edited"]]);
+  const own = "As (Kim and coworkers found this out) before.";
+  const box = { text: own, clusters: [["A"]], texts: ["(Kim, 2020)"], links: [link(own, "(Kim", "A")] };
+  const w = boxWork(box, matchBox(box), () => "(Kim, 2020)", () => "https://doi.org/10.1/x#florilegium=A");
+  assert.match(w.texts.reduce((t, e) => t.slice(0, e.index) + e.text + t.slice(e.index + e.length), own), /and coworkers found this out/);
+  const other = "Both [1, x[2] here.";
+  assert.deepEqual(found({ text: other, clusters: [["A"], ["B"]], texts: ["[1]", "[2]"], links: [link(other, "[1, ", "A"), link(other, "[2]", "B")] })
+    .map((x) => x[1]), ["A", "B"]);
+});
+
 test("two markers of the same paper stay two, also when the first lost its end", () => {
   const want = "(Kim, 2020)";
   const text = "One (Kim, 20 and one (Kim, 2020).";
