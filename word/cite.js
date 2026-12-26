@@ -1,7 +1,7 @@
 // Formats a whole document's citations and its reference list with citeproc-js, the CSL processor Zotero and
 // Florilegium use, so all three print the same. (shared/cite.js formats single entries, for PowerPoint.)
 
-import CSL from "../vendor/citeproc.js?v=0.5.1";
+import CSL from "../vendor/citeproc.js?v=0.6.0";
 
 // Zotero and Florilegium print the first word after a colon in capitals for APA ("Covalent networks: A review").
 const upperSubtitles = (id) => /^(apa|american-psychological-association)/i.test(String(id || "").split("/").pop());

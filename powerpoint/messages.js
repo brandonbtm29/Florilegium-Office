@@ -1,6 +1,6 @@
 // What the pane says after a Refresh, in plain words. No Office here, so it can be tested.
 
-import { shortName } from "../shared/cite.js?v=0.5.1";
+import { shortName } from "../shared/cite.js?v=0.6.0";
 
 const count = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 const list = (names, word) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} ${word} ${names[names.length - 1]}`);

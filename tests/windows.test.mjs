@@ -1,0 +1,143 @@
+// The small windows and what opens them: shared/dialog.js and shared/host.js.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { SIZES, createWindows, share } from "../shared/dialog.js";
+import { createHost, goToFlorilegium, needsReading } from "../shared/host.js";
+import { installOffice } from "./fake-office.mjs";
+
+const quietly = async (work) => {
+  const { error } = console;
+  console.error = () => {};
+  try { return await work(); } finally { console.error = error; }
+};
+const later = (ms) => new Promise((r) => { setTimeout(r, ms); });
+
+test("a window gets its view when it is ready; another view of the same size stays in it, another size opens anew", async () => {
+  const office = installOffice();
+  const windows = createWindows({ address: "https://x/window.html", pause: 1 });
+  await windows.show("report", { lines: [] });
+  assert.deepEqual([office.window.view, office.window.options.displayInIframe], ["report", true]);
+  await windows.show("progress", { text: "a" });
+  assert.deepEqual([office.windows.length, office.window.view], [1, "progress"]);
+  windows.tell("b");
+  assert.deepEqual(office.window.got.at(-1), { type: "progress", text: "b" });
+  await windows.show("cite", {});
+  assert.deepEqual([office.windows.length, office.windows[0].open, office.window.view], [2, false, "cite"]);
+  await windows.close();
+  assert.equal(office.window, null);
+  windows.tell("nobody listens");
+});
+
+test("Office still counts the last window as open for a moment: it is tried again", async () => {
+  const office = installOffice();
+  office.refuse = 3;
+  const windows = createWindows({ address: "https://x/", pause: 1 });
+  await windows.show("report", {});
+  assert.equal(office.window.view, "report");
+  globalThis.Office.context.ui.displayDialogAsync = (_u, _o, done) => done({ status: "failed", error: { code: 12004, message: "no" } });
+  await assert.rejects(windows.show("cite", {}), /didn't open Florilegium's window: no/);
+});
+
+test("a window that the person closed opens again; one that is closing has no say", async () => {
+  const office = installOffice();
+  const asked = [];
+  const windows = createWindows({ address: "https://x/", calls: { ask: (x) => { asked.push(x); return x * 2; }, fail: () => { throw new Error("no"); } } });
+  await windows.show("report", {});
+  await office.window.press("ask", 4);
+  assert.equal(office.window.answer.value, 8);
+  await quietly(() => office.window.press("fail"));
+  assert.equal(office.window.answer.error, "no");
+  await quietly(() => office.window.press("constructor"));
+  assert.match(office.window.answer.error, /isn't there/);
+  const first = office.window;
+  first.closedByPerson();
+  await windows.show("report", {});
+  assert.equal(office.windows.length, 2);
+  await first.press("ask", 5);
+  assert.deepEqual(asked, [4]);
+  await office.window.say({ type: "close" });
+  assert.equal(office.window, null);
+});
+
+test("a window's share of the screen", () => {
+  assert.deepEqual(share([620, 600], { availWidth: 1240, availHeight: 1000 }), { width: 50, height: 60 });
+  assert.deepEqual(share([620, 600], { availWidth: 300, availHeight: 300 }), { width: 95, height: 95 });
+  assert.ok(share(SIZES.small, {}).width > 12);
+});
+
+test("a job that goes well shows nothing; one with something to say, or slow, does; a second click is left out", async () => {
+  const office = installOffice();
+  const windows = createWindows({ address: "https://x/", pause: 1 });
+  const host = createHost({ windows, slowAfter: 20 });
+  await host.run(async () => ({ lines: [{ text: "3 citations.", kind: "ok" }] }));
+  assert.equal(office.windows.length, 0);
+  await host.run(async () => ({ lines: [{ text: "Look here.", kind: "problem" }] }));
+  assert.deepEqual(office.window.data.lines[0].text, "Look here.");
+  await quietly(() => host.run(async () => { throw new Error("broke"); }));
+  assert.deepEqual(office.window.data.lines, [{ text: "broke", kind: "problem" }]);
+  await host.run(async () => null);
+  assert.equal(office.window, null, "and it goes when the next job goes well");
+
+  const slow = host.run(async () => { host.tell("Halfway"); await later(60); return null; }, "Starting");
+  assert.equal(await host.run(async () => { throw new Error("never runs"); }), null);
+  await later(40);
+  assert.deepEqual([office.window.view, office.window.data.text], ["progress", "Halfway"]);
+  await assert.rejects(host.runFromWindow(async () => null), /still working/);
+  await slow;
+  assert.equal(office.window, null);
+});
+
+test("a window's own job: the window stays with the error, and goes when it worked", async () => {
+  const office = installOffice();
+  const windows = createWindows({ address: "https://x/", calls: { go: (ok) => host.runFromWindow(async () => { if (!ok) throw new Error("The cursor is inside a citation."); }) } });
+  const host = createHost({ windows });
+  await host.open("cite", async () => ({ base: "b" }));
+  await quietly(() => office.window.press("go", false));
+  assert.deepEqual([office.window.view, office.window.answer.error], ["cite", "The cursor is inside a citation."]);
+  await office.window.press("go", true);
+  assert.equal(office.window, null);
+  await quietly(() => host.open("edit", async () => { throw new Error("Click in a citation first."); }));
+  assert.equal(office.window.data.lines[0].text, "Click in a citation first.");
+});
+
+test("what has to be read", () => {
+  assert.equal(needsReading(null), false);
+  assert.equal(needsReading({ lines: [{ text: "ok", kind: "ok" }, { text: "by the way" }] }), false);
+  for (const r of [{ stopped: true }, { questions: [1] }, { always: true }, { lines: [{ kind: "problem" }] }]) assert.equal(needsReading(r), true);
+});
+
+test("Go to Florilegium: needs it running, and new enough", async () => {
+  const shown = [];
+  const library = { show: async (base, id) => { shown.push([base, id]); } };
+  await assert.rejects(goToFlorilegium({ connection: { base: null }, library }), /isn't running/);
+  await assert.rejects(goToFlorilegium({ connection: { base: "b", status: { api: 1 } }, library }), /0\.13\.0 or later/);
+  await goToFlorilegium({ connection: { base: "b", status: { api: 2 } }, library, id: "R1" });
+  assert.deepEqual(shown, [["b", "R1"]]);
+});
+
+test("the window's page: every view the add-in opens exists, and its text can be read, light and dark", () => {
+  const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
+  const page = read("shared/window.js");
+  const views = /const VIEWS = \{ ([^}]+) \}/.exec(page)[1].split(", ");
+  for (const app of ["word", "powerpoint"]) {
+    const host = read(`${app}/host.js`);
+    for (const [, v] of host.matchAll(/(?:host\.open|windows\.show)\("(\w+)"/g)) assert.ok(views.includes(v), v);
+  }
+  const answered = (app) => [.../createWindows\(\{[\s\S]*?\n\}\);/.exec(read(`${app}/host.js`))[0].matchAll(/^ {4}(\w+)[:,]/gm)].map((m) => m[1]);
+  const all = new Set([...answered("word"), ...answered("powerpoint")]);
+  for (const [, name] of page.matchAll(/call\("(\w+)"/g)) assert.ok(all.has(name), name);
+  const css = read("shared/window.css");
+  const [light, dark] = [css.slice(0, css.indexOf("@media")), css.slice(css.indexOf("@media"), css.indexOf("* {"))].map((part) => (
+    Object.fromEntries([...part.matchAll(/--(\w+): (#[0-9a-f]{6})/g)].map((m) => [m[1], m[2]]))));
+  const lum = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((s, c, i) => s + c * [0.2126, 0.7152, 0.0722][i], 0);
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  for (const set of [light, { ...light, ...dark }]) {
+    for (const name of ["text", "quiet", "link", "ok", "problem"]) {
+      for (const on of ["back", "field"]) assert.ok(ratio(set[name], set[on]) >= 4.5, `${name} on ${on}: ${ratio(set[name], set[on]).toFixed(1)}`);
+    }
+    assert.ok(ratio(set.text, set.chosen) >= 4.5 && ratio(set.quiet, set.chosen) >= 4.5, `chosen ${ratio(set.quiet, set.chosen).toFixed(1)}`);
+    assert.ok(ratio("#ffffff", set.accent) >= 4.5);
+  }
+});

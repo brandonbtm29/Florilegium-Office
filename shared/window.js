@@ -1,0 +1,280 @@
+// Florilegium's small windows: one page with several views, opened from the tab (dialog.js on the other side). It searches
+// the library itself; whatever touches the document is asked for with call().
+import { library, describe } from "./library.js?v=0.6.0";
+
+/* global Office */
+
+const view = document.getElementById("view");
+const tell = (message) => Office.context.ui.messageParent(JSON.stringify(message));
+const close = () => tell({ type: "close" });
+
+// ------------------------------------------------------------------ asking the add-in's page
+const waiting = new Map();
+let asked = 0;
+function call(name, ...args) {
+  return new Promise((resolve, reject) => {
+    const id = ++asked;
+    waiting.set(id, { resolve, reject });
+    tell({ type: "call", id, name, args });
+  });
+}
+let isShown = false;
+function receive(arg) {
+  const m = JSON.parse(arg.message);
+  if (m.type === "show") {
+    isShown = true;
+    const draw = VIEWS[m.view] || VIEWS.report;
+    onEnter = null;
+    view.replaceChildren();
+    draw(m.data);
+  } else if (m.type === "progress") {
+    const line = document.getElementById("progress");
+    if (line) line.textContent = m.text;
+  } else if (m.type === "answer" && waiting.has(m.id)) {
+    const { resolve, reject } = waiting.get(m.id);
+    waiting.delete(m.id);
+    if ("error" in m) reject(new Error(m.error)); else resolve(m.value);
+  }
+}
+let onEnter = null;
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { e.preventDefault(); close(); }
+  if (e.key === "Enter" && onEnter && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); onEnter(); }
+});
+
+// ------------------------------------------------------------------ little helpers
+function make(tag, props = {}, ...children) {
+  const { attrs = {}, on = {}, ...rest } = props;
+  const el = Object.assign(document.createElement(tag), rest);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  for (const [k, f] of Object.entries(on)) el.addEventListener(k, f);
+  el.append(...children.filter((c) => c !== null && c !== undefined));
+  return el;
+}
+const button = (text, run, more = {}) => make("button", { type: "button", textContent: text, on: { click: run }, ...more });
+const hint = (text, more = {}) => make("p", { className: "hint", textContent: text, ...more });
+const closing = (...left) => make("div", { className: "buttons" }, ...left, make("span", { className: "space" }), button("Close", close));
+
+// Runs what a button asks for: nothing else can be clicked meanwhile, and an error is said in the window.
+function working(note) {
+  return async (run) => {
+    const all = [...view.querySelectorAll("button, input, select")].filter((x) => !x.disabled);
+    all.forEach((x) => { x.disabled = true; });
+    document.body.style.cursor = "progress";
+    note.textContent = "Working…";
+    note.className = "hint";
+    try { await run(); note.textContent = ""; } catch (err) {
+      note.textContent = err.message;
+      note.className = "problem";
+    }
+    all.forEach((x) => { x.disabled = false; });
+    document.body.style.cursor = "";
+  };
+}
+
+// ------------------------------------------------------------------ Insert Citation
+function cite({ base, where = "", hint: advice = "" }) {
+  const chosen = new Map();                            // id -> search result
+  let shown = [];
+  let active = -1;                                     // the row the arrow keys are on
+  let searches = 0;
+  const title = make("h1", { textContent: "Insert Citation" });
+  if (!base) {
+    const note = hint("");
+    const work = working(note);
+    view.append(title, make("p", { className: "problem", textContent: "Florilegium isn't running on this computer, or it can't be reached." }),
+      hint(advice), note, closing(button("Try again", () => work(async () => {
+        const again = await call("connect");
+        if (again.base) { view.replaceChildren(); cite(again); } else throw new Error("Still no answer from Florilegium.");
+      }), { className: "primary" })));
+    return;
+  }
+  const field = make("input", { type: "search", placeholder: "Author, title, year or DOI", autocomplete: "off", spellcheck: false,
+    attrs: { "aria-label": "Search your library", autocorrect: "off", autocapitalize: "off" } });
+  const list = make("ul", { className: "list pick", attrs: { "aria-label": "Papers found" } });
+  const chips = make("ul", { className: "chips", hidden: true, attrs: { "aria-label": "Papers for this citation" } });
+  const note = hint("");
+  const work = working(note);
+  const go = button("Insert", () => insert(), { className: "primary", disabled: true });
+
+  const insert = () => {
+    if (!chosen.size && shown[active]) toggle(shown[active], true);
+    if (chosen.size) work(() => call("insert", [...chosen.keys()]));
+  };
+  function toggle(r, on = !chosen.has(r.id)) {
+    if (on) chosen.set(r.id, r); else chosen.delete(r.id);
+    draw();
+  }
+  function draw() {
+    list.replaceChildren(...shown.map((r, i) => {
+      const d = describe(r);
+      const box = make("input", { type: "checkbox", checked: chosen.has(r.id), tabIndex: -1, attrs: { "aria-label": d.title } });
+      return make("li", { className: [chosen.has(r.id) ? "chosen" : "", i === active ? "active" : ""].join(" ").trim(), on: {
+        click: () => { active = i; toggle(r); field.focus(); }, dblclick: () => { toggle(r, true); insert(); },
+      } }, box, make("div", {}, make("div", { className: "title", textContent: d.title }), make("div", { className: "meta", textContent: d.line }),
+        r.retracted ? make("div", { className: "meta problem", textContent: "Retracted" }) : null));
+    }));
+    if (!shown.length) {
+      list.append(make("li", { className: "empty", textContent: field.value.trim() ? "Nothing found." : "Type to search your Florilegium library." }));
+    }
+    if (list.children[active]) list.children[active].scrollIntoView({ block: "nearest" });
+    chips.hidden = !chosen.size;
+    chips.replaceChildren(...[...chosen.values()].map((r) => make("li", { title: r.title || "" },
+      [r.creator || r.title || r.id, r.year].filter(Boolean).join(" "),
+      button("×", () => { toggle(r, false); field.focus(); }, { attrs: { "aria-label": `Leave out ${r.title}` } }))));
+    go.disabled = !chosen.size && !shown[active];
+    go.textContent = chosen.size > 1 ? `Insert ${chosen.size} papers` : "Insert";
+  }
+  let timer = null;
+  const search = async () => {
+    const text = field.value.trim();
+    const mine = ++searches;
+    try {
+      const found = text ? await library.search(base, text, 50) : [];
+      if (mine !== searches) return;
+      shown = found;
+      active = found.length ? 0 : -1;
+      note.textContent = "";
+      draw();
+    } catch (err) {
+      if (mine === searches) { note.textContent = err.message; note.className = "problem"; }
+    }
+  };
+  field.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(search, 180); });
+  field.addEventListener("keydown", (e) => {
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (step && shown.length) { e.preventDefault(); active = Math.min(shown.length - 1, Math.max(0, active + step)); draw(); }
+    if (e.key === " " && (e.metaKey || e.ctrlKey) && shown[active]) { e.preventDefault(); toggle(shown[active]); }
+  });
+  onEnter = insert;
+  view.append(title, field, list, chips, note, make("div", { className: "buttons" },
+    button("Use what's selected in Florilegium", () => work(async () => {
+      const picked = await library.selection(base);
+      if (!picked.length) throw new Error("Nothing is selected in Florilegium's list.");
+      picked.forEach((r) => chosen.set(r.id, r));
+      setTimeout(draw);
+    }), { className: "link" }), make("span", { className: "space" }), button("Cancel", close), go));
+  if (where) view.append(hint(where));
+  draw();
+  field.focus();
+}
+
+// ------------------------------------------------------------------ Edit Citation (Word)
+function edit({ model, locators }) {
+  const { items } = model;
+  const list = make("ol", { className: "list" });
+  const note = hint("");
+  const work = working(note);
+  const order = make("input", { type: "checkbox", checked: Boolean(model.unsorted), on: { change: () => { model.unsorted = order.checked; } } });
+  function draw() {
+    order.checked = Boolean(model.unsorted);
+    list.replaceChildren(...items.map((item, i) => {
+      const text = (label, key, placeholder = "") => make("label", {}, label, make("input", { type: "text", value: item[key] || "", placeholder,
+        on: { input: (e) => { item[key] = e.target.value; } } }));
+      const kinds = locators.includes(item.label) ? locators : [...locators, item.label];
+      const change = (label, off, run) => button(label, () => { run(); draw(); }, { className: "small", disabled: off });
+      const move = (by) => () => { items.splice(i + by, 0, items.splice(i, 1)[0]); model.unsorted = true; };
+      return make("li", {}, make("div", { className: "title", textContent: item.title }), make("div", { className: "meta", textContent: item.line }),
+        make("div", { className: "row" }, make("label", {}, "Place", make("select", { on: { change: (e) => { item.label = e.target.value; } } },
+          ...kinds.map((k) => make("option", { value: k, textContent: k, selected: k === item.label })))), text("Number", "locator", "3, 12–14")),
+        make("div", { className: "row" }, text("Text before", "prefix", "see "), text("Text after", "suffix")),
+        make("div", { className: "row buttons" }, make("label", { className: "check" }, make("input", { type: "checkbox", checked: Boolean(item.suppressAuthor),
+          on: { change: (e) => { item.suppressAuthor = e.target.checked; } } }), "Leave out the author"),
+        change("Up", i === 0, move(-1)), change("Down", i === items.length - 1, move(1)),
+        change("Remove", items.length === 1, () => items.splice(i, 1))));
+    }));
+  }
+  const save = () => work(() => call("saveCitation", model));
+  onEnter = save;
+  draw();
+  view.append(make("h1", { textContent: "Edit Citation" }),
+    ...(model.byHand ? [make("p", { className: "problem", textContent: "This citation's text was changed by hand. Saving replaces that text." })] : []),
+    list, make("label", { className: "check" }, order, "Keep this order (otherwise the style sorts them)"), note,
+    make("div", { className: "buttons" }, make("span", { className: "space" }), button("Cancel", close), button("Save", save, { className: "primary" })));
+}
+
+// ------------------------------------------------------------------ Style > More styles…
+function style({ base, styles = [], current = "", markers = null, what = "document" }) {
+  const note = hint("");
+  const work = working(note);
+  const list = make("ul", { className: "list pick" }, ...styles.map((s) => {
+    const dot = make("input", { type: "radio", name: "style", value: s.id, checked: s.id === current });
+    return make("li", { className: s.id === current ? "chosen" : "", on: { click: () => {
+      dot.checked = true;
+      [...list.children].forEach((li) => li.classList.toggle("chosen", li.contains(dot)));
+    } } }, dot, make("div", { className: "title", textContent: s.title }));
+  }));
+  const chosen = () => (list.querySelector("input:checked") || {}).value || "";
+  const use = () => { if (chosen()) work(() => call("changeStyle", chosen())); };
+  onEnter = use;
+  view.append(make("h1", { textContent: `Citation style of this ${what}` }), list);
+  if (markers) {
+    const select = make("select", { disabled: !markers.can }, make("option", { value: "numbers", textContent: "Numbers: [1]" }),
+      make("option", { value: "author-year", textContent: `Author and year: ${markers.example}` }));
+    select.value = markers.value;
+    select.addEventListener("change", () => work(() => call("changeMarkers", select.value)));
+    view.append(make("label", {}, "Citations in the text", select));
+    if (!markers.can && current) view.append(hint("This style numbers its citations. For author and year, choose a style such as APA."));
+  }
+  view.append(base ? hint("More styles: in Florilegium, right-click a paper > Copy as reference > More styles…")
+    : make("p", { className: "problem", textContent: "Start Florilegium to choose another style." }), note,
+  make("div", { className: "buttons" }, make("span", { className: "space" }), button("Cancel", close),
+    button("Use this style", use, { className: "primary", disabled: !base })));
+}
+
+// ------------------------------------------------------------------ Preferences
+function preferences({ connected, status, advice = "", links = null, details = [] }) {
+  const note = hint("");
+  const work = working(note);
+  view.append(make("h1", { textContent: "Florilegium Preferences" }), make("p", { className: connected ? "ok" : "problem", textContent: status }));
+  if (advice) view.append(hint(advice));
+  if (links !== null) {
+    const box = make("input", { type: "checkbox", checked: links, on: { change: () => call("setLinks", box.checked) } });
+    view.append(make("label", { className: "check" }, box, "Link citations to the papers (DOI)"));
+  }
+  view.append(make("div", { className: "list" }, make("pre", { textContent: details.join("\n") })), note,
+    closing(button("Connect again", () => work(async () => { const d = await call("preferences"); view.replaceChildren(); preferences(d); }))));
+}
+
+// ------------------------------------------------------------------ what happened
+function report({ lines = [], questions = [], stopped = false }) {
+  const note = hint("");
+  const work = working(note);
+  view.append(make("h1", { textContent: questions.length ? "Citations changed by hand" : "Florilegium" }));
+  if (lines.length) view.append(make("ul", { className: "lines" }, ...lines.map((l) => make("li", { className: l.kind || "", textContent: l.text }))));
+  if (questions.length) {
+    view.append(hint("These citations don't show the text the style gives them. Nothing is changed until you choose."),
+      make("ul", { className: "list" }, ...questions.map((q) => {
+        const answer = (a) => () => work(() => call("answer", q.name, a));
+        return make("li", {}, make("div", { textContent: `Yours: "${q.now}"` }), make("div", { className: "meta", textContent: `The style's: "${q.would}"` }),
+          make("div", { className: "row buttons" }, button("Show", () => work(() => call("showCitation", q.name, q.now)), { className: "small" }),
+            button("Keep mine", answer("keep"), { className: "small" }), button("Use the style's", answer("replace"), { className: "small" })));
+      })));
+  }
+  const last = closing(...(stopped ? [button("Update the others", () => work(() => call("updateRest")))] : []));
+  view.append(note, last);
+  if (!questions.length) onEnter = close;
+  last.lastElementChild.focus();
+}
+
+// A citation with several papers: which one to open in Florilegium.
+function pick({ papers }) {
+  const note = hint("");
+  const work = working(note);
+  view.append(make("h1", { textContent: "Which paper?" }), make("ul", { className: "list pick" }, ...papers.map((p) => (
+    make("li", { on: { click: () => work(() => call("showReference", p.id)) } }, make("div", {}, make("div", { className: "title", textContent: p.title }),
+      make("div", { className: "meta", textContent: p.line })))))), note, closing());
+}
+
+const progress = ({ text }) => view.append(make("h1", { textContent: "Florilegium" }), make("p", { id: "progress", textContent: text }),
+  make("div", { className: "bar" }));
+
+const VIEWS = { cite, edit, style, preferences, report, pick, progress };
+
+// Last, when everything above is there: Office may answer at once.
+Office.onReady(() => {
+  Office.context.ui.addHandlerAsync(Office.EventType.DialogParentMessageReceived, receive, () => {
+    const knock = () => { if (!isShown) { tell({ type: "ready" }); setTimeout(knock, 700); } };
+    knock();
+  });
+});

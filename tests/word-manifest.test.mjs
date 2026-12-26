@@ -35,7 +35,7 @@ test("every page and file the add-in asks for exists, with the current version i
     assert.ok(existsSync(new URL("word/" + file, root)), file);
     if (/\.(js|css)$/.test(file)) assert.equal(v, ADDIN_VERSION, file);
   }
-  for (const name of ["taskpane", "session", "plan", "cite", "document", "richtext", "zotero", "typed"]) {
+  for (const name of ["taskpane", "host", "session", "plan", "cite", "document", "richtext", "zotero", "typed"]) {
     for (const [, file, v] of read(`word/${name}.js`).matchAll(/from "([^"?]+)(?:\?v=([\d.]+))?"/g)) {
       assert.ok(existsSync(new URL("word/" + file, root)), `${name}: ${file}`);
       assert.equal(v, ADDIN_VERSION, `${name}: ${file}`);

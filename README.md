@@ -3,21 +3,25 @@
 Office add-ins for Florilegium, a free citation manager:
 citations in PowerPoint, and a first version for Word.
 
-**Status: early.** Version 0.5.1 cites in PowerPoint: search your library from the pane, insert citations at the
+**Status: early.** Version 0.6.0 cites in PowerPoint: search your library, insert citations at the
 cursor (numbers, or author and year), get a short reference line at the bottom of each slide and a References slide in
 the style you pick. The Word add-in is new and still being tested: use it on copies of your documents
 ([`word/CHECK.md`](word/CHECK.md) lists what to try).
 
 ## Using it
 
-1. Start Florilegium, open a presentation and click **Insert citation** on the **Florilegium** tab.
-2. Click in a slide's text where the citation goes. In the pane, search (or click *Use what's selected in
-   Florilegium*), tick one or more references and click **Insert citation** there. Papers you ticked stay listed while
-   you search for more.
-3. After moving, copying or deleting slides or text, click **Refresh**. It numbers the citations again, repairs markers
-   that were changed by hand and says what it did. **Add References slide** adds a full list at the end.
-4. **Citation style** sets how everything looks. With a style such as APA, *Citations in the text* chooses between
+Everything is on the **Florilegium** tab. The buttons work without a panel; a small window opens only to choose something, or
+when there is something you need to know.
+
+1. Start Florilegium, open a presentation and click in a slide's text where the citation goes.
+2. **Insert Citation** opens a search window: type, tick one or more papers (or choose one with the arrow keys) and press Enter.
+   Papers you ticked stay chosen while you search for more. **Insert Selected Citation(s)** cites what is selected in
+   Florilegium's list right away.
+3. After moving, copying or deleting slides or text, click **Update Citations and References**. It numbers the citations again
+   and repairs markers that were changed by hand. **Add References Slide** adds a full list at the end.
+4. **Citation Style** sets how everything looks. With a style such as APA, *Citations in the Text* chooses between
    "(Kim et al., 2020)" and numbers.
+5. **Go to Florilegium** brings it to the front.
 
 The presentation keeps the references it cites and the style, so anyone it is shared with can Refresh it with
 the add-in, even without Florilegium.
@@ -25,27 +29,28 @@ the add-in, even without Florilegium.
 ## Word (first version)
 
 Word citations are stored in Zotero's own format, so coauthors can refresh the document in Zotero, and Florilegium
-refreshes theirs. Click where the citation goes, search and tick papers, **Insert citation**; **Add reference list** puts
-the list at the cursor. **Edit citation** adds a page, words before or after, or leaves out the author. A citation you
-changed by hand is never overwritten without asking. In Word for the web the pane only reads for now.
+refreshes theirs. Cite as in PowerPoint; **Insert Bibliography** puts the reference list at the cursor. **Edit Citation** adds a
+page, words before or after, or leaves out the author; **Edit Library Reference** opens the paper of the citation at the
+cursor in Florilegium. **Update Citations and Bibliography** never overwrites a citation you changed by hand without asking. In
+Word for the web the add-in only reads for now.
 
 A document with EndNote citations: choose **Library > Convert a Word document…** in Florilegium. It makes a copy with the
 same text whose citations Florilegium and Zotero can refresh.
 
-Citations typed as text: `[[flor: Kim et al. 2020 #RAB12CD34E]]` becomes a citation when you click **Refresh**. In
+Citations typed as text: `[[flor: Kim et al. 2020 #RAB12CD34E]]` becomes a citation when you click **Update Citations and Bibliography**. In
 Florilegium, right-click references > **Copy as text marker**. Several papers go in one marker with `;` between them. Put
 words in front with `|` and a page behind the ID (`[[flor: see | Kim 2020 #RAB12CD34E, p. 12]]`), and `-` before the name
 to leave out the author. Only the ID after `#` counts, and only if the paper is in your library.
 
 ## How it works
 
-The add-in's pane is a web page served from this repository (GitHub Pages), so it opens in PowerPoint on Windows,
+The add-in is a web page served from this repository (GitHub Pages), so it works in PowerPoint on Windows,
 on Mac and on the web, for anyone the presentation is shared with. It talks only to Florilegium on **your own
 computer**, at `127.0.0.1` (HTTPS on port 23121, or http on port 23120). Nothing from your library is sent anywhere
 else, and nothing outside your computer can reach Florilegium.
 
 Presentations carry the data of the references they cite (CSL-JSON in hidden tags, without abstracts, keywords or your
-own notes) and the style, so citations stay readable, and can be refreshed, for people who don't have Florilegium. Formatting runs in the pane with
+own notes) and the style, so citations stay readable, and can be refreshed, for people who don't have Florilegium. Formatting runs in the add-in with
 citeproc-js, the same engine as Florilegium and Zotero.
 
 ## Install (sideload)
@@ -78,7 +83,8 @@ node --test 'tests/*.test.mjs'
 - `vendor/citeproc.js`: citeproc-js by Frank Bennett (https://github.com/Juris-M/citeproc-js), dual-licensed
   CPAL 1.0 or AGPL 3.0 (`vendor/LICENSE-citeproc-js.txt`); used here under the AGPL. The same version Florilegium
   bundles, with its last line changed from `module.exports = CSL` to `export default CSL;`.
-- `assets/cite-*.png`, `edit-*`, `refresh-*`, `references-*`, `style-*`: icons from Lucide (https://lucide.dev), ISC
+- `assets/cite-*.png`, `edit-*`, `help-*`, `library-*`, `preferences-*`, `refresh-*`, `references-*`, `selected-*`, `style-*`,
+  `text-*`: icons from Lucide (https://lucide.dev), ISC
   license (`assets/LICENSE-lucide.txt`), colored for this project.
 - `vendor/locales-en-US.xml`: the CSL US English locale (https://github.com/citation-style-language/locales),
   CC BY-SA 3.0.

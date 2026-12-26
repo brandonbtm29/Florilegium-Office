@@ -6,8 +6,13 @@ import { connectRibbon } from "../shared/ribbon.js";
 
 const root = new URL("../", import.meta.url);
 const read = (p) => readFileSync(new URL(p, root), "utf8");
-const names = { powerpoint: ["Insert citation", "Refresh", "Add references", "Style"],
-  word: ["Insert citation", "Edit citation", "Refresh", "Add references", "Style"] };
+const names = {
+  powerpoint: ["Insert Citation", "Insert Selected Citation(s)", "Go to Florilegium", "Update Citations and References", "Citation Style",
+    "Citations in the Text", "Add References Slide", "Preferences", "Help"],
+  word: ["Insert Citation", "Insert Selected Citation(s)", "Go to Florilegium", "Edit Citation", "Edit Library Reference", "Citation Style",
+    "Update Citations and Bibliography", "Insert Bibliography", "Preferences", "Help"],
+};
+const styles = ["ACS", "APA", "Nature", "More Styles…"];
 
 for (const app of ["powerpoint", "word"]) {
   const xml = read(`manifest/${app}.xml`);
@@ -19,19 +24,22 @@ for (const app of ["powerpoint", "word"]) {
     assert.ok(!/<OfficeTab|TaskpaneId/.test(xml));
     const buttons = [...tab.matchAll(/<Control [^>]*>\s*<Label resid="([^"]+)"/g)].map((m) => text[m[1]]);
     assert.deepEqual(buttons, names[app]);
-    const ids = [...xml.matchAll(/<(?:CustomTab|Group|Control)\b[^>]* id="([^"]+)"/g)].map((m) => m[1]);
+    const menu = /id="Florilegium\.Style">[\s\S]*?<Items>([\s\S]*?)<\/Items>/.exec(tab)[1];
+    assert.deepEqual([...menu.matchAll(/<Item [^>]*>\s*<Label resid="([^"]+)"/g)].map((m) => text[m[1]]), styles);
+    const ids = [...xml.matchAll(/<(?:CustomTab|Group|Control|Item)\b[^>]* id="([^"]+)"/g)].map((m) => m[1]);
     assert.equal(new Set(ids).size, ids.length);
   });
 
-  test(`${app}: every button has something to do in the pane`, () => {
+  test(`${app}: every button has something to do in the add-in's page`, () => {
     const wanted = [...xml.matchAll(/<FunctionName>(\w+)</g)].map((m) => m[1]);
-    const block = /connectRibbon\(\{([\s\S]*?)\n\}, ready\);/.exec(read(`${app}/taskpane.js`))[1];
-    assert.deepEqual([...block.matchAll(/^ {2}(\w+):/gm)].map((m) => m[1]), wanted);
+    const block = /connectRibbon\(\{([\s\S]*?)\n\}, Promise/.exec(read(`${app}/host.js`))[1];
+    assert.deepEqual([...block.matchAll(/^ {2}(\w+):/gm)].map((m) => m[1]).sort(), wanted.slice().sort());
   });
 
-  test(`${app}: the buttons run in the pane's page, and every text and picture is there`, () => {
-    assert.match(xml, /<Runtime resid="Taskpane\.Url" lifetime="long"\/>/);
-    assert.match(xml, /<FunctionFile resid="Taskpane\.Url"\/>/);
+  test(`${app}: the buttons run in the add-in's page, and every text and picture is there`, () => {
+    assert.match(xml, /<Runtime resid="Host\.Url" lifetime="long"\/>/);
+    assert.match(xml, /<FunctionFile resid="Host\.Url"\/>/);
+    assert.ok(text["Host.Url"].endsWith(`/${app}/host.html`) && xml.includes(`<SourceLocation DefaultValue="${text["Host.Url"]}"/>`));
     assert.match(xml, /<Requirements>[\s\S]*<Set Name="SharedRuntime"\/>[\s\S]*<\/Requirements>\s*<DefaultSettings>/);
     for (const [, id] of xml.matchAll(/resid="([^"]+)"/g)) { assert.ok(text[id], id); assert.ok(id.length <= 32, id); }
     for (const [, id, value] of xml.matchAll(/<bt:String id="([^"]+)" DefaultValue="([^"]*)"/g)) assert.ok(value.length <= (/Tip|Description/.test(id) ? 250 : 125), id);

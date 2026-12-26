@@ -1,11 +1,11 @@
 // What the add-in asks Florilegium for. `base` is the address findFlorilegium() found (connection.js).
 // Florilegium answers these only for this add-in's own site and only on 127.0.0.1.
 
-async function get(base, path, { fetchImpl = globalThis.fetch, timeoutMs = 15000 } = {}) {
+async function get(base, path, { fetchImpl = globalThis.fetch, timeoutMs = 15000, method = "GET" } = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetchImpl(base + path, { signal: controller.signal, cache: "no-store" });
+    const response = await fetchImpl(base + path, { method, signal: controller.signal, cache: "no-store" });
     let body = null;
     try { body = await response.json(); } catch { body = null; }
     if (!response.ok) {
@@ -31,6 +31,8 @@ export const library = {
   styles: (base, opts) => get(base, "/api/styles", opts),
   style: (base, id, opts) => get(base, `/api/style?id=${q(id)}`, opts),
   locale: (base, lang, opts) => get(base, `/api/locale?lang=${q(lang)}`, opts),
+  // Florilegium's window comes forward, with that reference selected (Florilegium 0.13.0 and later).
+  show: (base, id = "", opts) => get(base, `/api/show${id ? `?id=${q(id)}` : ""}`, { ...opts, method: "POST" }),
 };
 
 // "Kim and Lee (2020) · Water Research" for a search result. Titles come with their markup (CO<sub>2</sub>), which a

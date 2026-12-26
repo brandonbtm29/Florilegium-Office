@@ -1,12 +1,9 @@
-import { findFlorilegium } from "../shared/connection.js?v=0.5.1";
-import { connectRibbon, goTo } from "../shared/ribbon.js?v=0.5.1";
-import { ADDIN_VERSION } from "../shared/version.js?v=0.5.1";
-import { library, describe } from "../shared/library.js?v=0.5.1";
-import { makeFormatter, withSuffixes } from "../shared/cite.js?v=0.5.1";
-import { styleInfo, markersOf } from "../shared/citations.js?v=0.5.1";
-import { itemForDocument } from "../shared/private.js?v=0.5.1";
-import { repairLines, statusLine } from "./messages.js?v=0.5.1";
-import * as deck from "./deck.js?v=0.5.1";
+import { findFlorilegium } from "../shared/connection.js?v=0.6.0";
+import { connectRibbon, goTo } from "../shared/ribbon.js?v=0.6.0";
+import { ADDIN_VERSION } from "../shared/version.js?v=0.6.0";
+import { library, describe } from "../shared/library.js?v=0.6.0";
+import * as deck from "./deck.js?v=0.6.0";
+import { createDeckSession } from "./session.js?v=0.6.0";
 
 /* global Office */
 
@@ -23,11 +20,13 @@ let connected = false;                 // Florilegium answers and can be searche
 let canChooseMarkers = false;          // the presentation's style can cite by author and year
 
 // The tab's buttons wait until the pane has looked for Florilegium. Registered at once: Office may already be asking.
+const session = createDeckSession({ deck, library, fetchText, links: () => $("links").checked });
+
 let isReady;
 const ready = new Promise((resolve) => { isReady = resolve; });
 connectRibbon({
   insertCitation: () => goTo($("search")),
-  refreshCitations: () => guarded(() => refresh()),
+  refreshCitations: () => guarded(async () => told(await session.refresh())),
   addReferences: () => guarded(addReferences),
   chooseStyle: () => goTo($("style")),
 }, ready);
@@ -39,7 +38,7 @@ Office.onReady(() => {
   $("search").addEventListener("input", debounce(runSearch, 250));
   $("use-selection").addEventListener("click", () => guarded(useSelection));
   $("insert").addEventListener("click", () => guarded(insert));
-  $("refresh").addEventListener("click", () => guarded(() => refresh()));
+  $("refresh").addEventListener("click", () => guarded(async () => told(await session.refresh())));
   $("add-refs").addEventListener("click", () => guarded(addReferences));
   $("style").addEventListener("change", () => guarded(changeStyle));
   $("markers").addEventListener("change", () => guarded(changeMarkers));
@@ -66,6 +65,7 @@ async function connect() {
       "Still waiting. If PowerPoint or your browser asks whether this add-in may reach apps on this computer, " +
       "choose Allow."),
   });
+  session.connect(lastResult.found ? lastResult.base : null);
   if (lastResult.found) {
     base = lastResult.base;
     const s = lastResult.status;
@@ -206,85 +206,26 @@ function updateControls() {
 
 // ------------------------------------------------------------------ citing
 async function insert() {
-  const ids = [...chosen.keys()];
-  const data = await deck.readDeckData();
-  const need = ids.filter((id) => !data.items[id]);
-  if (need.length) {
-    const r = await library.items(base, need);
-    r.items.forEach((it) => { data.items[it.id] = itemForDocument(it); });
-    if (r.missing && r.missing.length) throw new Error("Florilegium couldn't find some of these references.");
-  }
-  if (!data.style) {
-    const list = await library.styles(base);
-    Object.assign(data, await styleData(list.default));
-    data.markers = markersOf(data.style.xml);
-  }
-  await deck.writeDeckData(data);
-  const place = await deck.insertCitation(ids, { items: data.items, links: $("links").checked });
+  const done = await session.insert([...chosen.keys()]);
   chosen.clear();
   render(shown);
-  await refresh(data);
-  await deck.cursorAfter(place);
-}
-
-async function styleData(id) {
-  const s = await library.style(base, id);
-  const info = styleInfo(s.xml);
-  const style = { id: s.id, title: s.title || info.title, format: s.format || info.format, xml: s.xml,
-    default_locale: s.default_locale || info.default_locale };
-  let locale = null;
-  const lang = style.default_locale;
-  if (lang && lang !== "en-US") {
-    try { locale = await library.locale(base, lang); } catch { locale = null; }
-  }
-  return { style, locale };
+  await told(done);
 }
 
 async function changeStyle() {
   const id = $("style").value;
-  if (!id || !base) return;
-  const data = await deck.readDeckData();
-  const could = data.style && markersOf(data.style.xml) === "author-year";
-  Object.assign(data, await styleData(id));
-  // The style decides, except that numbers chosen with one author-year style stay with the next.
-  const own = markersOf(data.style.xml);
-  if (own === "numbers" || !could) data.markers = own;
-  await deck.writeDeckData(data);
-  await refresh(data);
+  if (id && base) await told(await session.changeStyle(id));
 }
 
 async function changeMarkers() {
-  const data = await deck.readDeckData();
-  if (!data.style) return;
-  data.markers = $("markers").value;
-  await deck.writeDeckData({ markers: data.markers });
-  await refresh(data);
+  await told(await session.changeMarkers($("markers").value));
 }
 
-// "numbers" or "author-year". A presentation from before 0.3.0 doesn't say: it has numbers.
-const markersIn = (data) => (data.markers === "author-year" && data.style && markersOf(data.style.xml) === "author-year"
-  ? "author-year" : "numbers");
-
-async function refresh(data) {
-  data = data || await deck.readDeckData();
-  const { items } = data;
-  const short = await formatter("slide-short", await shortStyle(), null);
-  const list = data.style ? await formatter(data.style.id, data.style.xml, data.locale) : short;
-  const byName = markersIn(data) === "author-year";
-  const r = await deck.refresh({
-    items,
-    footerEntries: (ids) => short.rich(ids, byName ? withSuffixes(ids, items, list.suffixes(ids, items)) : items),
-    listEntries: (ids) => list.rich(ids, items),
-    numeric: data.style ? (data.style.format === "numeric" || styleInfo(data.style.xml).numeric) : false,
-    links: $("links").checked,
-    authorYear: byName ? { cite: (clusters, ids) => list.cite(clusters, ids, items), order: (ids) => list.order(ids, items) } : null,
-    // References the file doesn't carry yet, such as those of a slide from another presentation.
-    fill: base ? async (ids) => (await library.items(base, ids)).items : null,
-  });
-  const status = statusLine(r);
-  setDeckStatus(status.text, status.problem ? "problem" : "ok");
-  showRepairs(repairLines(r, items));
-  await showDeck(data);
+async function told(done) {
+  if (!done) return;
+  setDeckStatus(done.status.text, done.status.problem ? "problem" : "ok");
+  showRepairs(done.repairs);
+  await showDeck(done.data);
 }
 
 function showRepairs(lines) {
@@ -299,32 +240,14 @@ function showRepairs(lines) {
 }
 
 async function addReferences() {
-  await deck.addReferencesSlide();
-  await refresh();
+  await told(await session.addReferences());
 }
 
-// ------------------------------------------------------------------ styles and formatters
-let enUS = null;
-let shortXml = null;
-const formatters = new Map();
-
+// ------------------------------------------------------------------ styles
 async function fetchText(path) {
   const r = await fetch(new URL(path, import.meta.url));
   if (!r.ok) throw new Error(`Couldn't load ${path} (HTTP ${r.status}).`);
   return r.text();
-}
-async function shortStyle() {
-  shortXml = shortXml || await fetchText("../styles/slide-short.csl?v=0.5.1");
-  return shortXml;
-}
-async function localesFor(locale) {
-  enUS = enUS || await fetchText("../vendor/locales-en-US.xml?v=0.5.1");
-  return { "en-US": enUS, ...(locale && locale.lang && locale.xml ? { [locale.lang]: locale.xml } : {}) };
-}
-async function formatter(key, xml, locale) {
-  const k = `${key}|${locale ? locale.lang : ""}|${xml.length}`;
-  if (!formatters.has(k)) formatters.set(k, makeFormatter(xml, { locales: await localesFor(locale) }));
-  return formatters.get(k);
 }
 
 async function loadStyles() {
@@ -361,19 +284,10 @@ async function showDeck(data) {
   showDetails(data);
 }
 
-const SAMPLE = { type: "article-journal", title: "Sample", issued: { "date-parts": [[2020]] },
-  author: [{ family: "Kim", given: "J." }, { family: "Lee", given: "M." }, { family: "Park", given: "S." }] };
-
 async function showMarkers(data) {
-  canChooseMarkers = Boolean(data.style) && markersOf(data.style.xml) === "author-year";
-  $("markers").value = markersIn(data);
-  let example = "(Kim et al., 2020)";
-  if (canChooseMarkers) {                              // the style's own way of citing
-    try {
-      const f = makeFormatter(data.style.xml, { locales: await localesFor(data.locale) });
-      example = f.cite([["S"]], ["S"], { S: SAMPLE })[0] || example;
-    } catch { /* the usual example will do */ }
-  }
+  const { can, value, example } = await session.markers(data);
+  canChooseMarkers = can;
+  $("markers").value = value;
   $("markers").options[1].textContent = `Author and year: ${example}`;
   const why = data.style && !canChooseMarkers;
   $("markers-note").textContent = why ? "This style numbers its citations. For author and year, choose a style such as APA." : "";
@@ -391,10 +305,7 @@ async function guarded(fn, { quiet = false } = {}) {
     const msg = (err && err.message) || String(err);
     if (!quiet) {
       setDeckStatus(msg, "problem");
-      if (err && err.repairs && err.repairs.length) {   // Refresh stopped halfway: say what it had already changed
-        const { items } = await deck.readDeckData().catch(() => ({ items: {} }));
-        showRepairs(repairLines({ repairs: err.repairs }, items));
-      }
+      if (err && err.lines) showRepairs(err.lines);      // Refresh stopped halfway: what it had already changed
     }
     console.error(err);
   } finally {

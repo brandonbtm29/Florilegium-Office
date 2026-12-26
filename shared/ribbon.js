@@ -1,17 +1,18 @@
-// The buttons of the Florilegium tab. They run in the pane's own page (the manifests ask for a shared runtime), so a
-// button opens the pane, and what it did or couldn't do is said there.
+// The buttons of the Florilegium tab. They run in the add-in's own page (the manifests ask for a shared runtime), which stays
+// out of sight since 0.6.0 (host.js). With `pane`, for manifests from before that, a button opens the pane, and what it did
+// or couldn't do is said there.
 //
 // `actions`: name in the manifest (<FunctionName>) -> what to do. `ready`: resolves when the pane has looked for
 // Florilegium; before that, a button that needs the library would find none.
 
 /* global Office */
 
-export function connectRibbon(actions, ready = Promise.resolve()) {
+export function connectRibbon(actions, ready = Promise.resolve(), { pane = true } = {}) {
   if (!Office.actions || !Office.actions.associate) return false;      // a manifest from before 0.4.0, or an old Office
   for (const [name, run] of Object.entries(actions)) {
     Office.actions.associate(name, async (event) => {
       try {
-        if (Office.addin && Office.addin.showAsTaskpane) await Office.addin.showAsTaskpane();
+        if (pane && Office.addin && Office.addin.showAsTaskpane) await Office.addin.showAsTaskpane();
       } catch (err) {
         console.warn(err);                             // the work can still be done
       }

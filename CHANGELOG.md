@@ -5,6 +5,26 @@ All notable changes to the Florilegium add-ins are listed here, newest first. Ve
 
 ## [Unreleased]
 
+## 0.6.0 - 2026-12-25
+
+The tab works like EndNote's, and the panel on the right is gone.
+
+### Changed
+
+- **No panel.** The buttons do their work without opening anything. A small window comes only to search for a paper, to edit a
+  citation, or when there is something you need to know. Work that takes longer than a few seconds shows how far it is.
+- **The Florilegium tab** in Word: Insert Citation, Insert Selected Citation(s), Go to Florilegium, Edit Citation, Edit Library
+  Reference; Citation Style with ACS, APA, Nature and More Styles…; Update Citations and Bibliography, Insert Bibliography,
+  Preferences and Help. PowerPoint has the same where it applies, plus Citations in the Text (numbers, or author and year)
+  and Add References Slide. **It needs the new manifests:** install them again (README).
+
+### Added
+
+- **Insert Selected Citation(s):** cites the papers selected in Florilegium's list, without searching.
+- **Go to Florilegium** and **Edit Library Reference** bring Florilegium forward, with the paper of the citation at the cursor.
+  They need Florilegium 0.13.0.
+- The search window works from the keyboard: type, choose with the arrow keys, Enter inserts, Escape closes.
+
 ## 0.5.1 - 2026-12-25
 
 ### Fixed

@@ -1,5 +1,8 @@
 # Checking the Word add-in by hand
 
+Since 0.6.0 there is no pane: "the pane" below is the Florilegium tab and its small windows. *Refresh* is Update Citations and
+Bibliography, *Add reference list* is Insert Bibliography.
+
 The tests (`node --test 'tests/*.test.mjs'`) run the add-in against a stand-in for Word. They can't show what real Word and
 real Zotero do. This list does. **Use new documents or copies, never the only copy of something you need.**
 
@@ -48,10 +51,11 @@ New document. Type three paragraphs of a few sentences, an empty line, and a las
 | A20 | Press Undo until the last insert is gone, then Refresh | The document is whole. Note how many Undos one insert takes |
 | A21 | Quit Florilegium. Save, close and reopen the document, open the pane, delete a citation, Refresh | Orange dot, and Refresh still works |
 | A22 | Your longest real document with citations, **as a copy**: Refresh | Note the time and the number of citations. Check the list and ten citations against the original |
-| A23 | The Florilegium tab with the pane closed: Insert citation, Edit citation (in a citation, and beside one), Refresh, Add references, Style | The pane opens each time and does it, or says why not |
+| A23 | Every button of the Florilegium tab, one after the other, with no window open | No panel on the right. Insert Citation, Edit Citation, More Styles and Preferences open a small window; the others just do it. The cursor is behind the citation after an insert |
 | A24 | A document with EndNote citations: Library > Convert a Word document… in Florilegium, open the copy, Refresh | The same numbers as before; the list in the style you chose; the text around them unchanged |
 | A25 | Type `[[flor: x #ID]]` with the ID of a paper of yours (Florilegium: Copy as text marker), and one with a made-up ID. Refresh | The first becomes a citation with the right number. The second stays, and the pane says why. `{ }`, `[1]` and `[[note]]` elsewhere stay |
 | A26 | A document with a long reference list: change the style to APA, Nature, ACS and back | No red text in the pane; as many entries as references each time, each on its own line; no empty lines added at the end |
+| A27 | Edit Library Reference in a citation with one paper, and with two; Go to Florilegium | Florilegium comes to the front with the paper selected; for two papers a window asks which |
 
 ## B. With Zotero (Mac and Windows)
 

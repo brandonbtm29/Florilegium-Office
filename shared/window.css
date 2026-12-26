@@ -1,0 +1,77 @@
+/* Contrast: every text color here is at least 4.5:1 on the window's background, light and dark. */
+:root {
+  color-scheme: light dark;
+  --back: #ffffff; --text: #1f1f1f; --quiet: #595959; --line: #d4d4d4; --field: #ffffff;
+  --accent: #0b7a70; --link: #0b7a70; --ok: #1a7f37; --problem: #9a4d00; --chosen: #dff1ee; --active: #0b7a70;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --back: #262626; --text: #f0f0f0; --quiet: #b8b8b8; --line: #454545; --field: #1b1b1b;
+    --link: #6fd0c4; --ok: #7ed492; --problem: #f0ab6c; --chosen: #17443f; --active: #6fd0c4;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body {
+  font: 13px/1.45 -apple-system, "Segoe UI", system-ui, sans-serif; color: var(--text); background: var(--back); margin: 0;
+}
+#view { height: 100%; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+#view > * { flex: none; }
+h1 { font-size: 15px; font-weight: 600; margin: 0; }
+p { margin: 0; }
+.hint { font-size: 12px; color: var(--quiet); }
+.ok { color: var(--ok); }
+.problem { color: var(--problem); }
+
+input[type="search"], input[type="text"], select {
+  font: inherit; color: inherit; background: var(--field); border: 1px solid var(--line); border-radius: 6px;
+  width: 100%; height: 32px; padding: 4px 8px;
+}
+input[type="search"] { height: 36px; font-size: 14px; }
+input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); margin: 0; }
+:focus-visible { outline: 2px solid var(--active); outline-offset: 1px; }
+label { display: block; font-size: 12px; color: var(--quiet); }
+label > input, label > select { margin-top: 3px; color: var(--text); }
+label.check { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--text); }
+label.check > input { margin: 0; }
+
+button {
+  font: inherit; color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: 6px;
+  padding: 5px 14px; cursor: pointer;
+}
+button.primary { background: var(--accent); border-color: var(--accent); color: #ffffff; font-weight: 500; }
+button:disabled { opacity: 0.45; cursor: default; }
+button.link { border: none; padding: 0; color: var(--link); text-decoration: underline; }
+button.small { padding: 2px 9px; font-size: 12px; }
+.buttons { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.buttons .space { flex: 1; }
+
+ul, ol { list-style: none; margin: 0; padding: 0; }
+#view > .list {
+  flex: 1 1 0; min-height: 90px; overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--field);
+}
+.list li { border-top: 1px solid var(--line); padding: 7px 10px; }
+.list li:first-child { border-top: none; }
+.list .title { font-weight: 500; }
+.list .meta { font-size: 12px; color: var(--quiet); }
+.list .meta.problem { color: var(--problem); }
+.pick li { display: flex; gap: 9px; align-items: flex-start; cursor: pointer; }
+.pick li > input { margin-top: 3px; }
+.pick li.chosen { background: var(--chosen); }
+.pick li.active { box-shadow: inset 3px 0 0 var(--active); }
+.empty { padding: 18px 12px; text-align: center; color: var(--quiet); }
+
+.chips { display: flex; flex-wrap: wrap; gap: 5px; max-height: 60px; overflow-y: auto; }
+.chips li { font-size: 12px; background: var(--chosen); border-radius: 11px; padding: 2px 4px 2px 9px; }
+.chips button { border: none; padding: 0 5px; }
+.row { display: flex; gap: 8px; align-items: end; margin-top: 6px; }
+.row > label { flex: 1; min-width: 0; }
+.lines li { margin-bottom: 7px; }
+pre { white-space: pre-wrap; word-break: break-word; font: 11px/1.5 Menlo, Consolas, monospace; margin: 0; padding: 8px 10px; }
+.bar { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.bar::after {
+  content: ""; display: block; height: 100%; width: 35%; background: var(--active); animation: slide 1.4s ease-in-out infinite;
+}
+@keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+@media (prefers-reduced-motion: reduce) { .bar::after { animation: none; width: 100%; opacity: 0.5; } }
