@@ -3,7 +3,14 @@
 All notable changes to the Florilegium add-ins are listed here, newest first. Versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## 0.6.3 - 2026-12-26
+
+### Fixed
+
+- **Journal abbreviations in Zotero.** A document started with Florilegium told Zotero to use its own list of abbreviations. New
+  documents no longer do, so Zotero uses the ones Florilegium gives. In a document you already have: Zotero tab > Document
+  Preferences, and turn off "Use MEDLINE journal abbreviations".
+- The message about a single citation changed by hand says "it", not "them".
 
 ## 0.6.2 - 2026-12-26
 

@@ -3,10 +3,10 @@
 
 import {
   itemForDocument, newPrefs, parsePrefs, prefsProperties, styleAddress, styleName, unescapeXml,
-} from "./zotero.js?v=0.6.2";
-import { makeDocumentFormatter } from "./cite.js?v=0.6.2";
-import { applyEdit, citationOf, editModel, idsToFetch, planRefresh } from "./plan.js?v=0.6.2";
-import { parseMarker } from "./typed.js?v=0.6.2";
+} from "./zotero.js?v=0.6.3";
+import { makeDocumentFormatter } from "./cite.js?v=0.6.3";
+import { applyEdit, citationOf, editModel, idsToFetch, planRefresh } from "./plan.js?v=0.6.3";
+import { parseMarker } from "./typed.js?v=0.6.3";
 
 const US = "en-US";
 const some = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
@@ -318,7 +318,7 @@ export function describe(r) {
   if (r.broken && r.broken.length) say(`Left alone, can't be read: ${quote(r.broken)}.`, "problem");
   if (r.questions && r.questions.length) {
     say(`${some(r.questions.length, "citation was", "citations were")} changed by hand and left alone. Choose below what ` +
-      "to do with them.", "problem");
+      `to do with ${r.questions.length === 1 ? "it" : "them"}.`, "problem");
   }
   if (r.kept && r.kept.length) {
     say(`${some(r.kept.length, "citation keeps", "citations keep")} your own text: ${quote(r.kept)}.`);

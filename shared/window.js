@@ -1,6 +1,6 @@
 // Florilegium's small windows: one page with several views, opened from the tab (dialog.js on the other side). It searches
 // the library itself; whatever touches the document is asked for with call().
-import { library, describe } from "./library.js?v=0.6.2";
+import { library, describe } from "./library.js?v=0.6.3";
 
 /* global Office */
 

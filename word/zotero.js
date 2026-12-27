@@ -111,7 +111,7 @@ export function newCitation(items, text = "[?]") {
 
 // ------------------------------------------------------------------ references
 // What a document carries for a reference: without the abstract and the person's own notes (coauthors get this file).
-export { itemForDocument } from "../shared/private.js?v=0.6.2";
+export { itemForDocument } from "../shared/private.js?v=0.6.3";
 
 // The Florilegium ID in a reference's URIs, if it has one. A reference imported from Zotero has the ID "RZ" and its
 // Zotero key, so a citation Zotero made of it is found in Florilegium too.
@@ -209,9 +209,10 @@ export function parsePrefs(properties) {
   };
 }
 
+// `automaticJournalAbbreviations` would make Zotero print its own abbreviations and pass over the ones Florilegium gives.
 export function newPrefs() {
   return { style: { id: "", locale: "", hasBibliography: true, bibliographyStyleHasBeenSet: false },
-    prefs: { fieldType: "Field", automaticJournalAbbreviations: true }, sessionID: randomId(), zoteroVersion: "Florilegium" };
+    prefs: { fieldType: "Field", automaticJournalAbbreviations: false }, sessionID: randomId(), zoteroVersion: "Florilegium" };
 }
 
 export function prefsXml(p) {
