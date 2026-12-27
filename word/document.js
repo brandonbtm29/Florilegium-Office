@@ -10,9 +10,9 @@
 // - Track Changes is paused while it writes: with it on, a field shows its old and new text together, and Zotero then
 //   takes every citation for one changed by hand.
 
-import { EXTRAS_NS, PREF_KEY, citationCode, extrasXml, fieldKind, listCode, parseExtras } from "./zotero.js?v=0.6.0";
-import { FLAGS, breaksFirst, sameText } from "./richtext.js?v=0.6.0";
-import { WILDCARDS } from "./typed.js?v=0.6.0";
+import { EXTRAS_NS, PREF_KEY, citationCode, extrasXml, fieldKind, listCode, parseExtras } from "./zotero.js?v=0.6.1";
+import { FLAGS, breaksFirst, sameText } from "./richtext.js?v=0.6.1";
+import { WILDCARDS } from "./typed.js?v=0.6.1";
 
 /* global Office, Word */
 
@@ -385,12 +385,11 @@ async function place(context) {
   return { sel, note };
 }
 
-// The citation (or reference list) around a range: {kind, raw, text}, or null. `how`: which of Word's relations count, the
-// best one first.
 const INSIDE = /^(Contains|Equal)$/;
 const TOUCHING = /^(Contains|ContainsStart|ContainsEnd|Equal|Inside|InsideStart|InsideEnd|AdjacentBefore|AdjacentAfter)$/;
 const HOLDING = /^Contains(Start|End)?$/;
-async function around(context, { sel, note }, ...how) {
+// The citations of the paragraph, and the reference list, with where each is to a range: [{field, where}].
+async function nearby(context, { sel, note }) {
   const { fields } = sel.paragraphs.getFirst().getRange("Whole");
   fields.load("items/code");
   const inBody = note ? null : context.document.body.fields;       // a list spans paragraphs, so it is looked for by itself
@@ -403,10 +402,30 @@ async function around(context, { sel, note }, ...how) {
     field.result.load("text");
     return { field, where: field.result.compareLocationWith(sel) };
   });
-  if (!near.length) return null;
+  if (near.length) await context.sync();
+  look = near.map((n) => n.where.value).join(", ");
+  return near;
+}
+let look = "";                                         // what Word said about them the last time, for Details
+export const lastLook = () => look;
+const found = (n) => (n ? { kind: fieldKind(n.field.code), raw: n.field.code, text: n.field.result.text } : null);
+const best = (near, ...how) => how.map((rx) => near.find((n) => rx.test(n.where.value))).find(Boolean);
+// The citation (or reference list) around a range: {kind, raw, text}, or null. `how`: which of Word's relations count, the
+// best one first.
+const around = async (context, at, ...how) => found(best(await nearby(context, at), ...how));
+
+// At the edge of a citation, inside it or just beside it, Word for Mac (16.121) calls the cursor neither inside nor touching:
+// the field's hidden characters stand between them. A one-digit number is all edge. So: the citation whose text doesn't get
+// longer when it is stretched to the cursor.
+async function touched(context, sel, near) {
+  const seen = (s) => String(s || "").replace(/[\u0000-\u001f\u200b\u200e\u200f]+/g, "");
+  const tries = near.filter((n) => fieldKind(n.field.code) === "citation").map((n) => ({ n, whole: n.field.result.expandTo(sel) }));
+  tries.forEach((t) => t.whole.load("text"));
+  if (!tries.length) return null;
   await context.sync();
-  const hit = how.map((rx) => near.find((n) => rx.test(n.where.value))).find(Boolean);
-  return hit ? { kind: fieldKind(hit.field.code), raw: hit.field.code, text: hit.field.result.text } : null;
+  const hit = tries.find(({ n, whole }) => [seen(whole.text), seen(whole.text).replace(seen(n.field.code), "")]
+    .includes(seen(n.field.result.text)));
+  return hit ? hit.n : null;
 }
 
 export async function whereIsCursor() {
@@ -415,7 +434,9 @@ export async function whereIsCursor() {
 
 export async function citationAtCursor() {
   return Word.run(async (context) => {
-    const hit = await around(context, await place(context), INSIDE, TOUCHING);
+    const at = await place(context);
+    const near = await nearby(context, at);
+    const hit = found(best(near, INSIDE, TOUCHING) || await touched(context, at.sel, near));
     return hit && hit.kind === "citation" ? { raw: hit.raw, text: hit.text } : null;
   });
 }

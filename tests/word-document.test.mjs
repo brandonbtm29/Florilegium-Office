@@ -247,6 +247,23 @@ test("editing: page, order, a paper less; the text follows", async () => {
   await assert.rejects(session.saveCitation(model), /changed or was deleted meanwhile/);
 });
 
+test("the citation at the cursor: in it, at its edges and just beside it, but no further", async () => {
+  word.paragraph("One. Two. x1 y");
+  word.cursor("One"); await session.insert(["RA"]);
+  word.cursor("Two"); await session.insert(["RB"]);
+  const [one, two] = word.body.fields();
+  const title = async () => (await session.openCitation()).items[0].line;
+  const first = await (word.cursorIn(one, true), title());
+  for (const [f, wanted] of [[one, first], [two, null]]) {
+    const all = [];
+    for (const put of [() => word.cursorIn(f), () => word.cursorIn(f, true), () => word.cursorIn(f, "end"),
+      () => word.cursorBeside(f, true), () => word.cursorBeside(f, false)]) { put(); all.push(await title()); }
+    assert.equal(new Set(all).size, 1, all.join(" | "));
+    if (wanted) assert.equal(all[0], wanted); else assert.notEqual(all[0], first);
+  }
+  for (const text of ["On", "x1", "y"]) await assert.rejects((word.cursor(text), session.openCitation()), /Click in a citation/, text);
+});
+
 test("the cursor inside a citation, the list or a header: refused, nothing written", async () => {
   useStyle("nature");
   word.paragraph(["A", zotero("AAAA1111", PAPERS.RA, "12"), "."]).paragraph([{ code: listCode(), text: "1.\tOld\r2.\tList" }]);

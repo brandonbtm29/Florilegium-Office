@@ -4,7 +4,18 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 export function installOffice({ platform = "Mac" } = {}) {
-  const fake = { buttons: {}, windows: [], opened: 0, hidden: 0, links: [], refuse: 0 };
+  const fake = { buttons: {}, windows: [], opened: 0, hidden: 0, links: [], refuse: 0, closedLate: false };
+  // One list of listeners for all windows, as in Office's own script (word-mac-16.00.debug.js, December 2026): what comes while
+  // nobody listens waits, and a "closed" event takes the listeners away once they have heard it.
+  const listeners = { message: [], event: [] };
+  const queued = { message: [], event: [] };
+  const fire = (type, arg) => {
+    const heard = listeners[type];
+    if (!heard.length) queued[type].push(arg);
+    if (type === "event") { listeners.message = []; listeners.event = []; }
+    return Promise.all(heard.map((f) => f(arg)));
+  };
+  const forget = () => { listeners.message = []; listeners.event = []; };
   const old = globalThis.Office || {};
   globalThis.location = { origin: "https://addin.test" };
   globalThis.Office = {
@@ -21,23 +32,35 @@ export function installOffice({ platform = "Mac" } = {}) {
           done({ status: "failed", error: { code: 12007, message: "already opened" } });
           return;
         }
-        const handlers = {};
-        const say = (m) => handlers.message({ message: JSON.stringify(m) });
+        const say = (m) => (w.open ? fire("message", { message: JSON.stringify(m) }) : null);
         const last = (type) => w.got.filter((m) => m.type === type).pop();
+        // Like shared/window.js: it says "ready" until it is shown something.
+        const knock = () => { if (w.open && !last("show")) { say({ type: "ready" }); setTimeout(knock, 3); } };
         const w = { url, options, open: true, got: [], say,
-          ready: () => say({ type: "ready" }),
-          closedByPerson: () => { w.open = false; handlers.event({ error: 12006 }); },
+          closedByPerson: () => { w.open = false; fire("event", { error: 12006 }); },
           press: (name, ...args) => say({ type: "call", id: w.got.length + 100, name, args }),
           get view() { return (last("show") || {}).view; },
           get data() { return (last("show") || {}).data; },
           get answer() { return last("answer"); },
         };
         fake.windows.push(w);
+        forget();
+        queued.message = [];
+        queued.event = [];
         done({ status: "succeeded", value: {
-          addEventHandler: (type, f) => { handlers[type] = f; if (type === "event") w.ready(); },
+          addEventHandler: (type, f) => {
+            listeners[type].push(f);
+            while (queued[type].length) fire(type, queued[type].shift());
+          },
           messageChild: (s) => w.got.push(JSON.parse(s)),
-          close: () => { w.open = false; },
+          close: () => {
+            if (!w.open) throw new Error("closed already");
+            w.open = false;
+            forget();
+            if (fake.closedLate) setTimeout(() => fire("event", { error: 12006 }), fake.closedLate);
+          },
         } });
+        knock();
       },
     } },
   };

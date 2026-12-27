@@ -4,6 +4,10 @@
 //   windows.show("cite", data)   opens a window with that view, or changes the view of the one that is open
 //   windows.close()
 // `calls`: name -> function(...args) the window may ask for; what it returns (or its error) goes back to the window.
+//
+// Office keeps one list of listeners for all windows of a page. When a window closes, its "closed" message can come after
+// the next window has opened (Word for Mac 16.121): Office gives it to the next window's listeners, then takes those away.
+// So a window that seems closed is listened to again, and counts as open as soon as it says something.
 
 /* global Office */
 
@@ -12,6 +16,7 @@ const ALREADY_OPEN = 12007;
 const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 // In points of the screen; Office wants a share of it.
+// A view without a size of its own is shown in whatever window is open, or in a small one.
 export const SIZES = { cite: [620, 600], edit: [560, 600], style: [460, 420], preferences: [520, 460], small: [460, 300] };
 export function share([width, height], screen = globalThis.screen || {}) {
   const of = (px, all, usual) => Math.min(95, Math.max(12, Math.ceil((100 * px) / (all > 0 ? all : usual))));
@@ -20,6 +25,8 @@ export function share([width, height], screen = globalThis.screen || {}) {
 
 export function createWindows({ address, calls = {}, sizes = SIZES, pause = 150 }) {
   let dialog = null;
+  let lost = null;                                     // a window Office called closed, which may have been another one
+  let handled = new Set();                             // the calls of the open window that were answered or are being worked on
   let size = null;                                     // of the open window: a dialog can't be resized from here
   let isReady = false;                                 // the window's page has loaded and listens
   let latest = null;                                   // what it should show
@@ -29,8 +36,9 @@ export function createWindows({ address, calls = {}, sizes = SIZES, pause = 150 
   const inTurn = (work) => { const done = turn.then(work); turn = done.catch(() => {}); return done; };
 
   function shut() {
-    const old = dialog;
+    const old = dialog || lost;
     dialog = null;
+    lost = null;
     isReady = false;
     if (old) try { old.close(); } catch { /* it is gone already */ }
   }
@@ -50,20 +58,31 @@ export function createWindows({ address, calls = {}, sizes = SIZES, pause = 150 
         await wait(pause);
       }
     }
-    const mine = dialog;
+    handled = new Set();
+    listen(dialog);
+  }
+
+  function listen(mine) {
     mine.addEventHandler(Office.EventType.DialogMessageReceived, (arg) => receive(mine, arg));
     mine.addEventHandler(Office.EventType.DialogEventReceived, (arg) => {
-      if (mine === dialog && arg.error === CLOSED_BY_PERSON) { dialog = null; isReady = false; }
+      if (mine !== dialog || arg.error !== CLOSED_BY_PERSON) return;
+      dialog = null;
+      lost = mine;
+      isReady = false;
+      setTimeout(() => { if (lost === mine) listen(mine); }, 0);       // after Office has taken the listeners away
     });
   }
 
   async function receive(from, arg) {
+    if (from === lost && !dialog) { dialog = lost; lost = null; }      // it is there after all
     if (from !== dialog) return;                       // a window that is closing
+    isReady = true;
     let m;
     try { m = JSON.parse(arg.message); } catch { return; }
-    if (m.type === "ready") { isReady = true; send(latest); return; }
+    if (m.type === "ready") { send(latest); return; }
     if (m.type === "close") { shut(); return; }
-    if (m.type !== "call") return;
+    if (m.type !== "call" || handled.has(m.id)) return;
+    handled.add(m.id);
     let answer;
     try {
       if (!Object.hasOwn(calls, m.name)) throw new Error(`Florilegium's window asked for "${m.name}", which isn't there.`);
@@ -79,13 +98,12 @@ export function createWindows({ address, calls = {}, sizes = SIZES, pause = 150 
     show: (view, data = {}) => inTurn(async () => {
       latest = { type: "show", view, data };
       const wanted = sizes[view] || sizes.small;
-      if (dialog && size === wanted) { send(latest); return; }
-      shut();
+      if (dialog && (size === wanted || !sizes[view])) { send(latest); return; }
+      if (dialog || lost) { shut(); await wait(pause); }
       size = wanted;
       await open();
     }),
     close: () => inTurn(shut),
     tell: (text) => send({ type: "progress", text }),
-    get isOpen() { return Boolean(dialog); },
   };
 }

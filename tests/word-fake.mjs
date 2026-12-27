@@ -21,6 +21,7 @@ export class FakeWord {
     this.beforeSync = null;                            // hook: the person types while the add-in works
     this.changeText = (t) => t;                        // hook: Word alters what is written
     this.endsOutside = false;                          // hook: text added at the end of a field lands behind the field
+    this.hidesEdges = true;                            // Word for Mac 16.121: a cursor at the edge of a field counts as beside it
     this.refuseStyle = false;                          // hook: Word doesn't take a paragraph's style
     this.refuseSearch = false;                         // hook: Word doesn't search with wildcards
     this.keepsMark = true;                             // as seen in Word for Mac 16.121 (Dec 2026): a paragraph mark at the
@@ -50,11 +51,17 @@ export class FakeWord {
   text(story = this.body) { return story.text(0, story.nodes.length); }
   // Puts the cursor behind `after`, or selects `selected`.
   cursor(after, story = this.body) { const i = story.find(after) + 1; this.selection = story.range(i, i); }
-  // Puts the cursor inside a field's text: after its first character, or at its very `edge`.
+  // Puts the cursor inside a field's text: after its first character, or at its very `edge` ("end": the one behind it).
   cursorIn(f, edge = false) {
     const { nodes } = f.story;
     const start = nodes.findIndex((n) => n.t === "sep" && n.f === f);
-    const i = edge ? start + 1 : nodes.findIndex((n, k) => k > start && n.t === "ch") + 1;
+    const i = edge === "end" ? nodes.findIndex((n) => n.t === "end" && n.f === f)
+      : edge ? start + 1 : nodes.findIndex((n, k) => k > start && n.t === "ch") + 1;
+    this.selection = f.story.range(i, i);
+  }
+  // Puts the cursor just before or behind a field, outside it.
+  cursorBeside(f, behind = true) {
+    const i = f.story.nodes.findIndex((n) => n.t === (behind ? "end" : "begin") && n.f === f) + (behind ? 1 : 0);
     this.selection = f.story.range(i, i);
   }
 }
@@ -335,12 +342,22 @@ class RangeP extends P {
     });
     return new FieldP(this.context, () => f);
   }
+  // From the start of the one to the end of the other, whichever comes first.
+  expandTo(other) {
+    return new RangeP(this.context, () => {
+      const [x, y] = [this.real, other.real];
+      const { story } = x;
+      if (story !== y.story) throw new Error("InvalidArgument");
+      return story.range(Math.min(story.at(x.a), story.at(y.a)), Math.max(story.at(x.b), story.at(y.b)));
+    });
+  }
   compareLocationWith(other) {
     return later(this.context, () => {
       const x = this.real;
       const y = other.real;
       if (x.story !== y.story) return "Unrelated";
       const [a, b, c, d] = [x.a, x.b, y.a, y.b].map((n) => x.story.place(n));
+      if (this.context.word.hidesEdges && this.inField && c === d && (c === a || c === b)) return c === a ? "After" : "Before";
       if (a === c && b === d) return "Equal";
       if (a <= c && b >= d) return a === c ? "ContainsStart" : b === d ? "ContainsEnd" : "Contains";
       if (a >= c && b <= d) return a === c ? "InsideStart" : b === d ? "InsideEnd" : "Inside";

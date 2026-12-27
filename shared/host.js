@@ -2,22 +2,28 @@
 // window comes only when there is something to choose, to read or to wait for.
 //
 // A job returns what there is to say: {lines: [{text, kind}], questions, stopped}. `kind` "problem" means the person has to
-// know; other lines are left out when all went well.
+// know; other lines are left out when all went well. What was told once isn't told again after every citation, only when
+// the person asks for it (`asked`, the Update button).
 
 export const SLOW = 2500;                              // ms before a window says that it is still working
 
-const problem = (text) => ({ lines: [{ text, kind: "problem" }] });
-export const needsReading = (r) => Boolean(r && (r.stopped || r.always || (r.questions || []).length ||
-  (r.lines || []).some((l) => l.kind === "problem")));
+const problem = (text) => ({ asked: true, lines: [{ text, kind: "problem" }] });
+const matters = (r) => [...((r && r.lines) || []).filter((l) => l.kind === "problem").map((l) => l.text),
+  ...((r && r.questions) || []).map((q) => JSON.stringify(q))];
+export const needsReading = (r, known = new Set()) => Boolean(r && (r.stopped || r.always ||
+  matters(r).some((m) => r.asked || !known.has(m))));
 
 // `windows`: dialog.js; `messageOf(err)`: Word's or PowerPoint's error in words.
 export function createHost({ windows, messageOf = (err) => (err && err.message) || String(err), slowAfter = SLOW }) {
   let busy = false;
   let progress = "";
+  const known = new Set();                             // what the person was told already
 
   // `keep`: the job opened a window of its own.
   async function finish(result) {
-    if (needsReading(result)) await windows.show("report", result);
+    const news = needsReading(result, known);
+    matters(result).forEach((m) => known.add(m));
+    if (news) await windows.show("report", result);
     else if (!(result && result.keep)) await windows.close();
   }
 

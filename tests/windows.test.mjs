@@ -60,6 +60,59 @@ test("a window that the person closed opens again; one that is closing has no sa
   assert.equal(office.window, null);
 });
 
+test("the last window's \"closed\" comes late, while the next one is open: that one still works, and works once", async () => {
+  const office = installOffice();
+  const asked = [];
+  const windows = createWindows({ address: "https://x/", pause: 1, calls: { ask: (x) => { asked.push(x); return x * 2; } } });
+  office.closedLate = 6;                               // Word for Mac 16.121: the window stayed at "One moment…"
+  await windows.show("edit", {});
+  await windows.show("style", {});
+  await later(30);
+  assert.deepEqual([office.windows.length, office.window.view], [2, "style"]);
+  await office.window.press("ask", 3);
+  await later(5);
+  assert.deepEqual([office.window.answer.value, asked], [6, [3]]);
+  office.windows[1].got.length = 0;
+  await windows.show("edit", {});                      // and one that only seems closed goes when the next one comes
+  await later(30);
+  await windows.show("style", {});
+  assert.deepEqual([office.windows.filter((w) => w.open).length, office.window.view], [1, "style"]);
+  await windows.close();
+  assert.equal(office.window, null);
+});
+
+test("what there is to read comes in the window that is open; a click that is heard twice counts once", async () => {
+  const office = installOffice();
+  let times = 0;
+  const windows = createWindows({ address: "https://x/", pause: 1, calls: { ask: () => { times += 1; } } });
+  await windows.show("edit", {});
+  await windows.show("report", { lines: [] });
+  assert.deepEqual([office.windows.length, office.window.view], [1, "report"]);
+  await office.window.say({ type: "call", id: 7, name: "ask" });
+  await office.window.say({ type: "call", id: 7, name: "ask" });
+  assert.equal(times, 1);
+});
+
+test("a notice comes once, and again when the person asks with Update", async () => {
+  const office = installOffice();
+  const host = createHost({ windows: createWindows({ address: "https://x/", pause: 1 }) });
+  const notice = { lines: [{ text: "Left as text: [[flor: x]]", kind: "problem" }], questions: [{ name: "a", now: "b" }] };
+  await host.run(async () => notice);
+  assert.equal(office.window.view, "report");
+  await host.run(async () => notice);
+  assert.equal(office.window, null, "said already");
+  await host.run(async () => ({ ...notice, asked: true }));
+  assert.equal(office.window.view, "report");
+  await host.run(async () => ({ ...notice, lines: [...notice.lines, { text: "New.", kind: "problem" }] }));
+  assert.equal(office.window.data.lines.length, 2);
+  for (let i = 0; i < 2; i += 1) {
+    await quietly(() => host.run(async () => { throw new Error("Nothing is selected."); }));
+    assert.equal(office.window.data.lines[0].text, "Nothing is selected.", "an error is the answer to a click");
+    await windowsGone(host);
+  }
+  async function windowsGone(h) { await h.run(async () => null); assert.equal(office.window, null); }
+});
+
 test("a window's share of the screen", () => {
   assert.deepEqual(share([620, 600], { availWidth: 1240, availHeight: 1000 }), { width: 50, height: 60 });
   assert.deepEqual(share([620, 600], { availWidth: 300, availHeight: 300 }), { width: 95, height: 95 });

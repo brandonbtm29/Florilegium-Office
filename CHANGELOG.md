@@ -5,6 +5,23 @@ All notable changes to the Florilegium add-ins are listed here, newest first. Ve
 
 ## [Unreleased]
 
+## 0.6.1 - 2026-12-25
+
+Fixes from the first test of the new tab in real Word.
+
+### Fixed
+
+- **Edit Citation and Edit Library Reference** find a citation when the cursor is at its edge or just beside it. In Word for Mac
+  they said "Click in a citation in the text first", always for a one-digit number, because there is no middle to click in.
+- After Edit Citation, the window with a message could stay at "One moment…". Messages now come in the window that is already
+  open, and a window works again when Word reports it closed by mistake.
+
+### Changed
+
+- A notice, such as a text marker that isn't in your library, comes once, and again when you click Update Citations and
+  Bibliography. It no longer comes back after every citation.
+- The styles in the Citation Style menu have no icons, so the menu is smaller. Only this needs the new manifests.
+
 ## 0.6.0 - 2026-12-25
 
 The tab works like EndNote's, and the panel on the right is gone.

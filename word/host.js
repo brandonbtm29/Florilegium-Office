@@ -1,15 +1,15 @@
 // The add-in's own page in Word since 0.6.0. It stays out of sight: the tab's buttons start here, the work is done here
 // (session.js), and what the person has to see comes in a small window (shared/window.js).
-import { findFlorilegium } from "../shared/connection.js?v=0.6.0";
-import { createWindows } from "../shared/dialog.js?v=0.6.0";
-import { createHost, goToFlorilegium } from "../shared/host.js?v=0.6.0";
-import { library } from "../shared/library.js?v=0.6.0";
-import { connectRibbon } from "../shared/ribbon.js?v=0.6.0";
-import { ADDIN_VERSION } from "../shared/version.js?v=0.6.0";
-import * as doc from "./document.js?v=0.6.0";
-import { LOCATORS } from "./plan.js?v=0.6.0";
-import { createSession, describe } from "./session.js?v=0.6.0";
-import { florilegiumId, parseCitation } from "./zotero.js?v=0.6.0";
+import { findFlorilegium } from "../shared/connection.js?v=0.6.1";
+import { createWindows } from "../shared/dialog.js?v=0.6.1";
+import { createHost, goToFlorilegium } from "../shared/host.js?v=0.6.1";
+import { library } from "../shared/library.js?v=0.6.1";
+import { connectRibbon } from "../shared/ribbon.js?v=0.6.1";
+import { ADDIN_VERSION } from "../shared/version.js?v=0.6.1";
+import * as doc from "./document.js?v=0.6.1";
+import { LOCATORS } from "./plan.js?v=0.6.1";
+import { createSession, describe } from "./session.js?v=0.6.1";
+import { florilegiumId, parseCitation } from "./zotero.js?v=0.6.1";
 
 /* global Office */
 
@@ -21,7 +21,7 @@ let lastError = "";
 
 async function usEnglish() {
   if (!localeText) {
-    const r = await fetch(new URL("../vendor/locales-en-US.xml?v=0.6.0", import.meta.url));
+    const r = await fetch(new URL("../vendor/locales-en-US.xml?v=0.6.1", import.meta.url));
     if (!r.ok) throw new Error(`Couldn't load the add-in's language file (HTTP ${r.status}).`);
     localeText = await r.text();
   }
@@ -65,11 +65,12 @@ async function preferences() {
     advice: base ? "" : advice(),
     details: [`Add-in: ${ADDIN_VERSION}`, `Office: ${app} | ${platform} | ${version}`, `Page: ${location.origin}`,
       `Citations: read ${can.read ? "yes" : "no"}, write ${can.write ? "yes" : "no"}${can.why ? ` (${can.why})` : ""}`,
-      ...tried.map((t) => `${t.base}: ${t.ok ? "OK" : t.error} (${t.ms} ms)`), ...(lastError ? [`Word's last error: ${lastError}`] : [])],
+      ...tried.map((t) => `${t.base}: ${t.ok ? "OK" : t.error} (${t.ms} ms)`), ...(lastError ? [`Word's last error: ${lastError}`] : []),
+      ...(doc.lastLook() ? [`At the cursor, last time: ${doc.lastLook()}`] : [])],
   };
 }
 
-const update = (options = {}) => async () => { await connect(); return told(await session.refresh({ answers, ...options })); };
+const update = (options = {}) => async () => { await connect(); return { ...told(await session.refresh({ answers, ...options })), asked: true }; };
 const changeStyle = (id) => async () => {
   await connect();
   if (!connection.base) throw new Error("Start Florilegium to choose another style: it has the styles.");

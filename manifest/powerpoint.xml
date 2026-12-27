@@ -6,7 +6,7 @@
            xmlns:ov="http://schemas.microsoft.com/office/taskpaneappversionoverrides"
            xsi:type="TaskPaneApp">
   <Id>b0e8e310-1165-459b-82a8-b09e5353461f</Id>
-  <Version>0.6.0.0</Version>
+  <Version>0.6.1.0</Version>
   <ProviderName>Florilegium</ProviderName>
   <DefaultLocale>en-US</DefaultLocale>
   <DisplayName DefaultValue="Florilegium"/>
@@ -173,16 +173,6 @@
                         <Title resid="StyleAcs.Label"/>
                         <Description resid="StyleAcs.Tip"/>
                       </Supertip>
-                      <Icon>
-                        <bt:Image size="16" resid="Style.16"/>
-                        <bt:Image size="20" resid="Style.20"/>
-                        <bt:Image size="24" resid="Style.24"/>
-                        <bt:Image size="32" resid="Style.32"/>
-                        <bt:Image size="40" resid="Style.40"/>
-                        <bt:Image size="48" resid="Style.48"/>
-                        <bt:Image size="64" resid="Style.64"/>
-                        <bt:Image size="80" resid="Style.80"/>
-                      </Icon>
                       <Action xsi:type="ExecuteFunction">
                         <FunctionName>styleAcs</FunctionName>
                       </Action>
@@ -193,16 +183,6 @@
                         <Title resid="StyleApa.Label"/>
                         <Description resid="StyleApa.Tip"/>
                       </Supertip>
-                      <Icon>
-                        <bt:Image size="16" resid="Style.16"/>
-                        <bt:Image size="20" resid="Style.20"/>
-                        <bt:Image size="24" resid="Style.24"/>
-                        <bt:Image size="32" resid="Style.32"/>
-                        <bt:Image size="40" resid="Style.40"/>
-                        <bt:Image size="48" resid="Style.48"/>
-                        <bt:Image size="64" resid="Style.64"/>
-                        <bt:Image size="80" resid="Style.80"/>
-                      </Icon>
                       <Action xsi:type="ExecuteFunction">
                         <FunctionName>styleApa</FunctionName>
                       </Action>
@@ -213,16 +193,6 @@
                         <Title resid="StyleNature.Label"/>
                         <Description resid="StyleNature.Tip"/>
                       </Supertip>
-                      <Icon>
-                        <bt:Image size="16" resid="Style.16"/>
-                        <bt:Image size="20" resid="Style.20"/>
-                        <bt:Image size="24" resid="Style.24"/>
-                        <bt:Image size="32" resid="Style.32"/>
-                        <bt:Image size="40" resid="Style.40"/>
-                        <bt:Image size="48" resid="Style.48"/>
-                        <bt:Image size="64" resid="Style.64"/>
-                        <bt:Image size="80" resid="Style.80"/>
-                      </Icon>
                       <Action xsi:type="ExecuteFunction">
                         <FunctionName>styleNature</FunctionName>
                       </Action>
@@ -233,16 +203,6 @@
                         <Title resid="StyleMore.Label"/>
                         <Description resid="StyleMore.Tip"/>
                       </Supertip>
-                      <Icon>
-                        <bt:Image size="16" resid="Style.16"/>
-                        <bt:Image size="20" resid="Style.20"/>
-                        <bt:Image size="24" resid="Style.24"/>
-                        <bt:Image size="32" resid="Style.32"/>
-                        <bt:Image size="40" resid="Style.40"/>
-                        <bt:Image size="48" resid="Style.48"/>
-                        <bt:Image size="64" resid="Style.64"/>
-                        <bt:Image size="80" resid="Style.80"/>
-                      </Icon>
                       <Action xsi:type="ExecuteFunction">
                         <FunctionName>styleMore</FunctionName>
                       </Action>
@@ -272,16 +232,6 @@
                         <Title resid="InTextNumbers.Label"/>
                         <Description resid="InTextNumbers.Tip"/>
                       </Supertip>
-                      <Icon>
-                        <bt:Image size="16" resid="Text.16"/>
-                        <bt:Image size="20" resid="Text.20"/>
-                        <bt:Image size="24" resid="Text.24"/>
-                        <bt:Image size="32" resid="Text.32"/>
-                        <bt:Image size="40" resid="Text.40"/>
-                        <bt:Image size="48" resid="Text.48"/>
-                        <bt:Image size="64" resid="Text.64"/>
-                        <bt:Image size="80" resid="Text.80"/>
-                      </Icon>
                       <Action xsi:type="ExecuteFunction">
                         <FunctionName>citeNumbers</FunctionName>
                       </Action>
@@ -292,16 +242,6 @@
                         <Title resid="InTextAuthor.Label"/>
                         <Description resid="InTextAuthor.Tip"/>
                       </Supertip>
-                      <Icon>
-                        <bt:Image size="16" resid="Text.16"/>
-                        <bt:Image size="20" resid="Text.20"/>
-                        <bt:Image size="24" resid="Text.24"/>
-                        <bt:Image size="32" resid="Text.32"/>
-                        <bt:Image size="40" resid="Text.40"/>
-                        <bt:Image size="48" resid="Text.48"/>
-                        <bt:Image size="64" resid="Text.64"/>
-                        <bt:Image size="80" resid="Text.80"/>
-                      </Icon>
                       <Action xsi:type="ExecuteFunction">
                         <FunctionName>citeAuthorYear</FunctionName>
                       </Action>
