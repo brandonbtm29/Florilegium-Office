@@ -326,6 +326,24 @@ test("text that lands outside its field is noticed at the first citation, and at
   assert.ok(!word.text().includes("(2020)"), "the rest of the list isn't written");
 });
 
+test("a new document: the list first, then the first citation fills it, then more", async () => {
+  useStyle("nature");
+  word.paragraph("PFAS sorb onto carbon.").paragraph("References").paragraph("");
+  word.cursor("References\r");
+  await session.addList();
+  assert.equal(shown(word.fields[0]), "{Bibliography}");
+  word.cursor("carbon");
+  const r = await session.insert(["RA", "RB"]);
+  assert.deepEqual([r.odd.length, r.listsWritten, r.references], [0, 1, 2]);
+  const list = word.fields.find((f) => f.code.includes("ZOTERO_BIBL"));
+  assert.equal(shown(list).split("\r").filter(Boolean).length, 2);
+  assert.match(shown(list), /2020/);
+  word.cursor("PFAS");
+  await session.insert(["RC"]);
+  assert.equal(shown(list).split("\r").filter(Boolean).length, 3);
+  assert.equal((await session.refresh()).listsWritten, 0, "nothing left to do");
+});
+
 test("a new citation Word doesn't store is taken out again", async () => {
   word.paragraph("Text.");
   word.cursor("Text");
@@ -361,14 +379,24 @@ test("typing while Refresh works: it stops without writing over it", async () =>
 test("typing in a later citation while a long Refresh runs isn't overwritten either", async () => {
   useStyle("nature");
   for (let i = 0; i < 60; i++) word.paragraph([`S${i}`, zotero("AAAA1111", PAPERS.RA, "8"), "."]);
-  word.beforeSync = () => {                                      // about 40 are written, from the end; the person is at the start
+  const types = (where) => () => {                     // about 40 are written, from the end; the person is at the start
     const f = word.fields[2];
     if (word.fields.filter((x) => shown(x) === "1").length < 30 || shown(f) !== "8") return;
-    const { story } = f;
-    story.nodes.splice(story.nodes.findIndex((n) => n.t === "end" && n.f === f), 0, { t: "ch", c: "!", fmt: {} });
+    const { nodes } = f.story;
+    const start = nodes.findIndex((n) => n.t === "sep" && n.f === f);
+    const i = where === "in it" ? nodes.findIndex((n, k) => k > start && n.t === "ch") : nodes.findIndex((n) => n.t === "end" && n.f === f);
+    nodes.splice(i, 0, { t: "ch", c: "!", fmt: {} });
   };
+  word.beforeSync = types("in it");
   await assert.rejects(session.refresh(), /changed while Florilegium was working/);
-  assert.equal(shown(word.fields[2]), "8!");
+  assert.equal(shown(word.fields[2]), "!8");
+  // At its very end it is outside the range that was read, so it is found after the writing.
+  start();
+  useStyle("nature");
+  for (let i = 0; i < 60; i++) word.paragraph([`S${i}`, zotero("AAAA1111", PAPERS.RA, "8"), "."]);
+  word.beforeSync = types("at its end");
+  const { odd } = await session.refresh();
+  assert.deepEqual([odd.length, shown(word.fields[2])], [1, "1!"], "said, not hidden");
   word.beforeSync = null;
   assert.equal((await session.refresh()).questions.length, 1);
   assert.equal(shown(word.fields[59]), "1");

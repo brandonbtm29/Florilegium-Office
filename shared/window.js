@@ -1,6 +1,6 @@
 // Florilegium's small windows: one page with several views, opened from the tab (dialog.js on the other side). It searches
 // the library itself; whatever touches the document is asked for with call().
-import { library, describe } from "./library.js?v=0.6.1";
+import { library, describe } from "./library.js?v=0.6.2";
 
 /* global Office */
 
@@ -189,7 +189,8 @@ function edit({ model, locators }) {
   draw();
   view.append(make("h1", { textContent: "Edit Citation" }),
     ...(model.byHand ? [make("p", { className: "problem", textContent: "This citation's text was changed by hand. Saving replaces that text." })] : []),
-    list, make("label", { className: "check" }, order, "Keep this order (otherwise the style sorts them)"), note,
+    list, make("label", { className: "check" }, order, "Keep this order (otherwise the style sorts them)"),
+    hint("Some numbered styles, such as ACS, don't print page numbers. They are kept for other styles."), note,
     make("div", { className: "buttons" }, make("span", { className: "space" }), button("Cancel", close), button("Save", save, { className: "primary" })));
 }
 
@@ -216,7 +217,7 @@ function style({ base, styles = [], current = "", markers = null, what = "docume
     view.append(make("label", {}, "Citations in the text", select));
     if (!markers.can && current) view.append(hint("This style numbers its citations. For author and year, choose a style such as APA."));
   }
-  view.append(base ? hint("More styles: in Florilegium, right-click a paper > Copy as reference > More styles…")
+  view.append(base ? hint("For more styles, click Styles in Florilegium, then open this window again.")
     : make("p", { className: "problem", textContent: "Start Florilegium to choose another style." }), note,
   make("div", { className: "buttons" }, make("span", { className: "space" }), button("Cancel", close),
     button("Use this style", use, { className: "primary", disabled: !base })));

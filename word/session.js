@@ -3,10 +3,10 @@
 
 import {
   itemForDocument, newPrefs, parsePrefs, prefsProperties, styleAddress, styleName, unescapeXml,
-} from "./zotero.js?v=0.6.1";
-import { makeDocumentFormatter } from "./cite.js?v=0.6.1";
-import { applyEdit, citationOf, editModel, idsToFetch, planRefresh } from "./plan.js?v=0.6.1";
-import { parseMarker } from "./typed.js?v=0.6.1";
+} from "./zotero.js?v=0.6.2";
+import { makeDocumentFormatter } from "./cite.js?v=0.6.2";
+import { applyEdit, citationOf, editModel, idsToFetch, planRefresh } from "./plan.js?v=0.6.2";
+import { parseMarker } from "./typed.js?v=0.6.2";
 
 const US = "en-US";
 const some = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
@@ -227,11 +227,11 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {} }
     const formatter = await formatterFor(chosen);
     if (formatter.notes && !(await doc.whereIsCursor()).note) {
       throw new Error("This style puts citations in footnotes. In Word choose References > Insert Footnote, click in the new " +
-        "footnote, then Insert citation.");
+        "footnote, then Insert Citation.");
     }
     await doc.insertCitation(citationOf(ids.map((id) => items[id]), d.citations));
     await saveSettings(d, chosen, formatter, false);
-    return refresh();
+    return { ...(await refresh()), edited: true };
   }
 
   async function changeStyle(name) {
@@ -265,14 +265,14 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {} }
 
   async function openCitation() {
     const at = await doc.citationAtCursor();
-    if (!at) throw new Error("Click in a citation in the text first, then Edit citation.");
+    if (!at) throw new Error("Click in a citation in the text first, then Edit Citation.");
     return editModel(at.raw, at.text);
   }
 
   async function saveCitation(model) {
     refuse(await open());
     await doc.replaceCode(model, applyEdit(model));
-    return refresh();
+    return { ...(await refresh()), edited: true };
   }
 
   return { connect: (address) => { base = address; }, open, styleNow, refresh, insert, changeStyle, addList,
@@ -303,7 +303,7 @@ export function describe(r) {
       "again.", "problem");
     return out;
   } else {
-    const changed = r.written || r.listsWritten ? "" : " Everything was already up to date.";
+    const changed = r.written || r.listsWritten || r.edited ? "" : " Everything was already up to date.";
     say(`${some(r.total, "citation")} of ${some(r.references, "reference")}` +
       `${r.inNotes ? `, ${r.inNotes} in footnotes or endnotes` : ""}.${changed}`, "ok");
   }
@@ -317,8 +317,8 @@ export function describe(r) {
   }
   if (r.broken && r.broken.length) say(`Left alone, can't be read: ${quote(r.broken)}.`, "problem");
   if (r.questions && r.questions.length) {
-    say(`${some(r.questions.length, "citation was", "citations were")} changed by hand and left alone. Choose under Changed ` +
-      "by hand.", "problem");
+    say(`${some(r.questions.length, "citation was", "citations were")} changed by hand and left alone. Choose below what ` +
+      "to do with them.", "problem");
   }
   if (r.kept && r.kept.length) {
     say(`${some(r.kept.length, "citation keeps", "citations keep")} your own text: ${quote(r.kept)}.`);

@@ -267,7 +267,11 @@ class FieldP extends P {
   get code() { return this.loaded("code"); }
   set code(v) { this.values.code = v; this.context.change(() => { this.real.code = v; }); }
   read(name) { return this.real[name]; }
-  get result() { return this.own || (this.own = new RangeP(this.context, () => this.real.story.result(this.real), true)); }
+  // One and the same range for as long as this object lives: it doesn't look at the field again.
+  get result() {
+    let range = null;
+    return this.own || (this.own = new RangeP(this.context, () => range || (range = this.real.story.result(this.real)), true));
+  }
   select() { this.context.queue.push(() => { const s = this.real.story; const i = s.nodes.findIndex((n) => n.t === "end" && n.f === this.real) + 1; this.context.word.selection = s.range(i, i); }); }
   delete() {
     this.context.change(() => {
@@ -321,8 +325,10 @@ class RangeP extends P {
       const model = where === "Replace" ? inside[0] : inside[inside.length - 1];
       if (where === "Replace") story.nodes.splice(i, stop - i, ...story.nodes.slice(i, stop).filter((n) => n.t === "a"));
       let at = kept ? story.nodes.indexOf(inside[inside.length - 1]) : story.at(b);
+      // Text added at the very end of a range belongs to no range that ended there (Word for Mac 16.121).
+      while (!kept && where === "End" && story.nodes[at] && story.nodes[at].t === "a") at += 1;
       if (word.endsOutside && where === "End") {
-        const next = story.nodes.findIndex((n, k) => k > at && n.t !== "a");
+        const next = story.nodes.findIndex((n, k) => k >= at && n.t !== "a");
         if (next >= 0 && story.nodes[next].t === "end") at = next + 1;
       }
       const nodes = chars(word.changeText(text), model && model.fmt ? model.fmt : {}, style);

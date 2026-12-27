@@ -5,6 +5,19 @@ All notable changes to the Florilegium add-ins are listed here, newest first. Ve
 
 ## [Unreleased]
 
+## 0.6.2 - 2026-12-26
+
+### Fixed
+
+- **The first reference list of a new document.** It stopped after a few words with "Word didn't take the new reference list".
+  Lists that came from EndNote or Zotero were never affected. To finish a list that stopped: Update Citations and Bibliography.
+
+### Changed
+
+- Messages use the names on the tab (Update Citations and Bibliography, Insert Citation, Edit Citation).
+- Edit Citation says that some numbered styles don't print page numbers, and a message after an edit no longer claims that
+  everything was already up to date.
+
 ## 0.6.1 - 2026-12-25
 
 Fixes from the first test of the new tab in real Word.

@@ -10,9 +10,9 @@
 // - Track Changes is paused while it writes: with it on, a field shows its old and new text together, and Zotero then
 //   takes every citation for one changed by hand.
 
-import { EXTRAS_NS, PREF_KEY, citationCode, extrasXml, fieldKind, listCode, parseExtras } from "./zotero.js?v=0.6.1";
-import { FLAGS, breaksFirst, sameText } from "./richtext.js?v=0.6.1";
-import { WILDCARDS } from "./typed.js?v=0.6.1";
+import { EXTRAS_NS, PREF_KEY, citationCode, extrasXml, fieldKind, listCode, parseExtras } from "./zotero.js?v=0.6.2";
+import { FLAGS, breaksFirst, sameText } from "./richtext.js?v=0.6.2";
+import { WILDCARDS } from "./typed.js?v=0.6.2";
 
 /* global Office, Word */
 
@@ -34,7 +34,7 @@ export function support() {
       "freeze the document. Your citations are safe here and you can keep writing. To cite, edit or refresh, open " +
       "this document in Word on your computer." };
   }
-  return { read: true, write: false, why: "Citations can be changed in Word on a Mac or a PC. Here the pane only shows them." };
+  return { read: true, write: false, why: "Citations can be changed in Word on a Mac or a PC. Here they can only be read." };
 }
 export function mustWrite() {
   const s = support();
@@ -200,7 +200,7 @@ const breaksAfter = (s) => /[\r\n\v]*$/.exec(String(s || ""))[0].replace(/\r\n/g
 const sameCode = (a, b) => String(a || "").trim() === String(b || "").trim();
 const unchanged = (now, then) => now.length === then.length &&
   now.every((r, i) => sameCode(r.raw, then[i].raw) && r.text === then[i].text);
-const MOVED = "The document changed while Florilegium was working on it, so it stopped. Click Refresh again.";
+const MOVED = "The document changed while Florilegium was working on it, so it stopped. Click Update Citations and Bibliography again.";
 
 // Writes a plan (planRefresh in plan.js) made from `seen` (readDocument). Returns {written, listsWritten, odd: [{text,
 // wanted}], unstyled}: `odd` is where Word shows something else than it was given, `unstyled` why the reference list didn't
@@ -298,7 +298,18 @@ async function check(context, now, step, holds) {
 // The reference list. Paragraph marks at the end of the old text stay: in lists Zotero made, the last one belongs to the
 // list, and without it the text after the list would join its last entry. Word on a Mac leaves the very last one there
 // itself, so only what is missing is added; otherwise the list would get an empty line with every change.
+// Text added at the very end of a range isn't in that range, though it is in the field: a new list has no paragraph mark at its
+// end to stop it (Word for Mac 16.121). So after the first words the list is looked up in the document again.
 // Returns why the paragraphs didn't get their style, or "".
+async function listNow(context, index) {
+  const { fields } = context.document.body;
+  fields.load("items/code");
+  await context.sync();
+  const field = fields.items.filter((f) => fieldKind(f.code) === "bibliography")[index] || (await collect(context)).lists[index].field;
+  field.result.load("text");
+  await context.sync();
+  return field;
+}
 async function writeList(context, field, w, old, layout, onProgress) {
   if (w.code) field.code = w.code;
   if (!w.runs) { await context.sync(); return ""; }
@@ -313,17 +324,18 @@ async function writeList(context, field, w, old, layout, onProgress) {
   let missing = 0;
   let before = Object.fromEntries(FLAGS.map((f) => [f, true]));    // the old text may start in any format
   let piece = null;
+  let list = field;
   for (let i = 0; i < runs.length;) {
     const some = runs.slice(i, i + (i ? LIST_BATCH : 3));
     piece = writeRuns(result, some, before, piece);
     before = some[some.length - 1];
-    if (!i) result.load("text");
     await context.sync();
-    if (!i && bare(result.text) !== bare(some.map((r) => r.text).join(""))) {
+    if (!i) list = await listNow(context, w.index);
+    if (!i && bare(list.result.text) !== bare(some.map((r) => r.text).join(""))) {
       throw new Error("Word didn't take the new reference list: its first words landed somewhere else. Undo in Word takes them " +
         "back. The citations are done.");
     }
-    if (!i) missing = breaksAfter(old) - breaksAfter(result.text);
+    if (!i) missing = breaksAfter(old) - breaksAfter(list.result.text);
     i += some.length;
     onProgress(`Writing the reference list: ${Math.round((100 * i) / runs.length)}%…`);
   }
@@ -334,7 +346,7 @@ async function writeList(context, field, w, old, layout, onProgress) {
   let unstyled = "";
   if (style) {
     try {
-      const { paragraphs } = field.result;
+      const { paragraphs } = (await listNow(context, w.index)).result;
       paragraphs.load("items/style");
       await context.sync();
       const entries = w.text.split("\n").length;       // a paragraph after them isn't the list's
@@ -477,7 +489,7 @@ export async function insertCitation(data) {
   await Word.run(async (context) => {
     const at = await place(context);
     const refuse = (hit) => new Error(hit.kind === "citation"
-      ? "The cursor is inside a citation. Click beside it, or use Edit citation."
+      ? "The cursor is inside a citation. Click beside it, or use Edit Citation."
       : "The cursor is inside the reference list. Click in the text where the citation goes.");
     const hit = await around(context, at, INSIDE);
     if (hit) throw refuse(hit);
@@ -501,7 +513,7 @@ export async function insertList() {
     fields.load("items/code");
     await context.sync();
     if (fields.items.some((f) => fieldKind(f.code) === "bibliography")) {
-      throw new Error("This document already has a reference list. Refresh updates it.");
+      throw new Error("This document already has a reference list. Update Citations and Bibliography brings it up to date.");
     }
     if (note || paragraph.text.trim()) {
       throw new Error("Click in an empty line of the text where the reference list should start, then try again.");
@@ -558,12 +570,12 @@ export async function replaceCode({ raw, text }, code) {
     const { citations } = await collect(context);
     const same = citations.filter((r) => sameCode(r.raw, raw));
     if (!same.length) {
-      throw new Error("This citation changed or was deleted meanwhile. Click in it and choose Edit citation again.");
+      throw new Error("This citation changed or was deleted meanwhile. Click in it and choose Edit Citation again.");
     }
     if (same.length > 1) {
-      throw new Error("This citation was copied, and the copies are still linked. Click Refresh first, then edit it.");
+      throw new Error("This citation was copied, and the copies are still linked. Click Update Citations and Bibliography first, then edit it.");
     }
-    if (same[0].text !== text) throw new Error("This citation's text changed meanwhile. Choose Edit citation again.");
+    if (same[0].text !== text) throw new Error("This citation's text changed meanwhile. Choose Edit Citation again.");
     await untracked(context, async () => { same[0].field.code = code; await context.sync(); });
   });
 }
@@ -573,7 +585,7 @@ export async function showCitation({ raw, text }) {
   await Word.run(async (context) => {
     const { citations } = await collect(context);
     const hit = citations.find((r) => sameCode(r.raw, raw) && sameText(r.text, text));
-    if (!hit) throw new Error("That citation isn't there anymore. Click Refresh.");
+    if (!hit) throw new Error("That citation isn't there anymore. Click Update Citations and Bibliography.");
     hit.field.result.select();
     await context.sync();
   });
