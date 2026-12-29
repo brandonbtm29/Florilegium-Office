@@ -203,15 +203,129 @@ test("a document from the Python script: taken over without a change; then anoth
   session.connect("https://127.0.0.1:23121");
   const r = await session.refresh();
   assert.deepEqual([word.text(), word.fields.map((f) => f.code)], before);
-  assert.deepEqual([r.written, r.listsWritten], [0, 0]);
+  assert.deepEqual([r.written, r.listsWritten, settings().sessionID], [0, 0, "bNAwzi5b"]);
 
   await session.changeStyle("nature");
   assert.deepEqual(word.fields.slice(0, 3).map(look), ["<sup>1,2</sup>", "<sup>2</sup>", "<sup>3</sup>"]);
   assert.match(look(word.fields[3]), /^1\.\tSample, A\. .*\r2\.\tExample, C\., Tester, B\. & Müller/);
   assert.equal(settings().style.id, "http://www.zotero.org/styles/nature");
-  assert.equal(settings().sessionID, "bNAwzi5b");
+  assert.notEqual(settings().sessionID, "bNAwzi5b");
   await session.changeStyle("apa");
   assert.deepEqual([word.text(), word.fields.map(look).slice(0, 3).join()], [before[0], word.fields.slice(0, 3).map(shown).join()]);   // no superscript left over
+});
+
+test("Zotero reads the whole document again after another style or newer details, and only then", async (t) => {
+  // It remembers a document by the session ID. With the old one and another style, adding a citation from Zotero's tab failed:
+  // "experienced an error updating your document" (0.6.3, Zotero 10.0.11).
+  const ids = [];
+  const now = () => { ids.push(settings().sessionID); return ids.at(-1); };
+  word.paragraph("One. Two.").paragraph("");
+  word.cursor("One"); await session.insert(["RA"]);
+  word.selection = word.body.range(word.body.nodes.length - 1, word.body.nodes.length - 1);
+  await session.addList(); now();
+  word.cursor("Two"); await session.insert(["RC"]);
+  await session.refresh();
+  await session.changeStyle("nature");
+  assert.equal(now(), ids[0], "more citations, and the same style once more: Zotero sees those by itself");
+  await session.changeStyle("apa");
+  assert.notEqual(now(), ids[1], "another style");
+  const was = PAPERS.RA;
+  t.after(() => { PAPERS.RA = was; });
+  PAPERS.RA = { ...was, title: "A better title" };
+  assert.equal((await session.refresh()).listsWritten, 1);
+  assert.notEqual(now(), ids[2], "newer details of a paper Zotero knows only from the document");
+  await session.refresh();
+  assert.equal(now(), ids[3]);
+  const british = { ...library, style: async (...x) => ({ ...await library.style(...x), default_locale: "en-GB" }) };
+  session = createSession({ doc, library: british, usEnglish });
+  session.connect("https://127.0.0.1:23121");
+  await session.changeStyle("apa");
+  assert.notEqual(now(), ids[4], "the same style in another language");
+  assert.equal(settings().style.locale, "en-GB");
+});
+
+test("a footnote style chosen before the first citation, then one for the text: Zotero cites in the text again", async () => {
+  await session.changeStyle("test-notes");
+  assert.equal(settings().prefs.noteType, "1");
+  await session.changeStyle("apa");
+  assert.equal(settings().prefs.noteType, undefined);
+});
+
+test("the list's indents and spacing follow every choice of a style, and are the person's in between", async () => {
+  const LIST = { nature: { leftIndent: 13.2, firstLineIndent: -13.2, lineSpacing: 24, spaceAfter: 0 },
+    apa: { leftIndent: 36, firstLineIndent: -36, lineSpacing: 24, spaceAfter: 0 } };
+  const { styles } = word;
+  await session.changeStyle("apa");
+  assert.deepEqual(styles.Bibliography, {}, "no list yet");
+  word.paragraph("One. Two.").paragraph("");
+  word.cursor("One"); await session.insert(["RA"]);
+  word.selection = word.body.range(word.body.nodes.length - 1, word.body.nodes.length - 1);
+  await session.addList();
+  assert.deepEqual(styles.Bibliography, LIST.apa);
+  await session.changeStyle("nature");                 // 0.6.3 left APA's there
+  assert.deepEqual(styles.Bibliography, LIST.nature);
+  assert.equal(settings().style.bibliographyStyleHasBeenSet, true);
+
+  styles.Bibliography.lineSpacing = 12;
+  word.cursor("Two"); await session.insert(["RB"]);
+  await session.refresh();
+  assert.equal(styles.Bibliography.lineSpacing, 12);
+  const text = word.text();
+  await session.changeStyle("nature");                 // the same one: only the layout is set again
+  assert.deepEqual([styles.Bibliography, word.text()], [LIST.nature, text]);
+
+  word.body.fields().at(-1).story.nodes.splice(word.body.nodes.findIndex((n) => n.t === "begin" && n.f === word.fields.at(-1)));
+  word.paragraph("");                                  // the list is gone, and comes back in another style
+  await session.changeStyle("apa");
+  assert.deepEqual([styles.Bibliography, settings().style.bibliographyStyleHasBeenSet], [LIST.nature, false]);
+  word.selection = word.body.range(word.body.nodes.length - 1, word.body.nodes.length - 1);
+  await session.addList();
+  assert.deepEqual(styles.Bibliography, LIST.apa);
+});
+
+test("a new list gets its layout once, also after Zotero has seen the document without one", async () => {
+  word.paragraph("One.").paragraph("");
+  word.cursor("One"); await session.insert(["RA"]);
+  const { sessionID } = settings();
+  word.selection = word.body.range(word.body.nodes.length - 1, word.body.nodes.length - 1);
+  await session.addList();
+  assert.equal(settings().style.bibliographyStyleHasBeenSet, true);
+  assert.notEqual(settings().sessionID, sessionID, "Zotero remembers that there was no layout, and would set it again");
+});
+
+test("a style change that stops halfway: the list gets its layout with its next text", async () => {
+  useStyle("apa", { bibliographyStyleHasBeenSet: true });
+  word.paragraph(["A", zotero("AAAA1111", PAPERS.RA, "(Adams, 2020)"), "."]).paragraph([{ code: listCode(), text: "old" }], "Bibliography");
+  word.styles.Bibliography = { leftIndent: 36 };
+  const layout = () => [word.styles.Bibliography.leftIndent, settings().style.bibliographyStyleHasBeenSet];
+  word.changeText = () => "";
+  await assert.rejects(session.changeStyle("nature"), /Word didn't take/);
+  word.changeText = (x) => x;
+  assert.deepEqual(layout(), [36, false]);
+  await session.refresh();
+  assert.deepEqual(layout(), [13.2, true]);
+
+  word.refuseLayout = true;
+  const r = await session.changeStyle("apa");
+  assert.match(r.unstyled, /InvalidArgument at Style\.paragraphFormat/);
+  assert.deepEqual(layout(), [13.2, false]);
+  word.refuseLayout = false;
+  word.cursor("A"); await session.insert(["RB"]);
+  assert.deepEqual(layout(), [36, true]);
+});
+
+test("a list from EndNote keeps its paragraph style, which gets the layout too; one that nothing uses stays as it is", async () => {
+  useStyle("nature");
+  const { styles } = word;
+  styles["EndNote Bibliography"] = {};
+  word.paragraph(["A", zotero("AAAA1111", PAPERS.RA, "1"), " B", zotero("BBBB1111", PAPERS.RB, "2"), "."]);
+  word.paragraph([{ code: listCode(), text: "1.\tOld\r2.\tList" }], "EndNote Bibliography");
+  await session.changeStyle("apa");
+  assert.equal(styles["EndNote Bibliography"].leftIndent, 36);
+  assert.equal(styles.Bibliography.leftIndent, 36);
+  word.body.nodes.forEach((n) => { if (n.style === "EndNote Bibliography") n.style = "Bibliography"; });
+  await session.changeStyle("nature");
+  assert.deepEqual([styles.Bibliography.leftIndent, styles["EndNote Bibliography"].leftIndent], [13.2, 36]);
 });
 
 test("a citation changed by hand: asked about, then kept or replaced", async () => {

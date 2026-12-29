@@ -23,6 +23,7 @@ export class FakeWord {
     this.endsOutside = false;                          // hook: text added at the end of a field lands behind the field
     this.hidesEdges = true;                            // Word for Mac 16.121: a cursor at the edge of a field counts as beside it
     this.refuseStyle = false;                          // hook: Word doesn't take a paragraph's style
+    this.refuseLayout = false;                         // hook: Word doesn't take a style's indents and spacing
     this.refuseSearch = false;                         // hook: Word doesn't search with wildcards
     this.keepsMark = true;                             // as seen in Word for Mac 16.121 (Dec 2026): a paragraph mark at the
   }                                                    // end of a range stays when its text is replaced or added to
@@ -183,7 +184,15 @@ class DocumentP extends P {
       const p = new P(this.context, () => this.context.word.styles[name]);
       p.read = () => name;
       p.fill = () => { p.isNullObject = !p.real; };
-      p.paragraphFormat = new Proxy({}, { set: (_t, k, v) => { this.context.queue.push(() => { p.real[k] = v; }); return true; } });
+      p.paragraphFormat = new Proxy({}, { set: (_t, k, v) => {
+        this.context.queue.push(() => {
+          if (this.context.word.refuseLayout) {
+            throw Object.assign(new Error("InvalidArgument"), { code: "InvalidArgument", debugInfo: { errorLocation: "Style.paragraphFormat" } });
+          }
+          p.real[k] = v;
+        });
+        return true;
+      } });
       return p;
     } };
   }

@@ -7,6 +7,14 @@
 //   the reference list a Word field with the code " ADDIN ZOTERO_BIBL {json} CSL_BIBLIOGRAPHY "
 //   the settings       custom properties ZOTERO_PREF_1, _2, ...: XML cut into pieces of 255 characters
 //
+// While it runs, Zotero remembers a document by the session ID in the settings: its style, its citations by their IDs, and the
+// details of papers that aren't in Zotero. Between two of its own Refreshes it reads only citations whose ID is new to it. So
+// what Florilegium changes needs a new ID, or Zotero goes on with what it remembers (seen in Zotero 10.0.11, December 2026):
+// - another style or language, newer details of a paper, two papers joined into one, or the first layout of the list: a new
+//   session ID. With the old one, Zotero stopped with "experienced an error updating your document" at the next citation, put
+//   the old details back, listed the paper twice again, or set the layout again.
+// - a citation with other papers, pages, addresses or details: a new citation ID. With the old one, a paper taken out came back.
+//
 // The space at both ends of a code is part of the format: Zotero's plugins search for " ADDIN ZOTERO_". Zotero writes
 // only the JSON keys listed below and drops all others, so nothing here depends on an extra key.
 
@@ -120,6 +128,11 @@ export function florilegiumId(uris) {
   for (const u of uris || []) { const m = ITEM_SITE.exec(String(u)); if (m) return "RZ" + m[1]; }
   return null;
 }
+
+// Whether Zotero takes a cited paper's details from the document, because the paper isn't in a library of its own. Then it
+// gives the paper an ID of two parts, "KxZF4zDP/t0v8m8p2", also one from a coauthor's Zotero, which has a Zotero address too.
+// (Until it writes that ID, a coauthor's paper looks like one of its own.)
+export const onlyInDocument = ({ id, uris }) => String(id).includes("/") || !(uris || []).some((u) => ITEM_SITE.test(String(u)));
 
 const normalDoi = (doi) => String(doi || "").trim().toLowerCase().replace(/^https?:\/\/(dx\.)?doi\.org\//, "");
 const yearOf = (d) => String((((d.issued || {})["date-parts"] || [])[0] || [])[0] || "");

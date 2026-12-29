@@ -3,6 +3,24 @@
 All notable changes to the Florilegium add-ins are listed here, newest first. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 0.6.4 - 2026-12-29
+
+Florilegium and Zotero in the same Word document.
+
+### Fixed
+
+- **Adding a citation from the Zotero tab after a style change in Florilegium.** Zotero stopped each time with "experienced an
+  error updating your document" until you clicked its Refresh, and left {Citation} in the text. It now adds the citation. If a
+  {Citation} is still in a document, delete it, or click in it and choose Add/Edit Citation on the Zotero tab.
+- **Zotero undid changes made with Florilegium.** When Zotero added its next citation, a paper removed with Edit Citation came
+  back, corrected details of a paper that isn't in your Zotero library went back to the old ones, and a paper cited with both
+  programs could be listed twice.
+- **The reference list takes the line spacing and indents of a new style.** It kept those of the first one. To put a list right
+  that has the wrong ones: choose its style once more. Your own changes to the list's style stay until you choose a style again.
+- **Edit Citation keeps "see" as you type it.** On a Mac it became "See".
+- After a style with footnotes and then one without, in a document that had no citations yet, Zotero put its first citation in a
+  footnote.
+
 ## 0.6.3 - 2026-12-26
 
 ### Fixed

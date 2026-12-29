@@ -98,6 +98,8 @@ test("what a document carries of a reference: no abstract, no private notes", ()
   const item = { id: "R1", type: "book", title: "T", abstract: "long", note: "my own remark\nPMID: 123", "citation-key": "k" };
   assert.deepEqual(z.itemForDocument(item), { id: "R1", type: "book", title: "T", note: "PMID: 123" });
   assert.deepEqual(z.itemForDocument({ id: "R1", note: "check this" }), { id: "R1" });
+  // Zotero renames it in the document; with the old name here, the details looked newer at every Refresh.
+  assert.deepEqual(z.itemForDocument({ id: "R1", shortTitle: "T" }), { id: "R1", "title-short": "T" });
 });
 
 test("the same reference under Florilegium's and Zotero's addresses", () => {

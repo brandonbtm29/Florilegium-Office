@@ -160,6 +160,13 @@ function cite({ base, where = "", hint: advice = "" }) {
 }
 
 // ------------------------------------------------------------------ Edit Citation (Word)
+// A Mac makes "see" into "See" at the space after it. The field asks it not to (autocorrect; a Mac doesn't know autocapitalize),
+// and refuses the typed letters in another case. Other replacements stay, such as an accented letter picked by holding a key.
+function keepCase(e) {
+  const given = (e.data || "").toLowerCase();
+  if (e.inputType === "insertReplacementText" && given && !/^[^\x00-\x7f]$/u.test(given) &&
+    e.target.value.toLowerCase().includes(given)) e.preventDefault();
+}
 function edit({ model, locators }) {
   const { items } = model;
   const list = make("ol", { className: "list" });
@@ -170,7 +177,8 @@ function edit({ model, locators }) {
     order.checked = Boolean(model.unsorted);
     list.replaceChildren(...items.map((item, i) => {
       const text = (label, key, placeholder = "") => make("label", {}, label, make("input", { type: "text", value: item[key] || "", placeholder,
-        on: { input: (e) => { item[key] = e.target.value; } } }));
+        autocomplete: "off", spellcheck: false, attrs: { autocorrect: "off", autocapitalize: "off" },
+        on: { input: (e) => { item[key] = e.target.value; }, beforeinput: keepCase } }));
       const kinds = locators.includes(item.label) ? locators : [...locators, item.label];
       const change = (label, off, run) => button(label, () => { run(); draw(); }, { className: "small", disabled: off });
       const move = (by) => () => { items.splice(i + by, 0, items.splice(i, 1)[0]); model.unsorted = true; };

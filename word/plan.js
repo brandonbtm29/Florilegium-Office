@@ -8,8 +8,8 @@
 // - Only what differs is written.
 
 import {
-  ITEM_URI, citationCode, florilegiumId, itemForDocument, listCode, namesOf, newCitation, parseCitation, parseList,
-  randomId, sameWork,
+  ITEM_URI, citationCode, florilegiumId, itemForDocument, listCode, namesOf, newCitation, onlyInDocument, parseCitation,
+  parseList, randomId, sameWork,
 } from "./zotero.js?v=0.6.3";
 import { FLAGS, htmlRuns, mergeRuns, plainText, rtfRuns, runsRtf, sameRuns, sameText } from "./richtext.js?v=0.6.3";
 
@@ -71,7 +71,8 @@ export function idsToFetch(citations, lists = []) {
 // `library`: Florilegium's data by ID, for what it still knows (empty when it is closed); `answers`: Map of
 // nameOfCitation -> "keep" or "replace", for citations the person changed by hand.
 // Returns {citations: [{index, code?, runs?, text}], lists: [...], questions, kept, broken, listProblems, references,
-// twins, unprinted, layout}. An `index` counts in the `citations` or `lists` given here.
+// twins, unprinted, layout, reread}. An `index` counts in the `citations` or `lists` given here. `reread`: Zotero has to read
+// the whole document again (zotero.js says when).
 export function planRefresh({ citations, lists = [], formatter, library = {}, answers = new Map() }) {
   const { cites, refs, find } = readReferences(citations);
   const broken = [];
@@ -99,7 +100,7 @@ export function planRefresh({ citations, lists = [], formatter, library = {}, an
 
   const out = { citations: [], lists: [], questions: [], kept: [], broken, listProblems: [], unprinted: [],
     references: new Set(good.flatMap((c) => c.items.map((it) => it.ref.key))).size,
-    twins: twins(good, data), layout: made.list };
+    twins: twins(good, data), layout: made.list, reread: false };
   const usedIds = new Set();
   good.forEach((c, i) => {
     const runs = htmlRuns(made.citations[i]);
@@ -130,34 +131,39 @@ function planCitation(c, runs, { answers, library, usedIds, out }) {
   // Copying a citation in the text copies its ID too: from the second one on, it gets its own.
   const copied = !c.data.citationID || usedIds.has(c.data.citationID);
   usedIds.add(c.data.citationID);
-  if (props.dontUpdate || props.custom) {
-    out.kept.push({ index: c.index, text: c.text, would: text, why: props.dontUpdate ? "kept" : "custom" });
-    return;
-  }
+  const kept = props.dontUpdate ? "kept" : props.custom ? "custom" : "";
   const data = JSON.parse(JSON.stringify(c.data));
-  const changedByHand = Boolean(props.plainCitation) && !sameText(props.plainCitation, c.text) && !sameText(text, c.text);
+  const changedByHand = !kept && Boolean(props.plainCitation) && !sameText(props.plainCitation, c.text) && !sameText(text, c.text);
   const answer = changedByHand ? answers.get(nameOfCitation(c)) : null;
   if (changedByHand && !answer) {
     out.questions.push({ index: c.index, name: nameOfCitation(c), was: props.plainCitation, now: c.text, would: text });
     return;
   }
-  if (copied) data.citationID = randomId();
+  // Its data, also where the text is kept: the first citation of a paper decides which details Zotero uses. What changes here
+  // needs a new ID (zotero.js).
+  let again = copied;
   data.properties.noteIndex = c.noteIndex;
   c.items.forEach(({ ref }, k) => {
     const it = data.citationItems[k];
-    it.uris = [...it.uris, ...ref.uris.filter((u) => !it.uris.includes(u))];
+    const embedded = onlyInDocument(it);
+    const joined = ref.uris.filter((u) => !it.uris.includes(u));
+    if (joined.length) { it.uris.push(...joined); again = true; out.reread = true; }
     if (!it.uris.length) it.uris = [ref.anonymous || (ref.anonymous = "urn:florilegium:embedded:" + randomId())];
     const fresh = library[ref.id];
     if (!it.itemData) it.itemData = fresh || ref.data;
-    else if (fresh && printed(fresh) !== printed(it.itemData)) it.itemData = fresh;
+    else if (fresh && printed(fresh) !== printed(it.itemData)) {
+      it.itemData = fresh;
+      again = true;
+      if (embedded) out.reread = true;
+    }
     if (it.id === undefined) it.id = it.itemData.id;
   });
+  if (again) data.citationID = randomId();
 
   const write = { index: c.index, text: c.text };
-  if (answer === "keep") {
-    data.properties.dontUpdate = true;
-    data.properties.plainCitation = c.text;
-    out.kept.push({ index: c.index, text: c.text, would: text, why: "kept" });
+  if (answer === "keep") Object.assign(data.properties, { dontUpdate: true, plainCitation: c.text });
+  if (kept || answer === "keep") {
+    out.kept.push({ index: c.index, text: c.text, would: text, why: kept || "kept" });
   } else {
     const before = rtfRuns(props.formattedCitation || "");
     const sameLook = sameRuns(before, runs) || (unformatted(before) && unformatted(runs));
@@ -271,6 +277,7 @@ export function editModel(raw, text) {
 export function applyEdit(model) {
   const { data } = parseCitation(model.raw);
   if (!model.items.length) throw new Error("A citation needs at least one paper. To remove it, delete it in the text.");
+  data.citationID = randomId();                        // so Zotero reads it again (zotero.js)
   data.citationItems = model.items.map((m) => {
     const it = { ...data.citationItems[m.from] };
     const set = (key, value) => { if (value) it[key] = value; else delete it[key]; };

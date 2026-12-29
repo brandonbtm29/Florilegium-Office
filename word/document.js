@@ -203,11 +203,12 @@ const unchanged = (now, then) => now.length === then.length &&
 const MOVED = "The document changed while Florilegium was working on it, so it stopped. Click Update Citations and Bibliography again.";
 
 // Writes a plan (planRefresh in plan.js) made from `seen` (readDocument). Returns {written, listsWritten, odd: [{text,
-// wanted}], unstyled}: `odd` is where Word shows something else than it was given, `unstyled` why the reference list didn't
-// get its paragraph style ("" if it did).
+// wanted}], unstyled, laidOut}: `odd` is where Word shows something else than it was given, `unstyled` why the reference list
+// didn't get its paragraph style or its layout ("" if it did). `listStyle`: set the layout (indents, spacing) of the list too;
+// `laidOut` says that Word took it.
 export async function applyPlan(seen, plan, { onProgress = () => {}, listStyle = false } = {}) {
   mustWrite();
-  if (!plan.citations.length && !plan.lists.length) return { written: 0, listsWritten: 0, odd: [], unstyled: "" };
+  if (!plan.citations.length && !plan.lists.length && !listStyle) return { written: 0, listsWritten: 0, odd: [], unstyled: "", laidOut: false };
   const latest = plan.citations.slice().sort((a, b) => b.index - a.index);    // from the end of the document
   const first = latest.find((w) => w.runs && w.runs.length > 1) || latest.find((w) => w.runs) || latest[0];
   const steps = first ? [[first], latest.filter((w) => w !== first)].filter((s) => s.length) : [];
@@ -252,7 +253,7 @@ export async function applyPlan(seen, plan, { onProgress = () => {}, listStyle =
       for (const w of plan.lists.slice().sort((a, b) => b.index - a.index)) {
         const { text } = seen.lists[w.index];
         const { field } = now.lists[w.index];
-        unstyled = await writeList(context, field, w, text, listStyle ? plan.layout : null, onProgress) || unstyled;
+        unstyled = await writeList(context, field, w, text, onProgress) || unstyled;
       }
       if (plan.lists.length) {
         now = await collect(context);
@@ -262,7 +263,9 @@ export async function applyPlan(seen, plan, { onProgress = () => {}, listStyle =
           if (!sameEntries(text, w.text)) odd.push({ list: true, text, wanted: w.text });
         }
       }
-      return { written: plan.citations.length, listsWritten: plan.lists.length, odd, unstyled };
+      const refused = listStyle ? await setListLayout(context, now.lists, plan.layout) : "";
+      return { written: plan.citations.length, listsWritten: plan.lists.length, odd, unstyled: refused || unstyled,
+        laidOut: listStyle && !refused };
     });
   });
 }
@@ -310,7 +313,7 @@ async function listNow(context, index) {
   await context.sync();
   return field;
 }
-async function writeList(context, field, w, old, layout, onProgress) {
+async function writeList(context, field, w, old, onProgress) {
   if (w.code) field.code = w.code;
   if (!w.runs) { await context.sync(); return ""; }
   const result = field.result;
@@ -354,7 +357,6 @@ async function writeList(context, field, w, old, layout, onProgress) {
       await context.sync();
     } catch (err) { unstyled = wordError(err); }
   }
-  if (layout) await setListStyle(context, layout);
   return unstyled;
 }
 
@@ -365,19 +367,29 @@ export function wordError(err) {
   return at ? `${name} at ${at}` : name;
 }
 
-// Once per document, like Zotero: indents and spacing of the style "Bibliography", which is the person's to change after.
-async function setListStyle(context, layout) {
+// The indents and spacing of a reference list are those of its paragraph style: "Bibliography", or EndNote's own in a document
+// that was converted. Any other style may be in use elsewhere in the document, so it stays as it is. Returns why Word didn't
+// take them, or "".
+const ENDNOTE_LIST = "EndNote Bibliography";
+async function setListLayout(context, lists, layout) {
   try {
-    const style = context.document.getStyles().getByNameOrNullObject("Bibliography");
-    style.load("nameLocal");
+    const inLists = lists.map(({ field }) => field.result.paragraphs);
+    inLists.forEach((p) => p.load("items/style"));
     await context.sync();
-    if (style.isNullObject) return;
-    style.paragraphFormat.leftIndent = layout.indent;
-    style.paragraphFormat.firstLineIndent = layout.firstLine;
-    style.paragraphFormat.lineSpacing = layout.lineSpacing;
-    style.paragraphFormat.spaceAfter = layout.spaceAfter;
+    const names = ["Bibliography"];
+    if (inLists.some((p) => p.items.some((x) => x.style === ENDNOTE_LIST))) names.push(ENDNOTE_LIST);
+    const styles = names.map((name) => context.document.getStyles().getByNameOrNullObject(name));
+    styles.forEach((style) => style.load("nameLocal"));
     await context.sync();
-  } catch { /* the list is right, it only lacks its hanging indent */ }
+    for (const { paragraphFormat } of styles.filter((style) => !style.isNullObject)) {
+      paragraphFormat.leftIndent = layout.indent;
+      paragraphFormat.firstLineIndent = layout.firstLine;
+      paragraphFormat.lineSpacing = layout.lineSpacing;
+      paragraphFormat.spaceAfter = layout.spaceAfter;
+    }
+    await context.sync();
+    return "";
+  } catch (err) { return wordError(err); }
 }
 
 // ------------------------------------------------------------------ at the cursor
