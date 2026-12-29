@@ -3,10 +3,10 @@
 
 import {
   itemForDocument, newPrefs, parsePrefs, prefsProperties, randomId, styleAddress, styleName, unescapeXml,
-} from "./zotero.js?v=0.6.3";
-import { makeDocumentFormatter } from "./cite.js?v=0.6.3";
-import { applyEdit, citationOf, editModel, idsToFetch, planRefresh } from "./plan.js?v=0.6.3";
-import { parseMarker } from "./typed.js?v=0.6.3";
+} from "./zotero.js?v=0.6.4";
+import { makeDocumentFormatter } from "./cite.js?v=0.6.4";
+import { applyEdit, citationOf, editModel, idsToFetch, planRefresh } from "./plan.js?v=0.6.4";
+import { parseMarker } from "./typed.js?v=0.6.4";
 
 const US = "en-US";
 const some = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
