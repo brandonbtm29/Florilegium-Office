@@ -502,7 +502,9 @@ async function addField(context, sel, code, text, where = "End") {
   if (!took) {
     field.delete();
     await context.sync();
-    throw new Error("This Word didn't store the citation as a field, so it was taken out again. Nothing else changed.");
+    // Seen right behind an equation in Word for Mac 16.121. A space added from here might land in the equation, so the person types it.
+    throw new Error("This Word didn't store the citation as a field, so it was taken out again. Nothing else changed." +
+      (where === "End" ? " If the cursor is right behind an equation: type a space after the equation, then insert the citation again." : ""));
   }
   return field;
 }

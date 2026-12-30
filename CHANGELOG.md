@@ -26,6 +26,10 @@ Florilegium and Zotero in the same Word document.
 - After a style with footnotes and then one without, in a document that had no citations yet, Zotero put its first citation in a
   footnote.
 
+### Changed
+
+- Word can't take a citation right behind an equation. The message now says what to do: type a space after the equation first.
+
 ## 0.6.3 - 2026-12-26
 
 ### Fixed

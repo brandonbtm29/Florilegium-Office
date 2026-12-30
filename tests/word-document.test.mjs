@@ -527,7 +527,7 @@ test("a new citation Word doesn't store is taken out again", async () => {
   word.paragraph("Text.");
   word.cursor("Text");
   word.changeText = () => "garbage";
-  await assert.rejects(session.insert(["RA"]), /taken out again/);
+  await assert.rejects(session.insert(["RA"]), /taken out again\. .* right behind an equation: type a space after/);
   assert.equal(word.text(), "Text.\r");
   assert.deepEqual([word.fields.length, word.properties.size], [0, 0]);
 });
@@ -764,7 +764,7 @@ test("markers that can't be converted stay as text, with the reason", async () =
 test("a marker stays when Word doesn't take its citation", async () => {
   word.paragraph("A [[flor: Kim 2020 #RKMARKER00001]].");
   word.changeText = () => "other";
-  await assert.rejects(session.refresh(), /didn't store the citation/);
+  await assert.rejects(session.refresh(), /didn't store the citation.* Nothing else changed\.$/);
   assert.equal(word.text(), "A [[flor: Kim 2020 #RKMARKER00001]].\r");
 });
 
