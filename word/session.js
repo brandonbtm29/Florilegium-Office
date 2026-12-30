@@ -2,7 +2,7 @@
 // say what happened. The document, Florilegium and the style files come in from outside, so it can be tested.
 
 import {
-  florilegiumId, itemForDocument, newPrefs, parsePrefs, prefsProperties, randomId, styleAddress, styleName, unescapeXml,
+  citationCode, florilegiumId, itemForDocument, newPrefs, parsePrefs, prefsProperties, randomId, styleAddress, styleName, unescapeXml,
 } from "./zotero.js?v=0.7.0";
 import { makeDocumentFormatter } from "./cite.js?v=0.7.0";
 import { applyEdit, citationOf, editModel, idsToFetch, inWords, planRefresh, sentenceOf } from "./plan.js?v=0.7.0";
@@ -13,7 +13,19 @@ import { signatureOf } from "./instant.js?v=0.7.0";
 
 const US = "en-US";
 const AT_EACH_CLICK = "at each click";
+const raised = (runs) => runs.every((r) => r.sup);
 const some = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+
+// The formatter, which gives its last result again for the same document: text markers are worked out once before they go in and once
+// with all the rest, and with 500 citations each time takes about a second.
+function oneTime(formatter) {
+  let last = {};
+  return { ...formatter, format: (...what) => {
+    const key = JSON.stringify(what);
+    if (last.key !== key) last = { key, made: formatter.format(...what) };
+    return last.made;
+  } };
+}
 
 // Beside the style, Florilegium's part of the document (`extras`) holds:
 //   instant    Instant Formatting: "on" also while the person writes, "off" only when they click Update; without it, at each click
@@ -27,8 +39,9 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
   const formatters = new Map();
 
   // ---------------------------------------------------------------- reading
-  async function open() {
-    const d = await doc.readDocument();
+  // `typed`: with its text markers.
+  async function open({ typed = false } = {}) {
+    const d = await doc.readDocument({ typed });
     d.prefs = parsePrefs(d.properties);
     return d;
   }
@@ -149,7 +162,7 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
       const locales = { [US]: await usEnglish() };
       if (locale) locales[locale.lang] = locale.xml;
       const lang = locale && !style.default_locale ? locale.lang : null;
-      formatters.set(key, makeDocumentFormatter({ id: style.address, xml: style.xml }, { locales, lang }));
+      formatters.set(key, oneTime(makeDocumentFormatter({ id: style.address, xml: style.xml }, { locales, lang })));
     }
     return formatters.get(key);
   }
@@ -211,6 +224,9 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
       unprinted: plan.unprinted, twins: plan.twins, retracted: known.retracted, written: 0, listsWritten: 0, odd: [], stopped: false,
     };
     if (plan.broken.length && !leaveBroken) return { ...report, stopped: true };
+    // Behind a name in a sentence: raised numbers have no space in front, others need one, and that is the person's text.
+    report.spaces = !restyle ? 0 : plan.citations.filter((w) => w.runs && raised(w.runs) !== raised(w.before) &&
+      w.data.citationItems.every((it) => it["suppress-author"])).length;
     // The list's indents and spacing: with its first text, and with every choice of a style. In between they are the person's to
     // change. The settings say that they are set only once they are, so what stopped halfway is done with the list's next text.
     const filled = Boolean(plan.layout && plan.layout.entries.length) && d.lists.length > plan.listProblems.length;
@@ -228,9 +244,9 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
   // `answers`: Map of a question's name -> "keep" or "replace"; `leaveBroken`: go on although some citations can't be read;
   // `typed`: text markers become citations too.
   async function refresh({ answers = new Map(), leaveBroken = false, typed = true } = {}) {
-    let d = await open();
+    let d = await open({ typed });
     refuse(d);
-    const markers = typed ? await readTyped() : { ready: [], left: [] };
+    const markers = await readTyped(d);
     // Nothing to do without citations, unless the list has papers of its own.
     const isEmpty = () => !d.citations.length && !(d.lists.length && (d.extras.listed || []).length);
     // Once no text marker is left, the document needs nothing more for the way back.
@@ -239,12 +255,12 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
       if (!typed || markers.problem || markers.left.length || !(done || before || addresses)) return;
       await keep(d, { addresses: undefined, before: undefined, ...(before ? { instant: before === AT_EACH_CLICK ? "" : before } : {}) });
     };
-    if (isEmpty() && !markers.ready.length) {
+    if (isEmpty() && !markers.ready.length && !markers.gone.length) {
       await settle(0);
       return { total: 0, lists: d.lists.length, other: d.other, markers: told(0, markers) };
     }
     const chosen = await styleOf(d);
-    const done = markers.ready.length ? await convertTyped(d, markers, chosen) : 0;
+    const done = markers.ready.length || markers.gone.length || (typed && d.unfinished) ? await convertTyped(d, markers, chosen) : 0;
     await settle(done);
     if (done) d = await open();
     if (isEmpty()) return { total: 0, lists: d.lists.length, other: d.other, markers: told(done, markers) };
@@ -254,30 +270,32 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
   const refreshAfter = async (d) => ({ ...(await refresh({ typed: !isOff(d) })), edited: true });
 
   // ---------------------------------------------------------------- citations typed as text
-  // {seen, ready: [{index, marker}], left: [{text, why}], items}: those whose papers Florilegium has, and the others.
-  // `problem`: Word didn't search for them; the citations are refreshed all the same.
+  // {ready: [{index, marker}], left: [{text, why}], gone: [index], items}: those whose papers Florilegium has, the others, and
+  // those whose citation is there already, after an Undo that stopped halfway. `problem`: Word didn't search for them; the
+  // citations are refreshed all the same.
   const told = (done, { left, problem = "" }) => ({ done, left, ...(problem ? { problem } : {}) });
-  async function readTyped() {
-    let seen;
-    try { seen = await doc.readMarkers(); } catch (err) { return { seen: [], ready: [], left: [], items: {}, problem: doc.wordError(err) }; }
+  async function readTyped({ markers: seen = [], markerProblem: problem }) {
     const left = [];
+    const gone = seen.flatMap((m, i) => (m.twin ? [i] : []));
     const markers = seen.map((m) => readMarker(m.text));
     markers.forEach((m, i) => { if (!m) left.push({ text: seen[i].text, why: "a paper in it has no ID" }); });
     let items = {};
     if (markers.some(Boolean) && base) ({ items } = await fetchItems([...new Set(markers.flatMap((m) => (m ? m.papers.map((x) => x.id) : [])))]));
     const ready = [];
     markers.forEach((marker, index) => {
-      if (!marker) return;
+      if (!marker || seen[index].twin) return;
       const unknown = marker.papers.filter((x) => !items[x.id]);
       if (!base) left.push({ text: seen[index].text, why: "Florilegium isn't running" });
       else if (unknown.length) left.push({ text: seen[index].text, why: `not in your library: ${unknown.map((x) => x.id).join(", ")}` });
       else ready.push({ index, marker });
     });
-    return { seen, ready, left, items };
+    return { ready, left, gone, items, problem };
   }
 
-  async function convertTyped(d, { seen, ready, left, items }, chosen) {
-    const { notes } = await formatterFor(chosen);
+  async function convertTyped(d, { ready, left, gone, items }, chosen) {
+    const formatter = await formatterFor(chosen);
+    const { notes } = formatter;
+    const seen = d.markers;
     const jobs = [];
     for (const { index, marker } of ready) {
       if (notes && seen[index].story === "text") {
@@ -286,12 +304,20 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
       }
       jobs.push({ index, data: fromMarker(marker, items, d.citations, d.extras.addresses) });
     }
-    if (!jobs.length) return 0;
-    onProgress(`Turning ${some(jobs.length, "text marker")} into ${jobs.length === 1 ? "a citation" : "citations"}…`);
-    const refused = await doc.replaceMarkers(seen, jobs);
+    // How they will look with all the others. The rest of the document follows with the refresh.
+    const whole = d.citations.slice();
+    jobs.forEach(({ index, data }, k) => {
+      const { text, story, noteIndex, before } = seen[index];
+      whole.splice(before + k, 0, { raw: citationCode(data), text: data.properties.plainCitation, story, noteIndex, k });
+    });
+    if (jobs.length) planRefresh({ citations: whole, lists: d.lists, formatter, library: items, listed: d.extras.listed }).citations.forEach((w) => {
+      const { k } = whole[w.index];
+      if (k !== undefined && w.runs) Object.assign(jobs[k], { data: w.data, runs: w.runs });
+    });
+    const refused = await doc.replaceMarkers(seen, jobs, gone, { onProgress });
     left.push(...refused.map((index) => ({ text: seen[index].text, why: "Word can't put a citation there. Right behind an equation it needs " +
       "a space in between" })));
-    return jobs.length - refused.length;
+    return jobs.length + gone.length - refused.length;
   }
 
   // ---------------------------------------------------------------- citations made into text, for heavy editing, and Update makes them back
@@ -460,7 +486,11 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
     refuse(d);
     await keep(d, { instant: value, before: undefined });
   }
-  const look = async () => signatureOf(await open(), await doc.readMarkers());
+  const look = async () => {
+    const d = await open({ typed: true });
+    if (d.markerProblem) throw new Error(d.markerProblem);
+    return signatureOf(d);
+  };
 
   return { connect: (address) => { base = address; }, open, styleNow, refresh, insert, unformat, changeStyle, addList,
     openCitation, openAtCursor, saveCitation, takeFromTheList, instantNow, setInstant, look };
@@ -520,6 +550,10 @@ export function describe(r) {
   if (r.unstyled) {
     say("The reference list is written, but Word didn't take the style of its paragraphs. If it looks wrong, select it and " +
       `choose a style in Word. (${r.unstyled})`);
+  }
+  if (r.spaces) {
+    say(`Check the space in front of ${some(r.spaces, "citation")} behind a name, as in "Kim et al. (2020)": a raised number has none there, ` +
+      "and the text in front of a citation is yours, so it stayed as it was.", "problem");
   }
   if (r.broken && r.broken.length) say(`Left alone, can't be read: ${quote(r.broken)}.`, "problem");
   if (r.questions && r.questions.length) {

@@ -21,7 +21,7 @@ More ways to cite in Word, and citations as plain text for heavy editing. The tw
   again, with their pages and words. Citations you changed by hand, and papers that aren't in your library, stay citations. It
   needs Word 16.100 or later on a Mac, version 2508 or later on Windows.
 - **Instant Formatting** (new menu, also in Preferences), for each document:
-  - *While You Write*: a text marker you type becomes a citation about two seconds after you stop, and the numbers follow when
+  - *While You Write*: a text marker you type becomes a citation a few seconds after you stop, and the numbers follow when
     you move or delete a citation. It asks nothing; a citation changed by hand waits for Update.
   - *At Each Click*: as until now. This stays the usual way.
   - *Only When You Click Update*: Insert Citation puts in a text marker, which is quick in a long document. While citations are
@@ -41,7 +41,9 @@ More ways to cite in Word, and citations as plain text for heavy editing. The tw
 ### Good to know
 
 - After a change between a style with raised numbers and another one, check the space behind a name in a sentence: it is your own
-  text, so "Kim et al." and its raised number have none in between.
+  text, so "Kim et al." and its raised number have none in between. A message reminds you when there are such citations.
+- Undo takes back what *While You Write* did in several steps, about four for a text marker. In between, the marker and its citation
+  stand side by side, and nothing is done until you go on.
 
 ## 0.6.4 - 2026-12-29
 

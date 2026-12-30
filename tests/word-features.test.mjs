@@ -341,14 +341,42 @@ test("the cursor stays behind a marker that becomes a citation", async () => {
   assert.match(word.text(), /Thr\+ee\.\r$/);
 });
 
-test("one marker behind an equation stays as text; the others become citations", async () => {
-  word.paragraph(`One [[flor: Adams #${A}]]. E = \u222b.`);
-  word.cursor("\u222b");
-  type(`[[flor: Brown #${B}]]`);
+test("one marker where Word takes no citation stays as text; the others become citations", async () => {
+  word.paragraph(`One [[flor: Adams #${A}]]. Two [[flor: Brown #${B}]].`);
+  word.noFieldBehind = `Two [[flor: Brown #${B}]]`;
   const r = await session.refresh();
-  assert.equal(word.text(), `One (Adams, 2020). E = \u222b[[flor: Brown #${B}]].\r`);
+  assert.equal(word.text(), `One (Adams, 2020). Two [[flor: Brown #${B}]].\r`);
   assert.deepEqual([r.markers.done, cites().length], [1, 1]);
   assert.match(said(r), /Right behind an equation it needs a space/);
+});
+
+test("right behind an equation while citations go in as text: refused too, nothing is left there", async () => {
+  start({}, "apa");
+  word.paragraph(`One [[flor: Brown #${B}]]. E = \u222b.`);
+  await session.setInstant("off");
+  const was = word.text();
+  for (const how of ["", "sentence"]) {
+    word.cursor("\u222b");
+    await assert.rejects(session.insert([A], how), /in an equation.*taken out.*Right arrow once, type a space, then/);
+    assert.equal(word.text(), was);
+  }
+  word.cursor("One ");                                 // elsewhere in that paragraph it goes in
+  await session.insert([A]);
+  assert.equal(word.text().match(/flor:/g).length, 2);
+});
+
+test("another style: the space in front of a citation behind a name is the person's, so a word about it", async () => {
+  start({}, "nature");
+  word.paragraph("See  and .");
+  word.cursor("See ");
+  await session.insert([A], "sentence");
+  word.cursor("and ");
+  await session.insert([B]);
+  let r = await session.changeStyle("apa");
+  assert.match(said(r), /Check the space in front of 1 citation behind a name/);
+  assert.doesNotMatch(said(await session.refresh()), /Check the space/);
+  r = await session.changeStyle("nature");
+  assert.match(said(r), /Check the space in front of 1 citation/);
 });
 
 test("the document says when a new style is chosen, and what else it carries stays", async () => {
@@ -375,4 +403,78 @@ test("watching: Word says when a paragraph changed, an older one when the cursor
     await word.touch();
     assert.deepEqual([heard, doc.howWatched()], [1, ""]);
   }
+});
+
+// ------------------------------------------------------------------ Undo of an update, step by step
+for (const [style, parts, undos] of [["apa", ["By [[flor: x #" + B + "]]."], 4], ["nature", ["By [[flor: x #" + B + "]]."], 5],
+  ["apa", ["See", { note: ["Also [[flor: x #" + B + "]] and ", { code: citationCode(newCitation([{ id: A, uris: [ITEM_URI + A], itemData: PAPERS[A] }])), text: "[?]" }] }], 4]]) {
+  const where = parts.length > 1 ? "in a footnote" : "in the text";
+  test(`a marker back by Undo, ${style}, ${where}: few steps, left alone on the way, never a second citation`, async () => {
+    const typed = async () => {
+      start({}, style);
+      word.tellsCodes = style === "nature";
+      word.paragraph(parts);
+      await session.refresh({ typed: false });         // the one that is there already is up to date
+      word.past = [];
+      const before = await session.look();
+      const was = word.stories.map((s) => word.text(s)).join("");
+      assert.equal((await session.refresh()).markers.done, 1);
+      const steps = word.past.length;
+      assert.equal(steps, undos);
+      return { before, was, after: await session.look(), steps };
+    };
+    const { before, was, after, steps } = await typed();
+    for (let left = steps; left > 0; left -= 1) {
+      word.undo();
+      const now = await session.look();
+      const known = [before, after].some((s) => s.cites === now.cites && s.markers.join() === now.markers.join());
+      assert.ok(now.halfway || known, `${steps - left + 1}: ${word.text()}`);
+    }
+    assert.equal(word.stories.map((s) => word.text(s)).join(""), was);
+    assert.deepEqual(await session.look(), before);
+    // Update, wherever Undo stopped
+    for (let k = 1; k <= steps; k += 1) {
+      await typed();
+      const done = word.stories.map((s) => word.text(s)).join("");
+      word.undo(k);
+      await session.refresh();
+      assert.equal(word.stories.map((s) => word.text(s)).join(""), done, `after ${k} of ${steps}`);
+      assert.equal(cites().length, parts.length);
+    }
+  });
+}
+
+test("Undo of Insert Citation that stopped just before the end: Update takes the rest out", async () => {
+  word.paragraph(["One ", { code: citationCode(newCitation([{ id: A, uris: [ITEM_URI + A], itemData: PAPERS[A] }])), text: "[?]" }, "."]);
+  word.paragraph("By .");
+  await session.refresh();
+  word.past = [];
+  word.cursor("By ");
+  await session.insert([B]);
+  word.undo(word.past.length - 1);
+  assert.equal(word.text(), "One (Adams, 2020).\rBy [?].\r");
+  await session.refresh();
+  assert.equal(word.text(), "One (Adams, 2020).\rBy .\r");
+  assert.equal(word.fields.length, 1);
+});
+
+test("reading the document takes few round trips, also with notes", async () => {
+  word.paragraph(["By [[flor: x #" + B + "]]."]);
+  await session.refresh();
+  let before = word.log.syncs;
+  await session.look();
+  assert.ok(word.log.syncs - before <= 3, `${word.log.syncs - before}`);
+  word.paragraph(["See", { note: "Also [[flor: x #" + A + "]]." }]);
+  await session.refresh();
+  before = word.log.syncs;
+  await session.look();
+  assert.ok(word.log.syncs - before <= 5, `${word.log.syncs - before}`);
+});
+
+test("the markers in paragraphs that changed", async () => {
+  word.paragraph("One [[flor: a #RAB12CD34E]] and [[flor: b #RAB12CD34E]].");
+  word.paragraph("Two [[flor: unfinished");
+  const [one, two] = [1, 2].map((n) => word.idOf(word.body.markAt(word.body.find(n === 1 ? "One" : "Two"))));
+  assert.deepEqual(await doc.peek([one, two]), ["[[flor: a #RAB12CD34E]]", "[[flor: b #RAB12CD34E]]"]);
+  assert.equal(await doc.peek([one, "gone"]), null);
 });

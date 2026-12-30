@@ -4,48 +4,63 @@
 // It must never be in the way:
 // - It looks once nothing has changed for a while, and only updates when there is a new marker or the citations are others, or
 //   in another order. Its own changes don't count.
-// - Looking means that Word hands over every citation. In a long document that can take a while, so the pause grows
-//   with it: at most a tenth of the time goes into looking.
+// - Looking means that Word hands over every citation. In a long document that can take a while, so the pause grows with it: at
+//   most a fifth of the time goes into looking. A marker doesn't have to wait that long: the paragraphs that changed are read
+//   first, which is quick.
 // - Nothing happens while a button is at work, and nothing while Zotero is in the middle of something.
 // - It asks nothing. A citation changed by hand waits for the next click on Update.
-// - Undo stays undone: when the document is back at what an update started from, it isn't made again.
+// - Undo stays undone: when the document is back at what an update started from, it isn't made again. Word takes an update back
+//   in several steps; on the way it is left alone.
 
-// What decides whether there is something to do: {cites: which citations stand where, markers: [the text of each]}. null while
-// Zotero is at work (it leaves fields of its own in the text meanwhile). `d`: document.js's readDocument; `markers`: its
-// readMarkers.
-export function signatureOf(d, markers) {
+import { parseCitation } from "./zotero.js?v=0.7.0";
+
+// What decides whether there is something to do: {cites: what is cited, in order, markers: [the text of each], halfway: an Undo stopped
+// between a marker and its citation}. null while Zotero is at work (it leaves fields of its own in the text meanwhile).
+// `d`: document.js's readDocument, with the markers.
+export function signatureOf(d) {
   if (d.other && d.other.temp) return null;
-  return { cites: d.citations.map((c) => hash(c.raw)).join(" "), markers: markers.map((m) => m.text) };
+  return { cites: d.citations.map((c) => cited(c.raw)).join("\n"), markers: d.markers.filter((m) => !m.twin).map((m) => m.text),
+    halfway: d.markers.some((m) => m.twin || d.unfinished > 0) };
 }
 const same = (a, b) => a.cites === b.cites && [...a.markers].sort().join("\n") === [...b.markers].sort().join("\n");
 
-function hash(text) {
-  let h = 0;
-  for (let i = 0; i < text.length; i += 1) h = (Math.imul(h, 31) + text.charCodeAt(i)) | 0;
-  return `${text.length}.${h >>> 0}`;
+// Without what an update writes itself: Undo of that is no change.
+const HOW = ["locator", "label", "prefix", "suffix", "suppress-author", "author-only"];
+function cited(raw) {
+  const { data, problem } = parseCitation(raw);
+  return problem ? raw : JSON.stringify(data.citationItems.map((it) => [it.uris[0] || it.id, ...HOW.map((k) => it[k])]));
 }
 
-// `look()`: the document's signature, or null for "not now"; `update()`: does what Update does, without windows, and
-// returns the same (session.js): what counts are the markers it left as text.
-export function createInstant({ look, update, quiet = 2000, longest = 60000, clock = Date.now,
+// `look()`: the document's signature, or null for "not now"; `peek(paragraphs)`: the text markers in some paragraphs, or null if Word
+// can't tell; `update()`: does what Update does, without windows, and returns the same (session.js): what counts are the markers it
+// left as text.
+export function createInstant({ look, update, peek = async () => null, quiet = 2000, longest = 30000, clock = Date.now,
   later = (f, ms) => setTimeout(f, ms), forget = clearTimeout }) {
   let on = false;
   let known = null;                                    // the signature after the last look
   let started = null;                                  // the one its last update started from
+  let changed = new Set();                             // the paragraphs that changed since the last look, by Word's names
   let pause = quiet;
-  let timer = null;
+  let failed = false;
+  let took = null;                                     // how long the last look and the last update took, in ms
+  let timers = [];
   let last = Promise.resolve();
   const alone = (job) => { const done = last.then(job); last = done.catch(() => {}); return done; };
 
+  function stop() { timers.forEach(forget); timers = []; }
   function plan() {
-    if (timer !== null) forget(timer);
-    timer = on ? later(() => { timer = null; alone(check); }, pause) : null;
+    stop();
+    if (!on) return;
+    timers.push(later(() => { stop(); alone(check); }, pause));
+    if (pause > quiet && !failed) timers.push(later(() => { alone(glance); }, quiet));
   }
 
   async function measured() {
     const start = clock();
+    changed = new Set();
     const now = await look();
-    pause = Math.min(longest, Math.max(quiet, 10 * (clock() - start)));
+    took = { look: clock() - start };
+    pause = Math.min(longest, Math.max(quiet, 4 * took.look));
     return now;
   }
 
@@ -56,15 +71,32 @@ export function createInstant({ look, update, quiet = 2000, longest = 60000, clo
     if (now) known = { cites: now.cites, markers: result && result.markers ? result.markers.left.map((m) => m.text) : now.markers };
   }
 
+  // Is there a new marker in what changed? Then there is no need to wait for the long pause.
+  async function glance() {
+    if (!on || !known || !changed.size) return;
+    const mine = timers;
+    const markers = await peek([...changed]);
+    if (!markers) { changed = new Set(); return; }     // one of them is gone, and would be in the way the next time too
+    if (mine !== timers || !markers.some((text) => !known.markers.includes(text))) return;      // or there is a newer change
+    stop();
+    await check();
+  }
+
   async function check() {
     if (!on) return;
     try {
       const now = await measured();
+      failed = false;
       if (now === null) { plan(); return; }
+      if (now.halfway) return;
       if (known === null || same(now, known) || (started && same(now, started))) { known = now; return; }
-      await remember(await update());
+      const start = clock();
+      const result = await update();
+      took.update = clock() - start;
+      await remember(result);
       started = now;
     } catch {                                          // Florilegium is closed, or Word is busy: the next change tries again
+      failed = true;
       pause = Math.min(longest, 2 * pause);
     }
   }
@@ -79,8 +111,11 @@ export function createInstant({ look, update, quiet = 2000, longest = 60000, clo
       return on ? alone(check) : last;
     },
     isOn: () => on,
-    // Word says that something in the document changed.
-    touched: plan,
+    // Word says that something in the document changed, in these paragraphs if it says so.
+    touched(paragraphs = []) {
+      if (on) paragraphs.forEach((id) => changed.add(id));
+      plan();
+    },
     // What a button does to the document goes through here: never at the same time as an update of its own, and what it did
     // counts as seen.
     async during(job) {
@@ -90,5 +125,8 @@ export function createInstant({ look, update, quiet = 2000, longest = 60000, clo
         return result;
       });
     },
+    // For Details.
+    times: () => (took ? `the last look took ${took.look} ms${took.update === undefined ? "" : `, the update ${took.update} ms`}; it waits ` +
+      `${pause} ms after a change` : ""),
   };
 }

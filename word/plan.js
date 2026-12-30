@@ -163,7 +163,9 @@ function planCitation(c, runs, { answers, library, usedIds, out, noYear }) {
   const ours = leavesOutYear(c.data);                  // its own text (`custom`) is Florilegium's then
   const kept = props.dontUpdate ? "kept" : props.custom && !ours ? "custom" : "";
   const data = JSON.parse(JSON.stringify(c.data));
-  const changedByHand = !kept && Boolean(props.plainCitation) && !sameText(props.plainCitation, c.text) && !sameText(text, c.text);
+  // "[?]" is what a new citation shows until its text is there; Undo can stop at it.
+  const changedByHand = !kept && Boolean(props.plainCitation) && !sameText(props.plainCitation, c.text) && !sameText(text, c.text) &&
+    c.text !== "[?]";
   const answer = changedByHand ? answers.get(nameOfCitation(c)) : null;
   if (changedByHand && !answer) {
     out.questions.push({ index: c.index, name: nameOfCitation(c), was: props.plainCitation, now: c.text, would: text });

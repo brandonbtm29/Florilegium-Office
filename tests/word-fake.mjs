@@ -28,7 +28,10 @@ export class FakeWord {
     this.refuseUnlink = null;                          // hook: a field stays one ("quietly", or an error's message)
     this.equation = "\u222b";                          // stands for an equation (Word for Mac 16.121): what is typed right behind it
                                                        // is in it too, and no field goes there
+    this.noFieldBehind = "";                           // hook: no field goes behind these words
     this.listeners = [];                               // who wants to know about changed paragraphs
+    this.tellsCodes = false;                           // hook: a range's text has the codes of the fields in it
+    this.past = null;                                  // [] to be able to undo: the document before each change
     this.keepsMark = true;                             // as seen in Word for Mac 16.121 (Dec 2026): a paragraph mark at the
   }                                                    // end of a range stays when its text is replaced or added to
 
@@ -62,8 +65,27 @@ export class FakeWord {
 
   // A paragraph from strings, citations {code, text} or {code, runs: [{text, i, ...}]}, and notes {note: [parts]}.
   paragraph(parts, style = "Normal") { this.body.add([].concat(parts), style); return this; }
-  // Word tells who listens that something changed.
-  touch() { return Promise.all(this.listeners.map((f) => f({}))); }
+  // Word tells who listens that something changed, in the paragraphs with these words.
+  touch(...words) {
+    const uniqueLocalIds = words.map((w) => this.idOf(this.body.markAt(this.body.find(w))));
+    return Promise.all(this.listeners.map((f) => f({ uniqueLocalIds })));
+  }
+  idOf(mark) {                                         // Word's own name for a paragraph
+    if (!this.names.has(mark)) this.names.set(mark, `P${this.names.size}`);
+    return this.names.get(mark);
+  }
+  names = new Map();
+  get stories() { return [this.body, ...this.notes.Footnote.concat(this.notes.Endnote).map((n) => n.story)]; }
+  // Every write is a step of its own for Undo, as in Word: Office.js can't join them.
+  keep() { if (this.past) this.past.push(this.stories.map((story) => ({ story, nodes: story.nodes.map((n) => [n, { ...n }, n.f && n.f.code]) }))); }
+  undo(times = 1) {
+    for (let i = 0; i < times; i += 1) {
+      for (const { story, nodes } of this.past.pop()) {
+        story.nodes = nodes.map(([n]) => n);
+        nodes.forEach(([n, was, code]) => { Object.assign(n, was); if (n.f) n.f.code = code; });
+      }
+    }
+  }
   get fields() { return [...this.body.fields(), ...this.notes.Footnote.concat(this.notes.Endnote).flatMap((n) => n.story.fields())]; }
   text(story = this.body) { return story.text(0, story.nodes.length); }
   // Puts the cursor behind `after`, or selects `selected`.
@@ -163,7 +185,7 @@ class Context {
     this.queue = [];
     for (const job of queue) job();
   }
-  change(job) { this.queue.push(() => { this.word.log.writes += 1; if (this.word.tracking !== "Off") this.word.log.tracked += 1; job(); }); }
+  change(job) { this.queue.push(() => { this.word.keep(); this.word.log.writes += 1; if (this.word.tracking !== "Off") this.word.log.tracked += 1; job(); }); }
 }
 
 // A proxy object: `find()` gives the real thing when the queue runs; loaded values are kept in `values`.
@@ -201,6 +223,15 @@ class DocumentP extends P {
   get changeTrackingMode() { return this.loaded("changeTrackingMode"); }
   set changeTrackingMode(v) { this.context.queue.push(() => { this.real.tracking = v; this.real.log.modes.push(v); }); }
   getSelection() { return new RangeP(this.context, () => this.context.word.selection); }
+  getParagraphByUniqueLocalId(id) {
+    return new ParagraphP(this.context, () => {
+      for (const story of this.context.word.stories) {
+        const mark = story.nodes.find((n) => n.c === "\r" && this.context.word.idOf(n) === id);
+        if (mark) return { story, mark };
+      }
+      throw Object.assign(new Error("ItemNotFound"), { code: "ItemNotFound" });
+    });
+  }
   get changes() {
     const { context } = this;
     return { add: (f) => {
@@ -279,20 +310,22 @@ class BodyP extends P {
   }
   get type() { return this.loaded("type"); }
   read(name) { return this.real[name]; }
-  // Word's search with wildcards, as far as the add-in uses it: "\\[" is a bracket, "[!\\]]@" anything but one.
-  search(pattern, { matchWildcards = false } = {}) {
-    if (!matchWildcards || pattern !== "\\[\\[flor:[!\\]]@\\]\\]") throw new Error("InvalidArgument");
-    return new List(this.context, () => {
-      if (this.context.word.refuseSearch) throw new Error("InvalidArgument");
-      const story = this.real;
-      const at = story.nodes.filter((n) => n.t === "ch");
-      return [...at.map((n) => n.c).join("").matchAll(/\[\[flor:[^\]]+\]\]/gi)].map((m) => {
-        const [first, last] = [at[m.index], at[m.index + m[0].length - 1]];
-        const r = story.range(story.at(first), story.at(last) + 1);
-        return r;
-      });
-    }, (c, f) => new RangeP(c, f));
-  }
+  search(pattern, options) { return searchIn(this.context, () => ({ story: this.real, i: 0, j: this.real.nodes.length }), pattern, options); }
+}
+// Word's search with wildcards, as far as the add-in uses it: "\\[" is a bracket, "[!\\]]@" anything but one. It doesn't find what is in
+// an equation (Word for Mac 16.121).
+function searchIn(context, where, pattern, { matchWildcards = false } = {}) {
+  if (!matchWildcards || pattern !== "\\[\\[flor:[!\\]]@\\]\\]") throw new Error("InvalidArgument");
+  return new List(context, () => {
+    if (context.word.refuseSearch) throw new Error("InvalidArgument");
+    const { story, i, j } = where();
+    const at = story.nodes.slice(i, j).filter((n) => n.t === "ch" && !n.math);
+    return [...at.map((n) => n.c).join("").matchAll(/\[\[flor:[^\]]+\]\]/gi)].map((m) => {
+      const [first, last] = [at[m.index], at[m.index + m[0].length - 1]];
+      const r = story.range(story.at(first), story.at(last) + 1);
+      return r;
+    });
+  }, (c, f) => new RangeP(c, f));
 }
 class NoteP extends P {
   get type() { return this.loaded("type"); }
@@ -341,6 +374,10 @@ class RangeP extends P {
   get text() { return this.loaded("text"); }
   read(name) {
     const r = this.real;
+    if (name === "text" && this.context.word.tellsCodes) {
+      const mark = { begin: (n) => `\u0013${n.f.code}`, sep: () => "\u0014", end: () => "\u0015", ch: (n) => n.c };
+      return r.story.nodes.slice(r.story.at(r.a), r.story.at(r.b)).map((n) => (mark[n.t] ? mark[n.t](n) : "")).join("");
+    }
     if (name === "text") return r.story.text(r.story.at(r.a), r.story.at(r.b));
     throw new Error(`can't load ${name}`);
   }
@@ -381,11 +418,13 @@ class RangeP extends P {
       const mark = story.markAt(j);
       const stop = word.writeEnd(story, i, j);
       const kept = stop < j;
-      const model = where === "Replace" ? inside[0] : inside[inside.length - 1];
+      const model = where === "End" ? inside[inside.length - 1] : inside[0];
       if (where === "Replace") story.nodes.splice(i, stop - i, ...story.nodes.slice(i, stop).filter((n) => n.t === "a"));
-      let at = kept ? story.nodes.indexOf(inside[inside.length - 1]) : story.at(b);
-      // Text added at the very end of a range belongs to no range that ended there (Word for Mac 16.121).
+      let at = where === "Start" ? i : kept ? story.nodes.indexOf(inside[inside.length - 1]) : story.at(b);
+      // Text added at the very end of a range belongs to that range from then on, and to no other that ended there (Word for Mac 16.121).
       while (!kept && where === "End" && story.nodes[at] && story.nodes[at].t === "a") at += 1;
+      while (where === "Start" && at > 0 && story.nodes[at - 1].t === "a") at -= 1;
+      const grows = !kept && where !== "Replace" && !word.endsOutside;
       if (word.endsOutside && where === "End") {
         const next = story.nodes.findIndex((n, k) => k >= at && n.t !== "a");
         if (next >= 0 && story.nodes[next].t === "end") at = next + 1;
@@ -395,6 +434,11 @@ class RangeP extends P {
       if (story.inEquation(at)) nodes.forEach((n) => { n.math = true; });
       story.nodes.splice(at, 0, ...nodes);
       made = story.range(at, at + nodes.length);
+      if (grows) {
+        const own = where === "End" ? b : a;
+        story.nodes.splice(story.at(own), 1);
+        story.nodes.splice(where === "End" ? story.at(made.b) + 1 : story.at(made.a), 0, own);
+      }
     });
     return p;
   }
@@ -405,7 +449,8 @@ class RangeP extends P {
     this.context.change(() => {
       const { story, b } = this.real;
       f.story = story;
-      f.locked = story.inEquation(story.at(b));
+      const { noFieldBehind } = this.context.word;
+      f.locked = story.inEquation(story.at(b)) || Boolean(noFieldBehind && story.text(0, story.at(b)).endsWith(noFieldBehind));
       story.nodes.splice(story.at(b) + (where === "After" ? 1 : 0), 0, { t: "begin", f }, ...inside, { t: "end", f });
     });
     return new FieldP(this.context, () => f);
@@ -466,6 +511,7 @@ class ParagraphP extends P {
     if (name in LAYOUT) return { ...LAYOUT, ...this.context.word.styles[this.real.mark.style], ...this.real.mark.own }[name];
     return story.text(i, j - 1);
   }
+  search(pattern, options) { return searchIn(this.context, () => this.whole(), pattern, options); }
   getRange() { return new RangeP(this.context, () => { const { story, i, j } = this.whole(); return story.range(i, j); }); }
 }
 

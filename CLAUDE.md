@@ -38,6 +38,13 @@ for everyone who has the add-in**.
 - Also seen there: an Addin field made with `insertField` has no place for text (its result lands behind it, and the field
   object says it is in it), so `addField` makes a Quote field and changes its code, then reads the document again.
   `paragraph.style` is "" for the paragraph a list's field starts in.
+- And: the range that `insertText(…, "End")` is called on has the new text in it from then on, though no other range that ended
+  there has. So `insertPieces` works from the last piece to the first.
+- Every write is an Undo step of its own; Office.js can't join them. An Undo can stop anywhere, so each state on the way has to be
+  known: a field that is still a Quote (`unfinished`), a marker beside its citation (`twin`), a citation that says "[?]".
+- WebKit rings the timers of a page out of sight late, and later the longer it is hidden: probably why While You Write took 5 to 30
+  seconds in its first hand test (Details in Preferences say how late they ring). What has to come in time uses
+  `shared/clock.js`.
 - Zotero remembers a document while it runs, by the session ID in its settings, and a citation by its ID. So a change that
   Zotero must notice needs a new ID: the rules are at the top of `word/zotero.js`.
 

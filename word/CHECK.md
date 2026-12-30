@@ -96,12 +96,13 @@ The pane reads there and refuses to write. That is on purpose: setting the text 
 ## D. New in 0.7.0 (Mac, then Windows)
 
 Take the new `manifest/word.xml` first (see Install) and restart Word: the tab has two more menus, **Instant Formatting** and **Convert
-Citations**. None of this has been seen in real Word before. Use the document from A, with a list, in APA.
+Citations**. Use the document from A, with a list, in APA. On a Mac all but D12 ran on 2026-12-30, with a version from before the fixes to D2, D13, D14 and
+D19, so do these four again.
 
 | Step | Do | Look for |
 |---|---|---|
 | D1 | The Florilegium tab | Both menus with an icon and their items. No button is missing or folded away at your usual window size |
-| D2 | Insert Citation, Show as: In a sentence, one paper. Then two papers at once | "Kim et al. (2020)", then "Kim et al. (2020) and Brown (2019)". The name is normal text, the cursor is behind the last citation. Note how many Undos take it back |
+| D2 | Insert Citation, Show as: In a sentence, one paper. Then two papers at once | "Kim et al. (2020)", then "Kim et al. (2020) and Brown (2019)", each year behind its own name. The name is normal text, the cursor is behind the last citation. Note how many Undos take it back |
 | D3 | The same in Nature or ACS | "Kim et al." with the number behind it; the name isn't raised |
 | D4 | Show as: Without the year, Without the author. Then style ACS, then APA | "(Kim et al.)" and "(2020)"; numbers; the same as before. Zotero > Refresh asks nothing and leaves both |
 | D5 | Show as: Only in the reference list. Then Zotero > Refresh, then Update Citations and Bibliography | The paper is in the list; Zotero takes it out if it isn't in your Zotero library; Update puts it back |
@@ -112,13 +113,13 @@ Citations**. None of this has been seen in real Word before. Use the document fr
 | D10 | Click in one citation > Convert Citations > This One. Then Undo until it is back, and Update | Only that one is text. After Undo the citation is whole and Update is content |
 | D11 | D7 in your longest document, **as a copy** | Note the number of citations and the time, there and back. Compare ten citations with the original |
 | D12 | D7, save, open the file in Google Docs, change some words, download it as .docx, open that in Word, Update | Citations again. Note whether the list is a list still or plain text now |
-| D13 | Instant Formatting > While You Write. Type `[[flor: x #ID]]` with the ID of a paper of yours and stop. Go on typing when it changes | After about two seconds it is a citation; the cursor is behind it and what you type goes there. Preferences > Details says "watches changed paragraphs" |
-| D14 | Then Undo | The marker is back and stays text |
+| D13 | Instant Formatting > While You Write. Type `[[flor: x #ID]]` with the ID of a paper of yours and stop. Go on typing when it changes | Two to four seconds later it is a citation; the cursor is behind it and what you type goes there. Note the time, and what Preferences > Details says behind "Instant Formatting": how long it looked, and how late its clock rang |
+| D14 | Then Undo, one at a time, and wait ten seconds after each. Then the same again, but stop with the marker and its citation side by side and click Update | Nothing changes by itself between two Undos. The marker is back after about four (more with a reference list) and stays text. Update in between leaves one citation and no marker |
 | D15 | Delete a citation; cut a paragraph with one and paste it further up | The numbers follow by themselves each time |
 | D16 | Type normally for some minutes in a long document with it on | Typing doesn't stutter; nothing flashes |
 | D17 | Save, close and open the document, and type a marker **before any click on the tab** | Note whether it becomes a citation. If not: does it after the first click on the tab? |
 | D18 | Instant Formatting > Only When You Click Update. Insert Citation twice, also In a sentence | Text markers right away, in the place of the cursor. Update makes citations of them |
-| D19 | The cursor right behind an equation: Insert Citation, In a sentence; and in the setting of D18 a normal one | The first is refused with the steps of A31 and leaves nothing behind, no name in the equation. For the second, note where the text lands, and what Update says |
+| D19 | The cursor right behind an equation: Insert Citation, In a sentence; and in the setting of D18 a normal one | Both are refused with the steps of A31 and leave nothing behind, no name and no text marker in the equation. After the Right arrow and a space the marker goes in, and Update makes a citation of it |
 
 ## If something goes wrong
 

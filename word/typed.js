@@ -14,6 +14,7 @@
 // marker needs "[[flor:" and an ID for every paper, and is only replaced when Florilegium knows them all.
 
 export const WILDCARDS = "\\[\\[flor:[!\\]]@\\]\\]";                    // for Word's search
+export const MARKERS = /\[\[flor:[^[\]\r\n]+\]\]/gi;                // the same for a paragraph's text
 const MARKER = /^\[\[flor:([^[\]\r\n]+)\]\]$/i;
 const IN_ORDER = /^\s*in this order:/i;
 const PAPER = /^(?:([^|#]*)\|)?\s*(-?)([^|#]*)#([A-Z0-9]{6,24})(?![A-Za-z0-9])\s*(?:,?\s*(.*))?$/;
@@ -92,6 +93,7 @@ function howOf(it) {
     "author-only": it["author-only"] === undefined ? null : it["author-only"] };
 }
 const same = (a, b) => ["id", ...HOW].every((k) => a[k] === b[k]);
+export const citedTheSame = (a, b) => same(howOf(a), howOf(b));
 
 // The marker for papers: [{id, itemData?, and how it is cited}], with Florilegium's IDs. null if a marker can't say all of it:
 // what it makes is read again, and has to say the same.

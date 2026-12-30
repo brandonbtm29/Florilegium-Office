@@ -12,7 +12,8 @@
 
 import { EXTRAS_NS, PREF_KEY, citationCode, extrasXml, fieldKind, listCode, parseExtras } from "./zotero.js?v=0.7.0";
 import { FLAGS, breaksFirst, sameText } from "./richtext.js?v=0.7.0";
-import { WILDCARDS } from "./typed.js?v=0.7.0";
+import { MARKERS, WILDCARDS } from "./typed.js?v=0.7.0";
+import { saysTheSame } from "./unformatted.js?v=0.7.0";
 
 /* global Office, Word */
 
@@ -44,49 +45,91 @@ export function mustWrite() {
 // ------------------------------------------------------------------ finding the fields
 // Every citation and reference list, in document order: {citations, lists} of {raw, text, noteIndex, story, field, at},
 // and how many fields of other kinds matter here. A citation in a footnote counts where the footnote's number stands.
-async function collect(context) {
-  const body = context.document.body;
+// `typed`: the text markers too, in document order: [{text, story, noteIndex, range, before}], `before` how many citations stand in
+// front of it. `unfinished`: see fieldKind.
+// `along`: more to load at the start; a function it returns runs after the first round trip.
+// Everything that can go in one round trip does: each takes a noticeable time in Word for Mac.
+async function collect(context, { typed = false, along = () => () => {} } = {}) {
+  const { body } = context.document;
   body.fields.load("items/code");
   const notes = [body.footnotes, body.endnotes];
   notes.forEach((n) => n.load("items/type"));
+  const search = (where, story, noteIndex, at) => {
+    const hits = where.search(WILDCARDS, { matchWildcards: true });
+    hits.load("items/text");
+    return { hits, story, noteIndex, at };
+  };
+  const searches = typed ? [[search(body, "text", 0, null)], [], []] : [];
+  const next = along();
   await context.sync();
-  const inNotes = notes.map((n) => n.items.map((note) => {
-    const fields = note.body.fields;
+  next();
+  const inNotes = notes.map((n, k) => n.items.map((note, i) => {
+    const { fields } = note.body;
     fields.load("items/code");
+    if (typed) searches[k + 1].push(search(note.body, k ? "endnote" : "footnote", i + 1, note.reference));
     return { note, fields };
   }));
-  if (inNotes.flat().length) await context.sync();
 
   const other = { endnote: 0, temp: 0 };
+  const unfinished = [];
   const records = (fields, story, noteIndex, at) => fields.items.map((field) => {
     const kind = fieldKind(field.code);
     if (kind === "endnote" || kind === "temp") { other[kind] += 1; return null; }
-    if (!kind) return null;
+    if (kind === "unfinished") unfinished.push(field);
+    if (!kind || kind === "unfinished") return null;
     field.result.load("text");
     return { kind, field, raw: field.code, story, noteIndex, at: at || field.result };
   }).filter(Boolean);
   let all = records(body.fields, "text", 0, null);
+  await context.sync();
   const later = inNotes.map((list, k) => list.flatMap(({ note, fields }, i) => (
     records(fields, k ? "endnote" : "footnote", i + 1, note.reference))));
-  await context.sync();
+  if (later.flat().length) await context.sync();
   for (const list of later) all = await merge(context, all, list);
   all.forEach((r) => { r.text = r.field.result.text; });
-  return { citations: all.filter((r) => r.kind === "citation"), lists: all.filter((r) => r.kind === "bibliography"), other };
+  const citations = all.filter((r) => r.kind === "citation");
+  const typedIn = searches.map((list) => list.flatMap(({ hits, ...where }) => hits.items.map((range) => (
+    { ...where, at: where.at || range, range, text: range.text, isMarker: true }))));
+  const markers = typedIn.flat().length ? await among(context, citations, typedIn) : [];
+  return { citations, lists: all.filter((r) => r.kind === "bibliography"), other, unfinished, markers };
 }
 
-// Puts `movers` (in order) among `fixed` (in order) by where they stand in the text. All are looked up at once by halving,
-// so it takes about nine round trips for 500 citations.
+// The markers in document order, each with how many citations stand in front of it.
+async function among(context, citations, markers) {
+  let all = citations;
+  for (const list of markers) all = await merge(context, all, list);
+  let before = 0;
+  for (const r of all) if (r.isMarker) r.before = before; else before += 1;
+  const found = all.filter((r) => r.isMarker);
+  // A note counts as one place there. Those behind a marker in the same note don't stand in front of it.
+  const sides = found.filter((m) => m.story !== "text").flatMap((m) => citations
+    .filter((c) => c.story === m.story && c.noteIndex === m.noteIndex)
+    .map((c) => ({ m, where: m.range.compareLocationWith(c.field.result) })));
+  if (sides.length) await context.sync();
+  sides.forEach(({ m, where }) => { if (IN_FRONT.test(where.value)) m.before -= 1; });
+  return found;
+}
+const IN_FRONT = /^(Before|AdjacentBefore|OverlapsBefore)$/;
+
+// Puts `movers` (in order) among `fixed` (in order) by where they stand in the text. All are looked up at once, each compared with
+// several places at a time while there are few of them: among 500 citations that takes three round trips for some markers, and nine
+// for hundreds of notes.
 async function merge(context, fixed, movers) {
   if (!movers.length || !fixed.length) return fixed.concat(movers);
   const look = movers.map((m) => ({ m, lo: 0, hi: fixed.length }));
+  const few = Math.max(1, Math.min(9, Math.floor(200 / movers.length)));
   while (look.some((x) => x.lo < x.hi)) {
     const asked = look.filter((x) => x.lo < x.hi).map((x) => {
-      const mid = (x.lo + x.hi) >> 1;
-      return { x, mid, where: x.m.at.compareLocationWith(fixed[mid].at) };
+      const n = Math.min(few, x.hi - x.lo);
+      const places = Array.from({ length: n }, (_, i) => x.lo + Math.floor(((i + 1) * (x.hi - x.lo)) / (n + 1)));
+      return { x, places: [...new Set(places)].map((k) => ({ k, where: x.m.at.compareLocationWith(fixed[k].at) })) };
     });
     await context.sync();
-    for (const { x, mid, where } of asked) {
-      if (/^(Before|AdjacentBefore|OverlapsBefore)$/.test(where.value)) x.hi = mid; else x.lo = mid + 1;
+    for (const { x, places } of asked) {
+      const first = places.find(({ where }) => IN_FRONT.test(where.value));
+      const last = places.filter(({ k }) => !first || k < first.k).pop();
+      if (first) x.hi = first.k;
+      if (last) x.lo = last.k + 1;
     }
   }
   const out = [];
@@ -100,30 +143,63 @@ async function merge(context, fixed, movers) {
 
 const plain = ({ raw, text, noteIndex, story }) => ({ raw, text, noteIndex, story });
 
-async function settings(context) {
+// Asks for the settings. The function it returns asks for the rest after a round trip, and gives a function for the result after
+// one more.
+function askSettings(context) {
   const props = context.document.properties.customProperties;
   props.load("items/key,items/value");
   const parts = context.document.customXmlParts.getByNamespace(EXTRAS_NS);
   parts.load("items/id");
-  await context.sync();
-  const xml = parts.items.length ? parts.items[0].getXml() : null;
-  if (xml) await context.sync();
-  return {
-    properties: props.items.filter((p) => String(p.key).toUpperCase().startsWith(PREF_KEY + "_"))
-      .map((p) => ({ key: p.key, value: String(p.value) })),
-    extras: parseExtras(xml ? xml.value : ""),
+  return () => {
+    const xml = parts.items.length ? parts.items[0].getXml() : null;
+    return () => ({
+      properties: props.items.filter((p) => String(p.key).toUpperCase().startsWith(PREF_KEY + "_"))
+        .map((p) => ({ key: p.key, value: String(p.value) })),
+      extras: parseExtras(xml ? xml.value : ""),
+    });
   };
 }
-export const readSettings = () => Word.run(settings);
+export const readSettings = () => Word.run(async (context) => {
+  const next = askSettings(context);
+  await context.sync();
+  const result = next();
+  await context.sync();
+  return result();
+});
 
-// What the document holds: {citations, lists, other, properties, extras}, all plain data.
-export async function readDocument() {
-  return Word.run(async (context) => {
-    const kept = await settings(context);
-    const { citations, lists, other } = await collect(context);
-    return { citations: citations.map(plain), lists: lists.map(plain), other, ...kept };
+// What the document holds: {citations, lists, other, properties, extras}, all plain data. `typed`: also its text `markers`,
+// [{text, story, noteIndex, before, twin}], and `markerProblem`: why Word couldn't look for them. An Undo that stopped halfway through
+// replaceMarkers leaves a marker with its citation right behind it (`twin`), or with a field that isn't one yet (`unfinished`).
+export async function readDocument({ typed = false } = {}) {
+  const read = (withMarkers) => Word.run(async (context) => {
+    let kept;
+    const ask = () => { const next = askSettings(context); return () => { kept = next(); }; };
+    const { citations, lists, other, unfinished, markers } = await collect(context, { typed: withMarkers, along: ask });
+    await twins(context, markers, citations);
+    return { citations: citations.map(plain), lists: lists.map(plain), other, unfinished: unfinished.length, ...kept(),
+      markers: markers.map(({ text, story, noteIndex, before, twin }) => ({ text, story, noteIndex, before, twin: Boolean(twin) })) };
   });
+  if (!typed) return read(false);
+  try { return await read(true); } catch (err) { return { ...(await read(false)), markerProblem: wordError(err) }; }
 }
+
+// Whether nothing the person can see stands between a marker and the next citation, if that says the same.
+async function twins(context, markers, citations) {
+  const pairs = markers.map((m) => ({ m, next: citations[m.before] }))
+    .filter(({ m, next }) => next && next.story === m.story && next.noteIndex === m.noteIndex && saysTheSame(m.text, next.raw));
+  if (!pairs.length) return;
+  pairs.forEach((p) => { p.whole = p.m.range.expandTo(p.next.field.result); p.whole.load("text"); });
+  await context.sync();
+  for (const { m, next, whole } of pairs) {
+    const [all, marker, text] = [whole.text, m.text, next.text].map((s) => seenText(s));
+    m.twin = all.startsWith(marker) && all.endsWith(text) && /^(\s*ADDIN\b.*)?$/.test(all.slice(marker.length, all.length - text.length));
+  }
+}
+// A range's text without the field marks in it, and without the field's code where Word gives that too.
+const seenText = (text, code = "") => {
+  const clean = (s) => String(s || "").replace(/[\u0000-\u001f\u200b\u200e\u200f]+/g, "");
+  return code ? clean(text).replace(clean(code), "") : clean(text);
+};
 
 // ------------------------------------------------------------------ settings
 // Zotero's settings (custom properties, see prefsProperties in zotero.js) and Florilegium's own part.
@@ -455,13 +531,11 @@ const around = async (context, at, ...how) => found(best(await nearby(context, a
 // the field's hidden characters stand between them. A one-digit number is all edge. So: the citation whose text doesn't get
 // longer when it is stretched to the cursor.
 async function touched(context, sel, near) {
-  const seen = (s) => String(s || "").replace(/[\u0000-\u001f\u200b\u200e\u200f]+/g, "");
   const tries = near.filter((n) => fieldKind(n.field.code) === "citation").map((n) => ({ n, whole: n.field.result.expandTo(sel) }));
   tries.forEach((t) => t.whole.load("text"));
   if (!tries.length) return null;
   await context.sync();
-  const hit = tries.find(({ n, whole }) => [seen(whole.text), seen(whole.text).replace(seen(n.field.code), "")]
-    .includes(seen(n.field.result.text)));
+  const hit = tries.find(({ n, whole }) => seenText(whole.text, n.field.code) === seenText(n.field.result.text));
   return hit ? hit.n : null;
 }
 
@@ -486,13 +560,16 @@ export async function citationAtCursor() {
 // it is removed again.
 // Word makes an Addin field without a place for text: what is written to its result lands behind the field (Word for Mac
 // 16.121). A Quote field has text, and stays whole when it gets another code, so a citation starts as one.
+// `text`: its text, or its runs. Returns {field, text: what Word shows}.
 async function addField(context, sel, code, text, where = "End") {
+  const runs = typeof text === "string" ? [{ text }] : text;
+  const wanted = runs.map((r) => r.text).join("");
   const field = sel.insertField(where, "Quote", '"[?]"', false);
   await context.sync();
-  let took = false;
+  let took = null;
   try {
     field.code = code;
-    field.result.insertText(text, "Replace");
+    writeRuns(field.result, runs, {});
     await context.sync();
     // Read from the document again: the field at hand says what it was given, also when the text landed elsewhere.
     const { fields } = field.result.paragraphs.getFirst().getRange("Whole");
@@ -501,23 +578,33 @@ async function addField(context, sel, code, text, where = "End") {
     const same = fields.items.filter((f) => sameCode(f.code, code));
     same.forEach((f) => f.result.load("text"));
     await context.sync();
-    took = same.some((f) => bare(f.result.text) === bare(text));
-  } catch (err) {
-    took = false;
-  }
+    took = same.find((f) => bare(f.result.text) === bare(wanted));
+  } catch { /* it didn't take it */ }
   if (!took) {
     field.delete();
     await context.sync();
-    // Seen right behind an equation in Word for Mac 16.121. The cursor is in the equation then, and so is a space typed there,
-    // until the Right arrow takes it out. The space can be deleted again once the citation is there.
     throw Object.assign(new Error("This Word didn't store the citation as a field, so it was taken out again. Nothing else changed. " +
-      "If it goes right behind an equation: press the Right arrow once, type a space, then insert the citation again."), { refused: true });
+      `If it goes right behind an equation: ${OUT_OF_EQUATION}`), { refused: true });
   }
-  return field;
+  return { field, text: took.result.text };
+}
+
+// Seen right behind an equation in Word for Mac 16.121. The cursor is in the equation then, and so is a space typed there,
+// until the Right arrow takes it out. The space can be deleted again once the citation is there.
+const OUT_OF_EQUATION = "press the Right arrow once, type a space, then insert the citation again.";
+// How many text markers Word finds in the paragraph of a range; it doesn't look into equations. null if it can't look for them.
+async function countMarkers(context, range) {
+  try {
+    const hits = range.paragraphs.getFirst().search(WILDCARDS, { matchWildcards: true });
+    hits.load("items/text");
+    await context.sync();
+    return hits.items.length;
+  } catch { return null; }
 }
 
 // Puts what is cited at the cursor: pieces of {data} (a citation) and {text} (the document's own words, also a text marker), in
-// turns. The text goes in first; then each citation is made behind its text, the last one first, so that the others don't move.
+// turns. The text goes in first, then each citation behind its text, both from the last one to the first: text added at the end of a
+// piece of text belongs to that piece from then on (Word for Mac 16.121), and the citation would land behind both.
 // All of it is taken out again if Word doesn't take a citation.
 export async function insertPieces(pieces) {
   mustWrite();
@@ -528,31 +615,40 @@ export async function insertPieces(pieces) {
       : "The cursor is inside the reference list. Click in the text where the citation goes.");
     const hit = await around(context, at, INSIDE);
     if (hit) throw refuse(hit);
+    const markers = pieces.flatMap((p) => (p.text && p.text.match(MARKERS)) || []).length;
+    const before = markers ? await countMarkers(context, at.sel) : null;
     await untracked(context, async () => {
-      const texts = [];
+      const texts = [];                                // both with the last one first
       const fields = [];
       const places = [];
-      for (const p of pieces) {
-        if (p.text === undefined) places.push({ data: p.data, behind: texts[texts.length - 1] });
-        else texts.push((texts[texts.length - 1] || at.sel).insertText(p.text, "End"));
+      for (const p of pieces.slice().reverse()) {
+        if (p.text === undefined) { places.push({ data: p.data, behind: null }); continue; }
+        const next = texts[texts.length - 1];
+        const text = next ? next.insertText(p.text, "Start") : at.sel.insertText(p.text, "End");
+        texts.push(text);
+        places.filter((x) => !x.behind).forEach((x) => { x.behind = text; });
       }
       // Right behind a raised citation, new text would be raised like it.
       texts.forEach((t) => { t.font.superscript = false; });
       if (texts.length) await context.sync();
       try {
-        for (const { data, behind } of places.reverse()) {
-          fields.unshift(await addField(context, behind || at.sel, citationCode(data), data.properties.plainCitation, behind ? "After" : "End"));
+        if (before !== null && await countMarkers(context, texts[0]) < before + markers) {
+          throw new Error("The cursor was in an equation, where Word doesn't find a text marker again, so it was taken out. Nothing else changed. To " +
+            `cite right behind the equation: ${OUT_OF_EQUATION}`);
+        }
+        for (const { data, behind } of places) {
+          fields.push((await addField(context, behind || at.sel, citationCode(data), data.properties.plainCitation, behind ? "After" : "End")).field);
         }
         // At the very edge of a citation only the result tells whether the cursor was in it.
-        const holder = await around(context, { sel: texts[0] || fields[0].result, note: at.note }, HOLDING);
+        const holder = await around(context, { sel: texts[texts.length - 1] || fields[0].result, note: at.note }, HOLDING);
         if (holder) throw refuse(holder);
       } catch (err) {
         fields.forEach((f) => f.delete());
-        texts.forEach((t) => t.delete());
+        texts.reverse().forEach((t) => t.delete());    // the first one is in the ones behind it
         await context.sync();
         throw err;
       }
-      const last = pieces[pieces.length - 1].text === undefined ? fields[fields.length - 1] : texts[texts.length - 1];
+      const last = pieces[pieces.length - 1].text === undefined ? fields[0] : texts[0];
       try { last.select("End"); await context.sync(); } catch { /* the cursor stays where it was */ }
     });
   });
@@ -574,7 +670,7 @@ export async function insertList() {
       throw new Error("Click in an empty line of the text where the reference list should start, then try again.");
     }
     await untracked(context, async () => {
-      const field = await addField(context, sel, listCode(), EMPTY_LIST_TEXT);
+      const { field } = await addField(context, sel, listCode(), EMPTY_LIST_TEXT);
       field.result.paragraphs.getFirst().styleBuiltIn = "Bibliography";
       await context.sync();
     });
@@ -582,35 +678,19 @@ export async function insertList() {
 }
 
 // ------------------------------------------------------------------ citations typed as text (typed.js)
-async function findMarkers(context) {
-  const { body } = context.document;
-  const notes = [body.footnotes, body.endnotes];
-  notes.forEach((n) => n.load("items/type"));
-  await context.sync();
-  const found = [[body, "text"], ...notes.flatMap((n) => n.items.map((note) => [note.body, "note"]))].map(([where, story]) => {
-    const hits = where.search(WILDCARDS, { matchWildcards: true });
-    hits.load("items/text");
-    return { hits, story };
-  });
-  await context.sync();
-  return found.flatMap(({ hits, story }) => hits.items.map((range) => ({ range, text: range.text, story })));
-}
-
-export async function readMarkers() {
-  return Word.run(async (context) => (await findMarkers(context)).map(({ text, story }) => ({ text, story })));
-}
-
-// Puts a citation in the place of markers. `seen`: what readMarkers gave; `jobs`: [{index, data}]. The marker goes when Word
-// has taken its citation, so nothing is lost if it doesn't: it stays as text then, as one right behind an equation may. Returns
-// the indexes of those. If the cursor is right behind a marker, it is behind the citation afterwards: the person goes on typing.
-export async function replaceMarkers(seen, jobs) {
+// Puts a citation in the place of markers. `seen`: the markers readDocument gave; `jobs`: [{index, data, runs}], what goes in, with
+// its final text, so that there is less to write afterwards (each step is one more Undo); `gone`: the indexes of those whose
+// citation is there already (`twin`). The marker goes when Word has taken its citation, so nothing is lost if it doesn't: it stays
+// as text then, as one right behind an equation may. Returns the indexes of those. If the cursor is right behind a marker, it is
+// behind the citation afterwards: the person goes on typing.
+export async function replaceMarkers(seen, jobs, gone = [], { onProgress = () => {} } = {}) {
   mustWrite();
   return Word.run(async (context) => {
-    const now = await findMarkers(context);
-    if (now.length !== seen.length || now.some((m, i) => m.text !== seen[i].text)) throw new Error(MOVED);
+    const { markers, unfinished } = await collect(context, { typed: true });
+    if (markers.length !== seen.length || markers.some((m, i) => m.text !== seen[i].text)) throw new Error(MOVED);
     const sel = context.document.getSelection();
     sel.load("text");
-    const places = jobs.map(({ index }) => now[index].range.compareLocationWith(sel));
+    const places = jobs.map(({ index }) => markers[index].range.compareLocationWith(sel));
     let typing = -1;
     try {
       await context.sync();
@@ -619,22 +699,46 @@ export async function replaceMarkers(seen, jobs) {
     return untracked(context, async () => {
       const refused = [];
       let behind = null;
-      for (const { index, data, k } of jobs.map((j, i) => ({ ...j, k: i })).sort((a, b) => b.index - a.index)) {
-        const { range } = now[index];
-        let field;
-        try { field = await addField(context, range, citationCode(data), data.properties.plainCitation, "After"); } catch (err) {
-          if (!err.refused) throw err;
-          refused.push(index);
-          continue;
+      let done = 0;
+      unfinished.forEach((f) => f.delete());
+      for (const { index, data, runs, k } of [...jobs.map((j, i) => ({ ...j, k: i })), ...gone.map((index) => ({ index }))]
+        .sort((a, b) => b.index - a.index)) {
+        const { range } = markers[index];
+        if (data) {
+          onProgress(`Turning text markers into citations: ${done += 1} of ${jobs.length}…`);
+          let made;
+          try { made = await addField(context, range, citationCode(data), runs || data.properties.plainCitation, "After"); } catch (err) {
+            if (!err.refused) throw err;
+            refused.push(index);
+            continue;
+          }
+          // If Word changed a character (a kind of space, say), the citation notes what is there, as in `check`.
+          if (made.text !== data.properties.plainCitation) {
+            data.properties.plainCitation = made.text;
+            made.field.code = citationCode(data);
+          }
+          if (k === typing) behind = made.field;
         }
         range.delete();
         await context.sync();
-        if (k === typing) behind = field;
       }
       if (behind) try { behind.select("End"); await context.sync(); } catch { /* the cursor stays where it was */ }
       return refused;
     });
   });
+}
+
+// The text markers in paragraphs that changed, by the names Word gave them (`watch`): their texts, or null if a paragraph isn't
+// there anymore or this Word can't tell. One round trip, also in a long document.
+export async function peek(paragraphs) {
+  try {
+    return await Word.run(async (context) => {
+      const all = paragraphs.map((id) => context.document.getParagraphByUniqueLocalId(id));
+      all.forEach((p) => p.load("text"));
+      await context.sync();
+      return all.flatMap((p) => p.text.match(MARKERS) || []);
+    });
+  } catch { return null; }
 }
 
 // ------------------------------------------------------------------ citations made into text (unformatted.js)
@@ -670,7 +774,7 @@ export async function writeMarkers(seen, jobs, { onProgress = () => {} } = {}) {
     let now = await collect(context);
     if (!unchanged(now.citations, holds)) throw Object.assign(new Error(MOVED), { nothingChanged: true });
     let markers;                                       // Update has to find them again, so this Word must be able to search for them
-    try { markers = (await findMarkers(context)).length; } catch (err) { throw failed(`it can't look for them: ${wordError(err)}`, true); }
+    try { ({ length: markers } = (await collect(context, { typed: true })).markers); } catch (err) { throw failed(`it can't look for them: ${wordError(err)}`, true); }
     await untracked(context, async () => {
       let done = 0;
       for (const step of steps) {
@@ -694,9 +798,9 @@ export async function writeMarkers(seen, jobs, { onProgress = () => {} } = {}) {
         }
         const gone = new Set(step.map((w) => w.index));
         const left = holds.filter((_, i) => !gone.has(i));
-        now = await collect(context);
+        now = await collect(context, { typed: true });
         markers += step.length;
-        if (!unchanged(now.citations, left) || (await findMarkers(context)).length !== markers) {
+        if (!unchanged(now.citations, left) || now.markers.length !== markers) {
           throw failed("the text isn't there as it was written", step === steps[0] && await takeBack(context, step[0], holds[step[0].index]));
         }
         holds = left;
@@ -744,18 +848,20 @@ export async function showCitation({ raw, text }) {
 }
 
 // ------------------------------------------------------------------ while the person writes (instant.js)
-// Calls `touched` whenever something in the text changes, until the function it returns is called. How it knows is in
-// `watching`, for Details: Word reports changed paragraphs since WordApi 1.6; an older one only that the cursor moved.
+// Calls `touched` whenever something in the text changes, with Word's names for the paragraphs, until the function it returns is
+// called. How it knows is in `watching`, for Details: Word reports changed paragraphs since WordApi 1.6; an older one only that
+// the cursor moved.
 let watching = "";
 export const howWatched = () => watching;
 export async function watch(touched) {
   let seen = 0;
   const say = (how) => { watching = `${how}, ${seen} so far`; };
   if (Office.context.requirements.isSetSupported("WordApi", "1.6")) {
-    const heard = async () => { seen += 1; say("changed paragraphs"); touched(); };
+    const heard = async (e) => { seen += 1; say("changed paragraphs"); touched((e && e.uniqueLocalIds) || []); };
+    const left = async () => heard();                  // a paragraph that is gone can't be read
     const events = await Word.run(async (context) => {
       const { document } = context;
-      const all = [document.onParagraphChanged, document.onParagraphAdded, document.onParagraphDeleted].map((e) => e.add(heard));
+      const all = [document.onParagraphChanged.add(heard), document.onParagraphAdded.add(heard), document.onParagraphDeleted.add(left)];
       await context.sync();
       return all;
     });
@@ -766,7 +872,7 @@ export async function watch(touched) {
     };
   }
   const type = Office.EventType.DocumentSelectionChanged;
-  const heard = () => { seen += 1; say("moves of the cursor"); touched(); };
+  const heard = () => { seen += 1; say("moves of the cursor"); touched([]); };
   Office.context.document.addHandlerAsync(type, heard);
   say("moves of the cursor");
   return async () => { watching = ""; Office.context.document.removeHandlerAsync(type, { handler: heard }); };

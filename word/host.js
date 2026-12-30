@@ -1,5 +1,6 @@
 // The add-in's own page in Word since 0.6.0. It stays out of sight: the tab's buttons start here, the work is done here
 // (session.js), and what the person has to see comes in a small window (shared/window.js).
+import { forget, howLate, later } from "../shared/clock.js?v=0.7.0";
 import { findFlorilegium } from "../shared/connection.js?v=0.7.0";
 import { createWindows } from "../shared/dialog.js?v=0.7.0";
 import { createHost, goToFlorilegium } from "../shared/host.js?v=0.7.0";
@@ -65,7 +66,8 @@ const CHOICES = [
   { value: "off", text: "Only when you click Update", about: "Insert Citation puts in a text marker, [[flor: …]], which is quick in a long document. " +
     "Update Citations and Bibliography makes the citations." },
 ];
-const instant = createInstant({ look: () => session.look(), update: async () => { await connect(); return session.refresh({ answers }); } });
+const instant = createInstant({ look: () => session.look(), peek: doc.peek, later, forget,
+  update: async () => { await connect(); return session.refresh({ answers }); } });
 let unwatch = null;
 let watchProblem = "";
 // Watches the document while Instant Formatting is on. Office starts the add-in with the document then, if it can; otherwise it
@@ -74,7 +76,7 @@ async function follow(value) {
   const on = value === "on";
   instant.set(on).catch(() => {});
   try {
-    if (on && !unwatch) unwatch = doc.watch(() => instant.touched());
+    if (on && !unwatch) unwatch = doc.watch((paragraphs) => instant.touched(paragraphs));
     else if (!on && unwatch) { const was = unwatch; unwatch = null; await (await was)(); }     // taken away once
     if (on) await unwatch;
     watchProblem = "";
@@ -118,7 +120,8 @@ async function preferences() {
     details: [`Add-in: ${ADDIN_VERSION}`, `Office: ${app} | ${platform} | ${version}`, `Page: ${location.origin}`,
       `Citations: read ${can.read ? "yes" : "no"}, write ${can.write ? "yes" : "no"}${can.why ? ` (${can.why})` : ""}`,
       ...tried.map((t) => `${t.base}: ${t.ok ? "OK" : t.error} (${t.ms} ms)`), ...(lastError ? [`Word's last error: ${lastError}`] : []),
-      ...(watched ? [`Instant Formatting watches ${watched}`] : []), ...(watchProblem ? [`Instant Formatting: ${watchProblem}`] : []),
+      ...(watched ? [`Instant Formatting watches ${watched}`, `Instant Formatting: ${[instant.times(), howLate() && `its clock rang ${howLate()}`]
+        .filter(Boolean).join("; ")}`] : []), ...(watchProblem ? [`Instant Formatting: ${watchProblem}`] : []),
       ...(doc.lastLook() ? [`At the cursor, last time: ${doc.lastLook()}`] : [])],
   };
 }

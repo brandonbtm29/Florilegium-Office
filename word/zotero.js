@@ -42,9 +42,12 @@ export function randomId(length = 8) {
 
 // ------------------------------------------------------------------ field codes
 // What kind of citation field a code is: "citation", "bibliography", "temp" (left by an insert in Zotero that was cut
-// short), "endnote" (EndNote's citations, which only EndNote reads), or null for every other field. Codes are
-// accepted without their leading space (LibreOffice drops it), and so are Mendeley Desktop's, as in Zotero.
+// short), "endnote" (EndNote's citations, which only EndNote reads), "unfinished" (what Florilegium's own citations start as, in
+// document.js: in the text only if Undo stopped there), or null for every other field. Codes are accepted without their
+// leading space (LibreOffice drops it), and so are Mendeley Desktop's, as in Zotero.
+const UNFINISHED = /^\s*QUOTE\s+"?\[\?\]/i;
 export function fieldKind(raw) {
+  if (UNFINISHED.test(raw)) return "unfinished";
   const m = /^\s*ADDIN\s+([^{]*)/.exec(String(raw || ""));
   if (!m) return null;
   const head = m[1];

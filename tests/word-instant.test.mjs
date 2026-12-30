@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createInstant, signatureOf } from "../word/instant.js";
+import { ITEM_URI, citationCode, newCitation } from "../word/zotero.js";
 
 // A document that is a line of letters (citations) and markers, a clock that only moves when told, and a list of what happened.
 // "[[X]]" is a marker that can't become a citation.
@@ -10,7 +11,7 @@ function setup({ slow = 0, ...more } = {}) {
   s.instant = createInstant({
     look: async () => {
       s.done.push("look"); s.now += slow;
-      return s.doc && { cites: s.doc.replace(/ *\[\[.\]\]/g, ""), markers: s.doc.match(/\[\[.\]\]/g) || [] };
+      return s.doc && { cites: s.doc.replace(/ *\[\[.\]\]/g, ""), markers: s.doc.match(/\[\[.\]\]/g) || [], halfway: Boolean(s.halfway) };
     },
     update: async () => {
       s.done.push("update");
@@ -102,14 +103,61 @@ test("off, it does nothing", async () => {
 test("a slow document is looked at less often", async () => {
   const s = setup({ slow: 1500 });
   await s.instant.set(true); s.told();
-  s.instant.touched(); await s.wait(14000);
+  s.instant.touched(); await s.wait(5000);
   assert.equal(s.told(), "");
   await s.wait(1000);
   assert.equal(s.told(), "look");
+  assert.equal(s.instant.times(), "the last look took 1500 ms; it waits 6000 ms after a change");
   const slower = setup({ slow: 30000 });
   await slower.instant.set(true); slower.told();
-  slower.instant.touched(); await slower.wait(60000);
+  slower.instant.touched(); await slower.wait(30000);
   assert.equal(slower.told(), "look");
+});
+
+test("in a slow document a new marker doesn't wait: what changed is read first", async () => {
+  const s = setup({ slow: 5000, peek: async (paragraphs) => { s.done.push(`peek ${paragraphs}`); return s.peeked; } });
+  await s.instant.set(true); s.told();
+  s.peeked = [];
+  s.instant.touched(["P1"]); s.instant.touched(["P2", "P1"]); await s.wait(2000);
+  assert.equal(s.told(), "peek P1,P2");                // only words
+  await s.wait(18000);
+  assert.equal(s.told(), "look");
+  s.doc = "A [[C]] B"; s.peeked = ["[[C]]"];
+  s.instant.touched(["P1"]); await s.wait(2000);
+  assert.equal(s.told(), "peek P1 look update look");
+  assert.equal(s.timers.length, 0);
+  s.doc += " [[X]]"; s.peeked = ["[[X]]"];             // one that has to stay is no news the second time
+  s.instant.touched(["P1"]); await s.wait(2000);
+  assert.equal(s.told(), "peek P1 look update look");
+  s.instant.touched(["P1"]); await s.wait(2000);
+  assert.equal(s.told(), "peek P1");
+  s.peeked = null; s.instant.touched(["P3"]); await s.wait(2000);          // a paragraph that is gone, and is forgotten
+  s.peeked = []; s.instant.touched(["P1"]); await s.wait(2000);
+  assert.equal(s.told(), "peek P1,P3 peek P1");
+});
+
+test("a marker typed while it peeked waits for its own quiet moment, and after an error it doesn't hurry", async () => {
+  let answer;
+  const s = setup({ slow: 5000, peek: () => new Promise((r) => { s.done.push("peek"); answer = r; }) });
+  await s.instant.set(true); s.told();
+  s.doc = "A [[C]] B";
+  s.instant.touched(["P1"]); await s.wait(2000);
+  s.instant.touched(["P1"]); answer(["[[C]]"]); await s.wait(0);
+  assert.equal(s.told(), "peek");
+  s.fail = true;
+  await s.wait(2000); answer(["[[C]]"]); await s.wait(0);
+  assert.equal(s.told(), "peek look update");
+  s.instant.touched(["P1"]); await s.wait(29000);
+  assert.equal(s.told(), "");
+});
+
+test("in the middle of an Undo it leaves the document alone, and looks again when it changes", async () => {
+  const s = setup();
+  await s.instant.set(true); s.told();
+  s.halfway = true; s.doc = "A [[C]] C B"; s.instant.touched(); await s.wait(9000);
+  assert.equal(s.told(), "look");
+  s.halfway = false; s.doc = "A C B"; s.instant.touched(); await s.wait(2000);
+  assert.equal(s.told(), "look update look");
 });
 
 test("while Zotero is at work it waits", async () => {
@@ -152,11 +200,18 @@ test("never at the same time as a button, and what a button did counts as seen",
 });
 
 test("what counts as a change", () => {
-  const d = (...raws) => ({ citations: raws.map((raw) => ({ raw, text: "x" })), other: { temp: 0 } });
-  const same = signatureOf(d("a", "b"), []);
-  assert.deepEqual(signatureOf({ ...d("a", "b"), citations: [{ raw: "a", text: "by hand" }, { raw: "b" }] }, []), same);
-  for (const other of [signatureOf(d("b", "a"), []), signatureOf(d("a"), []), signatureOf(d("a", "b", "b"), []),
-    signatureOf(d("a", "b"), [{ text: "[[flor: x]]" }]), signatureOf(d("a"), [{ text: "b" }])]) assert.notDeepEqual(other, same);
-  assert.equal(signatureOf({ ...d("a"), other: { temp: 1 } }, []), null);
-  assert.deepEqual(signatureOf(d(), []), { cites: "", markers: [] });
+  const code = (id, how = {}, more = {}) => citationCode(Object.assign(newCitation([{ id, uris: [ITEM_URI + id], itemData: { id } }]), more,
+    { citationItems: [{ id, uris: [ITEM_URI + id], itemData: { id, title: "x" }, ...how }] }));
+  const d = (raws, markers = [], more = {}) => signatureOf({ citations: raws.map((raw) => ({ raw, text: "x" })), other: { temp: 0 }, unfinished: 0,
+    markers: markers.map((text) => ({ text })), ...more });
+  const [a, b] = [code("RA"), code("RB")];
+  const known = d([a, b]);
+  assert.deepEqual(d([code("RA", {}, { citationID: "other" }), b]), known);              // only written differently
+  for (const other of [d([b, a]), d([a]), d([a, b, b]), d([a, b], ["[[flor: x]]"]), d([code("RA", { locator: "3" }), b]),
+    d([a, " ADDIN ZOTERO_ITEM {"])]) assert.notDeepEqual(other, known);
+  assert.equal(d([a], [], { other: { temp: 1 } }), null);
+  assert.deepEqual(d([]), { cites: "", markers: [], halfway: false });
+  assert.equal(d([a], ["[[flor: x]]"], { unfinished: 1 }).halfway, true);
+  assert.equal(d([a], [], { unfinished: 1 }).halfway, false);      // left by Undo of Insert Citation: an update takes it out
+  assert.deepEqual(d([a, b], [], { markers: [{ text: "[[flor: x]]", twin: true }] }), { ...known, halfway: true });
 });
