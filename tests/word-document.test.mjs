@@ -567,7 +567,7 @@ test("a new citation Word doesn't store is taken out again", async () => {
   word.paragraph("Text.");
   word.cursor("Text");
   word.changeText = () => "garbage";
-  await assert.rejects(session.insert(["RA"]), /taken out again\. .* right behind an equation: type a space after/);
+  await assert.rejects(session.insert(["RA"]), /taken out again\. .* right behind an equation: press the Right arrow once, type a space, then/);
   assert.equal(word.text(), "Text.\r");
   assert.deepEqual([word.fields.length, word.properties.size], [0, 0]);
 });

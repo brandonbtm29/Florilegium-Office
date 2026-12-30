@@ -29,7 +29,8 @@ Florilegium and Zotero in the same Word document.
 
 ### Changed
 
-- Word can't take a citation right behind an equation. The message now says what to do: type a space after the equation first.
+- Word can't take a citation right behind an equation. The message now says what to do: press the Right arrow once, type a space,
+  then insert the citation. You can delete the space afterwards.
 
 ## 0.6.3 - 2026-12-26
 

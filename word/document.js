@@ -504,9 +504,10 @@ async function addField(context, sel, code, text, where = "End") {
   if (!took) {
     field.delete();
     await context.sync();
-    // Seen right behind an equation in Word for Mac 16.121. A space added from here might land in the equation, so the person types it.
+    // Seen right behind an equation in Word for Mac 16.121. The cursor is in the equation then, and so is a space typed there,
+    // until the Right arrow takes it out. The space can be deleted again once the citation is there.
     throw new Error("This Word didn't store the citation as a field, so it was taken out again. Nothing else changed." +
-      (where === "End" ? " If the cursor is right behind an equation: type a space after the equation, then insert the citation again." : ""));
+      (where === "End" ? " If it goes right behind an equation: press the Right arrow once, type a space, then insert the citation again." : ""));
   }
   return field;
 }
