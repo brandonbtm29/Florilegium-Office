@@ -171,5 +171,6 @@ test("what the pane says", () => {
     ["No longer cited in this presentation: Kim 2020.", true]]);
   assert.deepEqual(statusLine({ references: 0, slides: 0, missing: [], changedMeanwhile: [] }), { text: "No citations yet.", problem: false });
   assert.equal(statusLine({ references: 1, slides: 1, missing: ["A"], changedMeanwhile: [2] }).text, "1 reference on 1 slide. Slide 2 changed " +
-    "while Refresh was running and was left alone. Click Refresh again. 1 cited reference isn't stored in this file. Open Florilegium and Refresh.");
+    "meanwhile and was left alone. Click Update Citations and References again. 1 cited reference isn't stored in this file. " +
+    "Start Florilegium, then click Update Citations and References.");
 });

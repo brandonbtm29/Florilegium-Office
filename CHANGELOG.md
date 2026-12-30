@@ -55,7 +55,8 @@ More ways to cite in Word, and citations as plain text for heavy editing. The tw
   needs Word 16.100 or later on a Mac, version 2508 or later on Windows.
 - **Instant Formatting** (new menu, also in Preferences), for each document:
   - *While You Write*: a text marker you type becomes a citation a few seconds after you stop, and the numbers follow when
-    you move or delete a citation. It asks nothing; a citation changed by hand waits for Update.
+    you move or delete a citation. It asks nothing; a citation changed by hand waits for Update. After you open a document it begins
+    with your first click on the Florilegium tab.
   - *At Each Click*: as until now. This stays the usual way.
   - *Only When You Click Update*: Insert Citation puts in a text marker, which is quick in a long document. While citations are
     text, the document is set to this by itself, and Update sets it back.
@@ -65,19 +66,25 @@ More ways to cite in Word, and citations as plain text for heavy editing. The tw
 - When Word can't put a citation where a text marker is, such as right behind an equation, that marker stays as text and the others
   still become citations. Until now the whole update stopped.
 - The cursor stays behind a text marker that becomes a citation, so you can go on typing.
+- A text marker also stays as text, and Update says why, when it has a footnote, a citation or a picture in it, or tracked changes. One in
+  the reference list is named too, because the list is written anew.
 
 ### Fixed
 
 - In a text marker, words behind a paper such as "passim" or "personal communication" were read as a page, and so was "part 3". Words
   stay words now, and "part 3", "line 4" or "note 2" are the part, the line and the note.
+- A text marker that Word made to start with a capital, `[[Flor: …]]`, is found.
+- An insert that was cut short left "[?]" in the text for good. Update takes it out and says so.
+- Update asks before it changes a citation you had changed by hand in Mendeley.
+- Edit Citation could say "This citation changed or was deleted meanwhile" when only its number had changed.
 
 ### Good to know
 
 - After a change between a style with raised numbers and another one, check the space behind a name in a sentence: it is your own
   text, so "Kim et al." and its raised number have none in between. A message reminds you when there are such citations.
-- Undo takes back what *While You Write* did in several steps, about four for a text marker. In between, the marker and its citation
-  stand side by side, and nothing is done until you go on. If you click Update then, it takes the marker out and says so. When it
-  can't tell whether the two belong together, it leaves both and says that too.
+- Undo takes back what *While You Write* did in several steps, about four for a text marker. A marker that Undo has brought back stays
+  text until you click Update. In between, the marker and its citation stand side by side. If you click Update then, it takes the marker
+  out and says so. When it can't tell whether the two belong together, it leaves both and says that too.
 
 ## 0.6.4 - 2026-12-29
 

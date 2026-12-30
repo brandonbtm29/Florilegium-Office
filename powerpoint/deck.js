@@ -390,7 +390,7 @@ async function openSlide(context, id) {
     if (await openSlideId(context) === id) { await pause(timing.settle); return; }
     await pause(timing.wait);
   }
-  throw new Error("PowerPoint didn't open the slide to update. Nothing on it was changed: click Refresh again.");
+  throw new Error("PowerPoint didn't open the slide to update. Nothing on it was changed: click Update Citations and References again.");
 }
 
 // Finds every citation again, writes its marker, rebuilds each slide's footer and the References slide. Only what

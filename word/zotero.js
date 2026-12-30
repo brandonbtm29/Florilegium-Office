@@ -45,7 +45,8 @@ export function randomId(length = 8) {
 // short), "endnote" (EndNote's citations, which only EndNote reads), "unfinished" (what Florilegium's own citations start as, in
 // document.js: in the text only if Undo stopped there), or null for every other field. Codes are accepted without their
 // leading space (LibreOffice drops it), and so are Mendeley Desktop's, as in Zotero.
-const UNFINISHED = /^\s*QUOTE\s+"?\[\?\]/i;
+// A quote of the person's own that only starts like it is theirs.
+const UNFINISHED = /^\s*QUOTE\s+"?\[\?\]"?(?:\s*\\[*#@!]\s*\w*)*\s*$/i;
 export function fieldKind(raw) {
   if (UNFINISHED.test(raw)) return "unfinished";
   const m = /^\s*ADDIN\s+([^{]*)/.exec(String(raw || ""));
@@ -72,6 +73,9 @@ export function parseCitation(raw) {
   if (data.CITATIONITEMS || data.CITATIONID) return { problem: "Word's All Caps formatting damaged its data" };
   if (!Array.isArray(data.citationItems) || !data.citationItems.length) return { problem: "it names no reference" };
   data.properties = data.properties || {};
+  // Mendeley Desktop notes a text of the person's own beside its own one.
+  const { manualFormatting, plainTextFormattedCitation } = data.mendeley || {};
+  if (manualFormatting && plainTextFormattedCitation && !data.properties.plainCitation) data.properties.plainCitation = plainTextFormattedCitation;
   for (const it of data.citationItems) {
     if (it.uri) { it.uris = [...new Set([].concat(it.uris || [], it.uri))]; delete it.uri; }
     if (typeof it.uris === "string") it.uris = [it.uris];

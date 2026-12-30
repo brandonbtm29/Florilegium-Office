@@ -5,6 +5,8 @@
 // know; other lines are left out when all went well. What was told once isn't told again after every citation, only when
 // the person asks for it (`asked`, the Update button).
 
+/* global Office */
+
 export const SLOW = 2500;                              // ms before a window says that it is still working
 
 const problem = (text) => ({ asked: true, lines: [{ text, kind: "problem" }] });
@@ -60,6 +62,13 @@ export function createHost({ windows, messageOf = (err) => (err && err.message) 
   }
 
   return { run, runFromWindow, open, tell: (text) => { progress = text; windows.tell(text); }, get busy() { return busy; } };
+}
+
+// Opens a page of the web in the browser. Office on the web has no call of its own for that.
+export function openPage(url) {
+  const { ui, requirements } = Office.context;
+  if (requirements && requirements.isSetSupported("OpenBrowserWindowApi", "1.1")) ui.openBrowserWindow(url);
+  else window.open(url, "_blank", "noopener");
 }
 
 // Asks Florilegium itself to come forward, with a paper selected if `id` is given.

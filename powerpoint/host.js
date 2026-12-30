@@ -122,7 +122,7 @@ connectRibbon({
   citeAuthorYear: () => host.run(changeMarkers("author-year"), "Changing the citations…"),
   addReferences: () => host.run(async () => { works(); await connect(); return said(await session.addReferences()); }, "Writing the References slide…"),
   preferences: () => host.open("preferences", preferences),
-  help: () => { Office.context.ui.openBrowserWindow(README); },
+  help: () => openPage(README),
 }, Promise.resolve(), { pane: false });
 
 // Started from Office's list of add-ins, this page opens as a panel. The tab has everything, so the panel closes itself.

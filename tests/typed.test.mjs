@@ -22,7 +22,7 @@ test("everything else is the person's own text", () => {
 });
 
 test("Word is asked for the same thing", () => {
-  assert.equal(WILDCARDS, String.raw`\[\[flor:[!\]]@\]\]`);
+  assert.equal(WILDCARDS, String.raw`\[\[[Ff][Ll][Oo][Rr]:[!\]]@\]\]`);           // its search minds capitals
 });
 
 test("a word that only starts like a page or a chapter is no page", () => {

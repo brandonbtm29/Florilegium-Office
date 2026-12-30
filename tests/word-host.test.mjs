@@ -151,6 +151,37 @@ test("Update with nothing to update says so; Preferences and Help", async () => 
   assert.match(office.links[0], /Florilegium-Office#readme$/);
 });
 
+test("Help on the web, where Office can't open a page itself", async () => {
+  office = installOffice({ platform: "OfficeOnline" });
+  await import(`../word/host.js?test=${round++}`);
+  const opened = [];
+  globalThis.window = { open: (url) => opened.push(url) };
+  try { await office.click("help"); } finally { delete globalThis.window; }
+  assert.match(opened[0], /Florilegium-Office#readme$/);
+  assert.equal(office.links.length, 0);
+});
+
+test("a document that starts the add-in, as those of a test version did: Update and a choice in Preferences end that", async () => {
+  await office.click("updateCitations");
+  assert.deepEqual(office.startups, []);               // a document that never did stays as it is
+  for (const button of ["updateCitations", "instantClick", "instantOn"]) {
+    office.startup = "Load";
+    await office.click(button);
+    assert.equal(office.startup, "None", button);
+  }
+  await office.click("instantOff");
+  assert.equal(office.startups.length, 3);
+});
+
+test("Florilegium was closed while the window to choose a paper was open: it says so, and asks nobody", async () => {
+  const w = await office.click("insertCitation");
+  flor.running = false;
+  const asked = flor.asked.length;
+  await w.press("insert", [A]);
+  assert.match(w.answer.error, /^Florilegium isn't running on this computer\. Start it, then try again\.$/);
+  assert.deepEqual(flor.asked.slice(asked).filter((x) => !x.endsWith("/api/status")), []);
+});
+
 test("Word for the web only reads: Insert Citation explains it", async () => {
   word = new FakeWord({ platform: "OfficeOnline" }).install();
   office = installOffice({ platform: "OfficeOnline" });
@@ -229,7 +260,7 @@ test("Instant Formatting on: a typed marker becomes a citation without a click, 
   await hurried(async () => {
     await office.click("styleNature");
     assert.equal(await office.click("instantOn"), null);
-    assert.equal(office.startup, "Load");
+    assert.deepEqual(office.startups, []);             // it doesn't ask Word to start the add-in with the document
     await typed(` [[flor: Adams #${A}]]`);
     await moment();
     assert.equal(word.text(), "Carbon sorbs it 1. Gels do too.\r\r");
@@ -243,7 +274,6 @@ test("Instant Formatting on: a typed marker becomes a citation without a click, 
     assert.deepEqual([w.data.instant.value, w.data.instant.can, w.data.instant.choices.map((c) => c.value)], ["on", true, ["on", "", "off"]]);
     assert.match(w.data.details.join("\n"), /Updating while you write watches changed paragraphs/);
     await w.press("setInstant", "off");
-    assert.equal(office.startup, "None");
     assert.equal(word.listeners.length, 0);
     w.closedByPerson();
     w = await office.click("preferences");
@@ -265,7 +295,7 @@ test("Word doesn't say when the text changes: turning it on says so", async () =
   globalThis.Office.context.document = { addHandlerAsync: () => { throw new Error("not here"); } };
   await office.click("instantOn");
   assert.match(problemOf(office.window), /Word doesn't say when the text changes.*waits for Update/);
-  assert.equal(office.startup, "none");
+  assert.deepEqual(office.startups, []);
 });
 
 test("a document that has it on is watched from the start; all to text stops it, and Update starts it again", async () => {

@@ -49,6 +49,10 @@ for everyone who has the add-in**.
   `word/document.js`). When in doubt, both stay.
 - Every write is an Undo step of its own; Office.js can't join them. An Undo can stop anywhere, so each state on the way has to be
   known: a field that is still a Quote (`unfinished`), a marker beside its citation (`twin`), a citation that says "[?]".
+- Undo steps can leave text and code of a citation that don't fit: `createOurs` in `word/plan.js` knows what Florilegium wrote for each
+  citation, so that isn't taken for a change by hand. A marker that Undo has brought back (`back`) waits for Update.
+- The add-in never starts with a document (`setStartupBehavior`): Word writes the add-in's name and version into the file then, and says "This
+  add-in is no longer available" to whoever has another version or none (seen on 2026-12-30). `startOnlyByClick` takes it back.
 - WebKit rings the timers of a page out of sight late, and later the longer it is hidden: probably why While You Write took 5 to 30
   seconds in its first hand test (Details in Preferences say how late they ring). What has to come in time uses
   `shared/clock.js`.

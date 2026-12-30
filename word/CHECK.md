@@ -96,8 +96,8 @@ The pane reads there and refuses to write. That is on purpose: setting the text 
 ## D. New in 0.7.0 (Mac, then Windows)
 
 Take the new `manifest/word.xml` first (see Install) and restart Word: **More** has *Turn All Citations into Text*,
-and **Settings** says when citations are updated. Use the document from A, with a list, in APA. On a Mac all but D12 ran on 2026-12-30, with a version from before the fixes to D2, D13, D14 and
-D19, so do these four again.
+and **Settings** says when citations are updated. Use the document from A, with a list, in APA. On a Mac all but D12 ran on 2026-12-30.
+After that much changed in how text markers, Undo and While you write work, so do D8, D9, D13 to D15 and D17 to D28 again there.
 
 | Step | Do | Look for |
 |---|---|---|
@@ -113,15 +113,22 @@ D19, so do these four again.
 | D10 | Click in one citation > More > Turn This Citation into Text. Then Undo until it is back, and Update | Only that one is text. After Undo the citation is whole and Update is content |
 | D11 | D7 in your longest document, **as a copy** | Note the number of citations and the time, there and back. Compare ten citations with the original |
 | D12 | D7, save, open the file in Google Docs, change some words, download it as .docx, open that in Word, Update | Citations again. Note whether the list is a list still or plain text now |
-| D13 | More > Settings: While you write. Type `[[flor: x #ID]]` with the ID of a paper of yours and stop. Go on typing when it changes | Two to four seconds later it is a citation; the cursor is behind it and what you type goes there. Note the time, and what the details in Settings say behind "Updating while you write": how long it looked, and how late its clock rang |
+| D13 | More > Settings: While you write. Type `[[flor: x #ID]]` with the ID of a paper of yours and stop. Go on typing when it changes | Two to four seconds later it is a citation; the cursor is behind it and what you type goes there. Note the time, and what the details in Settings say behind "Updating while you write" and "The last update" |
 | D14 | Then Undo, one at a time, and wait ten seconds after each. Then the same again, but stop with the marker and its citation side by side and click Update | Nothing changes by itself between two Undos. The marker is back after about four (more with a reference list) and stays text. Update in between leaves one citation and no marker, and says so in a window |
 | D15 | Delete a citation; cut a paragraph with one and paste it further up | The numbers follow by themselves each time |
 | D16 | Type normally for some minutes in a long document with it on | Typing doesn't stutter; nothing flashes |
-| D17 | Save, close and open the document, and type a marker **before any click on the tab** | Note whether it becomes a citation. If not: does it after the first click on the tab? |
+| D17 | While you write is on. Save, close and open the document, and type a marker **before any click on the tab**. Then click any button of the tab and type another one | Word opens the document without any message. The first marker stays text until you click Update; the second one becomes a citation by itself |
 | D18 | More > Settings: Only when you click Update. Cite twice, also In a sentence | Text markers right away, in the place of the cursor. Update makes citations of them |
 | D19 | The cursor right behind an equation: Cite, In a sentence; and in the setting of D18 a normal one | Both are refused with the steps of A31 and leave nothing behind, no name and no text marker in the equation. After the Right arrow and a space the marker goes in, and Update makes a citation of it |
 | D20 | While you write is on. A line that starts with a citation; at the end of the line above it type a text marker of the same paper. The same with Update instead of While you write, and with a space, a tab or a line break (Shift+Enter) between the two | Each time the marker becomes a citation: two citations of one paper, and nothing disappears |
 | D21 | Cite a paper with Cite. Type a text marker of the same paper right in front of it, with nothing in between, then Update | Both stay. A window says that the same citation stands right behind it, and to delete one of the two |
+| D22 | A document that an older version saved with While you write on. Open it, Update, save, close, open it again. Then a new document with While you write on, saved: open it on a computer without the add-in | The old one may say "This add-in is no longer available" the first time, not after Update. The new one opens without any message everywhere. If a message stays: rename a copy to .zip and note what is in `word/webextensions` |
+| D23 | Track Changes on. Type a text marker, delete a few letters of its name, and Update. Then accept the change, Update | It stays text, and a window says that it has tracked changes. Then it becomes a citation |
+| D24 | While you write and Track Changes on. Type a text marker and stop. Then delete a citation | Both are taken care of. Track Changes is on afterwards, and Word marks no changes at the citation it made |
+| D25 | Style Nature, While you write on, two citations further down. Type a text marker above them. When it is a citation, Undo **once**, wait ten seconds, then type another text marker somewhere else | Nothing by itself after the Undo. After the second marker all numbers are right, and Update asks nothing |
+| D26 | Type a text marker, put a footnote inside it, Update | It stays text, the footnote is still there, and a window says why |
+| D27 | While you write on. Type a text marker; when it is a citation, Undo until both stand side by side. Edit Citation, page 12, Save, then Update | One citation with the page. The marker is gone, and a window says so |
+| D28 | Insert a citation, then Undo until it says "[?]" (if it ever does), then Update | "[?]" is gone, and a window says so |
 
 ## E. The citations panel (Mac, then Windows)
 
