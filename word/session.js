@@ -66,9 +66,14 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {} }
   }
 
   // The language chosen for the document, whose style is `style`. Nature and others have one of their own (British English). That
-  // isn't a choice for the next style: Zotero doesn't write it down, but Florilegium's converter and 0.6.3 did. So while such a
-  // style is in use, the language chosen before is kept in Florilegium's part.
-  const languageOf = (d, style) => (style.default_locale ? d.extras.language : d.prefs && d.prefs.style.locale) || US;
+  // isn't a choice for the next style: Zotero doesn't write it down, but Florilegium's converter and 0.6.3 did. So the settings
+  // don't count when they name the style's own; what was chosen before is in Florilegium's part then.
+  function languageOf(d, style) {
+    const inSettings = d.prefs && d.prefs.style.locale;
+    if (inSettings && inSettings !== style.default_locale) return inSettings;
+    const { style: kept, locale, language } = d.extras;
+    return language || (kept && !kept.default_locale && locale && locale.lang) || US;
+  }
 
   // The document's style: the one it carries, if it is still the one its settings name, else from Florilegium.
   async function styleOf(d) {
@@ -77,8 +82,9 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {} }
     if (kept && kept.xml && (!address || kept.address === address)) {
       const language = languageOf(d, kept);
       const locale = d.extras.locale || null;
-      if (!base || kept.default_locale || language === (locale ? locale.lang : US)) return { style: kept, locale, language };
-      return { style: kept, locale: await fetchLocale(kept, language), language };       // Zotero has set another one since
+      // Zotero may have set another one since. American English is here; for any other, Florilegium has to run.
+      const other = !kept.default_locale && language !== (locale ? locale.lang : US) && (base || language === US);
+      return { style: kept, locale: other ? await fetchLocale(kept, language) : locale, language };
     }
     const name = styleName(address);
     if (address && !name) {
@@ -265,7 +271,7 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {} }
     refuse(d);
     const style = await fetchStyle(name);
     let old = null;
-    try { if (d.prefs && d.prefs.style.id) old = await styleOf(d); } catch { /* its old style isn't known */ }
+    try { if (d.extras.style || (d.prefs && d.prefs.style.id)) old = await styleOf(d); } catch { /* its old style isn't known */ }
     const language = old ? old.language : languageOf(d, {});
     const chosen = { style, locale: await fetchLocale(style, language), language };
     const { notes } = await formatterFor(chosen);

@@ -22,6 +22,7 @@ Florilegium and Zotero in the same Word document.
   ‘single quotes’ around titles, and Zotero offered English (UK). To put such a document right: Zotero tab > Document Preferences,
   choose English (US), then Update Citations and Bibliography.
 - **A language you choose in Zotero's Document Preferences stays.** Florilegium's next Update changed it back.
+- When a reference list with one entry got a second one, the new entry could take the style of the paragraph after the list.
 - **Edit Citation keeps "see" as you type it.** On a Mac it became "See".
 - After a style with footnotes and then one without, in a document that had no citations yet, Zotero put its first citation in a
   footnote.

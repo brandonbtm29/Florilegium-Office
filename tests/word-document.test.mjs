@@ -280,13 +280,26 @@ test("the language: a style's own isn't passed on to the next style, one chosen 
   await session.refresh();
   await session.changeStyle("apa");
   assert.deepEqual(now(), GB);
-  useStyle("apa");                                     // and changed there
-  session.connect(null);
+  word.properties.clear();                             // Word's Document Inspector takes the settings out
   await session.refresh();
-  assert.equal(settings().style.locale, "en-US", "Florilegium isn't running: Zotero's choice stays for later");
-  session.connect("https://127.0.0.1:23121");
+  assert.deepEqual(now(), GB);
+  useStyle("nature", { locale: "" });                  // another style, chosen in Zotero
+  await session.refresh();
+  await session.changeStyle("apa");
+  assert.deepEqual(now(), GB);
+
+  session.connect(null);                               // Florilegium isn't running, and the language is changed in Zotero
+  useStyle("apa", { locale: "de-DE" });
+  await session.refresh();
+  assert.deepEqual(now(), [GB[0], "de-DE"], "Zotero's choice stays for later");
+  useStyle("apa");
   await session.refresh();
   assert.deepEqual(now(), US);
+  session.connect("https://127.0.0.1:23121");
+  useStyle("nature", { locale: "de-DE" });
+  word.xmlParts = [];                                  // the Document Inspector again
+  await session.refresh();
+  assert.equal(settings().style.locale, "de-DE");
 });
 
 test("a footnote style chosen before the first citation, then one for the text: Zotero cites in the text again", async () => {
@@ -294,6 +307,14 @@ test("a footnote style chosen before the first citation, then one for the text: 
   assert.equal(settings().prefs.noteType, "1");
   await session.changeStyle("apa");
   assert.equal(settings().prefs.noteType, undefined);
+});
+
+test("citations in footnotes stay there, also when Zotero's settings are gone from the document", async () => {
+  useStyle("test-notes");
+  word.paragraph(["A", { note: [zotero("AAAA1111", PAPERS.RA, "x")] }, "."]);
+  await session.refresh();
+  word.properties.clear();
+  await assert.rejects(session.changeStyle("apa"), /puts citations in the text, and this document has them in footnotes/);
 });
 
 test("the list's indents and spacing follow every choice of a style, and are the person's in between", async () => {
@@ -391,6 +412,25 @@ test("EndNote's own indents on the entries of its list: they give way too, and o
   word.body.nodes.forEach((n) => { if (n.c === "\r") delete n.own; });
   await session.changeStyle("apa");
   assert.deepEqual(marks(), Array(5).fill({}), "nothing of its own where the style does it, so changes to the style still work");
+});
+
+test("a list from EndNote with one entry, and a paragraph mark at its end", async () => {
+  useStyle("nature");
+  const { styles } = word;
+  styles["EndNote Bibliography"] = {};
+  word.paragraph(["A", zotero("AAAA1111", PAPERS.RA, "1"), " B."]);
+  word.paragraph("x", "EndNote Bibliography").paragraph("Appendix");
+  const { nodes } = word.body;
+  const mark = nodes.filter((n) => n.c === "\r")[1];
+  mark.own = { firstLineIndent: 0 };
+  const f = { code: listCode(), story: word.body };
+  nodes.splice(nodes.indexOf(mark) - 1, 0, { t: "begin", f }, { t: "sep", f });
+  nodes.splice(nodes.indexOf(mark) + 1, 0, { t: "end", f });
+  await session.changeStyle("apa");
+  assert.equal(styles["EndNote Bibliography"].leftIndent, 36);
+  assert.deepEqual(mark.own, { firstLineIndent: -36 });
+  word.cursor("B"); await session.insert(["RB"]);
+  assert.deepEqual(word.body.nodes.filter((n) => n.c === "\r").map((n) => n.style), ["Normal", "EndNote Bibliography", "EndNote Bibliography", "Normal"]);
 });
 
 test("a citation changed by hand: asked about, then kept or replaced", async () => {

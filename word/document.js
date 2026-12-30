@@ -321,7 +321,7 @@ async function writeList(context, field, w, old, onProgress) {
   were.load("items/style");
   await context.sync();
   // Word gives no style ("") for the paragraph the list starts in, and doesn't take that back either.
-  const { style } = were.items.find((p) => p.style) || { style: "" };
+  const { style } = were.items.slice(0, entriesIn(old)).find((p) => p.style) || { style: "" };
 
   const runs = breaksFirst(w.runs);
   let missing = 0;
@@ -383,7 +383,9 @@ async function setListLayout(context, lists, layout) {
   };
   try {
     const names = ["Bibliography"];
-    if ((await paragraphs(["style"])).flat().some((p) => p.style === ENDNOTE_LIST)) names.push(ENDNOTE_LIST);
+    // Word gives no style for the paragraph a list starts in (see writeList). With only that one, it may be EndNote's.
+    const unknown = (entries) => !entries.some((p) => p.style);
+    if ((await paragraphs(["style"])).some((entries) => unknown(entries) || entries.some((p) => p.style === ENDNOTE_LIST))) names.push(ENDNOTE_LIST);
     const styles = names.map((name) => context.document.getStyles().getByNameOrNullObject(name));
     styles.forEach((style) => style.load("nameLocal"));
     await context.sync();
@@ -391,8 +393,8 @@ async function setListLayout(context, lists, layout) {
     await context.sync();
 
     for (const entries of await paragraphs(["style", ...Object.keys(wanted)])) {
-      if (!entries.some((p) => names.includes(p.style))) continue;
-      for (const p of entries.filter((x) => !x.style || names.includes(x.style))) {      // "": the first one (see writeList)
+      if (!unknown(entries) && !entries.some((p) => names.includes(p.style))) continue;
+      for (const p of entries.filter((x) => !x.style || names.includes(x.style))) {
         for (const [name, value] of Object.entries(wanted)) if (Math.abs(p[name] - value) > 0.1) p[name] = value;
       }
     }
