@@ -2,11 +2,11 @@
 // say what happened. The document, Florilegium and the style files come in from outside, so it can be tested.
 
 import {
-  itemForDocument, newPrefs, parsePrefs, prefsProperties, styleAddress, styleName, unescapeXml,
-} from "./zotero.js?v=0.6.3";
-import { makeDocumentFormatter } from "./cite.js?v=0.6.3";
-import { applyEdit, citationOf, editModel, idsToFetch, planRefresh } from "./plan.js?v=0.6.3";
-import { parseMarker } from "./typed.js?v=0.6.3";
+  itemForDocument, newPrefs, parsePrefs, prefsProperties, randomId, styleAddress, styleName, unescapeXml,
+} from "./zotero.js?v=0.6.4";
+import { makeDocumentFormatter } from "./cite.js?v=0.6.4";
+import { applyEdit, citationOf, editModel, idsToFetch, planRefresh } from "./plan.js?v=0.6.4";
+import { parseMarker } from "./typed.js?v=0.6.4";
 
 const US = "en-US";
 const some = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
@@ -65,11 +65,27 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {} }
     return { lang, xml };
   }
 
+  // The language chosen for the document, whose style is `style`. Nature and others have one of their own (British English). That
+  // isn't a choice for the next style: Zotero doesn't write it down, but Florilegium's converter and 0.6.3 did. So the settings
+  // don't count when they name the style's own; what was chosen before is in Florilegium's part then.
+  function languageOf(d, style) {
+    const inSettings = d.prefs && d.prefs.style.locale;
+    if (inSettings && inSettings !== style.default_locale) return inSettings;
+    const { style: kept, locale, language } = d.extras;
+    return language || (kept && !kept.default_locale && locale && locale.lang) || US;
+  }
+
   // The document's style: the one it carries, if it is still the one its settings name, else from Florilegium.
   async function styleOf(d) {
     const address = d.prefs ? d.prefs.style.id : "";
     const kept = d.extras.style;
-    if (kept && kept.xml && (!address || kept.address === address)) return { style: kept, locale: d.extras.locale || null };
+    if (kept && kept.xml && (!address || kept.address === address)) {
+      const language = languageOf(d, kept);
+      const locale = d.extras.locale || null;
+      // Zotero may have set another one since. American English is here; for any other, Florilegium has to run.
+      const other = !kept.default_locale && language !== (locale ? locale.lang : US) && (base || language === US);
+      return { style: kept, locale: other ? await fetchLocale(kept, language) : locale, language };
+    }
     const name = styleName(address);
     if (address && !name) {
       throw new Error("This document's style isn't in Zotero's collection, and the document doesn't carry it. Choose a style " +
@@ -92,7 +108,8 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {} }
       throw new Error(`This document's style (${name}) isn't installed in Florilegium. Add it there under More styles…, or ` +
         "choose another style here.");
     }
-    return { style, locale: await fetchLocale(style, d.prefs ? d.prefs.style.locale : "") };
+    const language = languageOf(d, style);
+    return { style, locale: await fetchLocale(style, language), language };
   }
 
   async function formatterFor({ style, locale }) {
@@ -106,23 +123,29 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {} }
     return formatters.get(key);
   }
 
-  // Zotero's settings and Florilegium's part, if they aren't in the document yet as they should be.
-  async function saveSettings(d, { style, locale }, formatter, listStyled) {
+  // Zotero's settings and Florilegium's part, if they aren't in the document yet as they should be; returns the settings.
+  // `restyle`: the person chose a style; `listStyle`: the reference list gets its layout next; `reread`: see planRefresh.
+  async function saveSettings(d, { style, locale, language }, formatter, { restyle = false, listStyle = false, reread = false } = {}) {
     const old = d.prefs || newPrefs();
-    const prefs = { ...old, prefs: { ...old.prefs, fieldType: "Field" }, style: {
+    // Zotero has to read the whole document again then (zotero.js says why).
+    const laidOut = old.style.bibliographyStyleHasBeenSet;
+    const forget = reread || old.style.id !== style.address || old.style.locale !== language || (listStyle && !laidOut);
+    const prefs = { ...old, sessionID: forget ? randomId() : old.sessionID, prefs: { ...old.prefs, fieldType: "Field" }, style: {
       id: style.address,
-      locale: locale ? locale.lang : style.default_locale || (d.prefs && d.prefs.style.locale) || US,
+      locale: language,
       hasBibliography: formatter.hasList,
-      bibliographyStyleHasBeenSet: old.style.bibliographyStyleHasBeenSet || listStyled,
+      bibliographyStyleHasBeenSet: laidOut && !restyle && !listStyle,
     } };
-    if (formatter.notes && !Number(prefs.prefs.noteType)) prefs.prefs.noteType = 1;
+    // Where Zotero puts its next citation: 0 in the text, 1 in a footnote, 2 in an endnote.
+    if (Boolean(Number(prefs.prefs.noteType)) !== formatter.notes) prefs.prefs.noteType = formatter.notes ? 1 : 0;
     const properties = prefsProperties(prefs);
-    const extras = { style, locale };
+    const extras = style.default_locale ? { style, locale, language } : { style, locale };
     const text = (list) => list.map((p) => `${p.key}=${p.value}`).sort().join("\n");
     const changes = {};
     if (text(properties) !== text(d.properties)) changes.properties = properties;
     if (JSON.stringify(extras) !== JSON.stringify(d.extras)) changes.extras = extras;
     if (Object.keys(changes).length) await doc.writeSettings(changes);
+    return prefs;
   }
 
   // ---------------------------------------------------------------- references
@@ -140,7 +163,7 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {} }
   }
 
   // ---------------------------------------------------------------- Refresh
-  async function run(d, chosen, { answers, leaveBroken }) {
+  async function run(d, chosen, { answers, leaveBroken, restyle = false }) {
     const formatter = await formatterFor(chosen);
     let known = { items: {}, retracted: [] };
     if (base) {
@@ -155,9 +178,18 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {} }
       unprinted: plan.unprinted, twins: plan.twins, retracted: known.retracted, written: 0, listsWritten: 0, odd: [], stopped: false,
     };
     if (plan.broken.length && !leaveBroken) return { ...report, stopped: true };
-    const listStyle = !(d.prefs && d.prefs.style.bibliographyStyleHasBeenSet) && plan.lists.some((l) => l.runs);
-    await saveSettings(d, chosen, formatter, listStyle);
-    return { ...report, ...(await doc.applyPlan(d, plan, { onProgress, listStyle })) };
+    // The list's indents and spacing: with its first text, and with every choice of a style. In between they are the person's to
+    // change. The settings say that they are set only once they are, so what stopped halfway is done with the list's next text.
+    const filled = Boolean(plan.layout && plan.layout.entries.length) && d.lists.length > plan.listProblems.length;
+    const listStyle = filled && (restyle ||
+      (!(d.prefs && d.prefs.style.bibliographyStyleHasBeenSet) && plan.lists.some((l) => l.runs)));
+    const prefs = await saveSettings(d, chosen, formatter, { restyle, listStyle, reread: plan.reread });
+    const { laidOut, ...done } = await doc.applyPlan(d, plan, { onProgress, listStyle });
+    if (laidOut) {
+      prefs.style.bibliographyStyleHasBeenSet = true;
+      await doc.writeSettings({ properties: prefsProperties(prefs) });
+    }
+    return { ...report, ...done };
   }
 
   // `answers`: Map of a question's name -> "keep" or "replace"; `leaveBroken`: go on although some citations can't be read.
@@ -230,7 +262,7 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {} }
         "footnote, then Insert Citation.");
     }
     await doc.insertCitation(citationOf(ids.map((id) => items[id]), d.citations));
-    await saveSettings(d, chosen, formatter, false);
+    await saveSettings(d, chosen, formatter);
     return { ...(await refresh()), edited: true };
   }
 
@@ -238,18 +270,21 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {} }
     const d = await open();
     refuse(d);
     const style = await fetchStyle(name);
-    const chosen = { style, locale: await fetchLocale(style, d.prefs ? d.prefs.style.locale : "") };
+    let old = null;
+    try { if (d.extras.style || (d.prefs && d.prefs.style.id)) old = await styleOf(d); } catch { /* its old style isn't known */ }
+    const language = old ? old.language : languageOf(d, {});
+    const chosen = { style, locale: await fetchLocale(style, language), language };
     const { notes } = await formatterFor(chosen);
     if (d.citations.length) {
       let before = notes;
-      try { before = (await formatterFor(await styleOf(d))).notes; } catch { /* its old style isn't known */ }
+      try { if (old) before = (await formatterFor(old)).notes; } catch { /* its old style can't be read */ }
       if (before !== notes || (notes && d.citations.some((c) => c.story === "text"))) {
         throw new Error(`"${style.title}" puts citations ${notes ? "in footnotes" : "in the text"}, and this document has ` +
           `them ${notes ? "in the text" : "in footnotes"}. Florilegium can't move them yet; Zotero can (Document Preferences). ` +
           "Nothing was changed.");
       }
     }
-    return run(d, chosen, { answers: new Map(), leaveBroken: false });
+    return run(d, chosen, { answers: new Map(), leaveBroken: false, restyle: true });
   }
 
   async function addList() {
@@ -259,7 +294,7 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {} }
     const formatter = await formatterFor(chosen);
     if (!formatter.hasList) throw new Error(`"${chosen.style.title}" has no reference list.`);
     await doc.insertList();
-    await saveSettings(d, chosen, formatter, false);
+    await saveSettings(d, chosen, formatter);
     return refresh();
   }
 

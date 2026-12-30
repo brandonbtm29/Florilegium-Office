@@ -108,6 +108,18 @@ test("Zotero's own ways to keep a text: dontUpdate and custom", () => {
   assert.deepEqual(plan.kept.map((k) => [k.index, k.why]), [[0, "kept"], [1, "custom"]]);
 });
 
+test("a citation whose text is kept still gets newer details: Zotero uses those of a paper's first citation", () => {
+  const cs = [cited([flor(A)], "my words", { dontUpdate: true }), cited([flor(A)], "(Adams, 2020)"), cited([flor(A)], "custom", { custom: "custom" })];
+  const library = { RA: { ...A, title: "Newer" } };
+  const plan = planRefresh({ citations: cs, lists: [list("old")], formatter: apa, library });
+  assert.deepEqual(plan.citations.map((w) => [w.index, w.runs, w.text]), [[0, undefined, "my words"], [1, undefined, "(Adams, 2020)"], [2, undefined, "custom"]]);
+  const now = plan.citations.map((w) => parseCitation(w.code).data);
+  assert.deepEqual(now.map((d) => d.citationItems[0].itemData.title), ["Newer", "Newer", "Newer"]);
+  assert.deepEqual([now[0].properties, now[2].properties], [cs[0], cs[2]].map((c) => parseCitation(c.raw).data.properties));
+  const closed = planRefresh({ citations: after(cs, plan), lists: [list(plan.lists[0].text)], formatter: apa });
+  assert.deepEqual([closed.citations, closed.lists], [[], []], "Florilegium closed: the list keeps the newer title");
+});
+
 test("a citation Zotero put off updating (dashed underline) is written again, so the underline goes", () => {
   const plan = planRefresh({ citations: [cited([flor(A)], "1", { formattedCitation: "\\uldash 1" })], formatter: nature });
   assert.deepEqual([texts(plan), plan.citations[0].before[0].u], [[[0, "1"]], true]);
@@ -131,6 +143,10 @@ test("one paper cited by Zotero and by Florilegium is one reference, and both ge
   assert.deepEqual(uris[1], ["urn:florilegium:item:RZABCD2345", "http://zotero.org/users/5/items/ABCD2345"]);
   assert.equal(parseCitation(plan.citations[0].code).data.citationItems[0].id, 17);          // Zotero's own ID stays
   assert.deepEqual(idsToFetch(cs), ["RZABCD2345", "RZZZZZ2222"]);
+  // Zotero reads only citations whose ID is new to it: with the old IDs it made two entries of the paper again (0.6.3).
+  const ids = cs.map((c, i) => [c.raw, plan.citations[i].code].map((raw) => parseCitation(raw).data.citationID));
+  assert.deepEqual(ids.map(([was, is]) => was === is), [false, false, true]);
+  assert.deepEqual([plan.reread, planRefresh({ citations: after(cs, plan), formatter: nature }).reread], [true, false]);
 });
 
 test("a later citation can show that two references are one", () => {
@@ -159,6 +175,12 @@ test("Florilegium's newer data is used and stored; a difference nobody sees writ
   const plan = planRefresh({ citations: [c], formatter: apa, library: { RA: { ...A, author: [{ family: "Adamson", given: "A." }] } } });
   assert.deepEqual(texts(plan), [[0, "(Adamson, 2020)"]]);
   assert.equal(parseCitation(plan.citations[0].code).data.citationItems[0].itemData.author[0].family, "Adamson");
+  assert.deepEqual([quiet.reread, plan.reread], [false, true]);
+  assert.notEqual(parseCitation(plan.citations[0].code).data.citationID, parseCitation(c.raw).data.citationID);
+  // Zotero has its own details of its own papers. One from a coauthor's Zotero it knows from the document; its ID tells.
+  const theirs = (id) => planRefresh({ citations: [cited([{ ...zot("ABCD2345", A), id }], "(Adams, 2020)")], formatter: apa,
+    library: { RZABCD2345: { ...A, title: "Newer" } } });
+  assert.deepEqual([17, "KxZF4zDP/t0v8m8p2"].map((id) => [theirs(id).citations.length, theirs(id).reread]), [[1, false], [1, true]]);
 });
 
 test("copies of a citation get their own IDs; the first keeps its own", () => {
@@ -227,6 +249,7 @@ test("editing a citation: what the pane shows, and the code it makes", () => {
   assert.deepEqual([data.citationItems[1].locator, data.citationItems[1].label, data.citationItems[1]["suppress-author"], data.citationItems[1].prefix],
     ["12", "chapter", true, undefined]);
   assert.deepEqual([data.properties.unsorted, data.properties.dontUpdate, data.properties.plainCitation], [true, undefined, "(old)"]);
+  assert.notEqual(data.citationID, parseCitation(c.raw).data.citationID, "with the old ID, Zotero put the removed paper back (0.6.3)");
   const plan = planRefresh({ citations: [{ raw: applyEdit(model), text: c.text, noteIndex: 0 }], formatter: apa });
   assert.deepEqual(texts(plan), [[0, "(Clark, 2021; 2020, Chapter 12)"]]);
   assert.throws(() => applyEdit({ ...model, items: [] }), /at least one/);

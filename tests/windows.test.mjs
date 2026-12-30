@@ -194,3 +194,51 @@ test("the window's page: every view the add-in opens exists, and its text can be
     assert.ok(ratio("#ffffff", set.accent) >= 4.5);
   }
 });
+
+// As much of a page as shared/window.js needs to draw its views. Returns what the tab's page does: `show` a view; and what the
+// window sent.
+async function installPage() {
+  class Node {
+    constructor(tag) { Object.assign(this, { tag, value: "", children: [], attributes: {}, heard: {} }); }
+    setAttribute(name, value) { this.attributes[name] = value; }
+    addEventListener(type, f) { (this.heard[type] ||= []).push(f); }
+    append(...some) { this.children.push(...some); }
+    replaceChildren(...some) { this.children = some; }
+    focus() {}
+    all(tag) { return this.children.flatMap((c) => (c instanceof Node ? [...(c.tag === tag ? [c] : []), ...c.all(tag)] : [])); }
+    // What the browser asks before it changes the text; false when the page said no.
+    may(inputType, data = null) {
+      const e = { type: "beforeinput", inputType, data, target: this, stopped: false, preventDefault() { this.stopped = true; } };
+      (this.heard.beforeinput || []).forEach((f) => f(e));
+      return !e.stopped;
+    }
+  }
+  const view = new Node("main");
+  const sent = [];
+  let receive = null;
+  const old = { document: globalThis.document, Office: globalThis.Office };
+  globalThis.document = { getElementById: (id) => (id === "view" ? view : null), createElement: (tag) => new Node(tag), addEventListener() {} };
+  globalThis.Office = { EventType: {}, onReady: (f) => f(), context: { ui: {
+    messageParent: (m) => sent.push(JSON.parse(m)), addHandlerAsync: (_type, f) => { receive = f; },
+  } } };
+  await import("../shared/window.js");
+  return { view, sent, show: (name, data) => receive({ message: JSON.stringify({ type: "show", view: name, data }) }),
+    remove: () => Object.assign(globalThis, old) };
+}
+
+test("Edit Citation keeps what is typed: a Mac may not make \"see\" into \"See\"", async (t) => {
+  const page = await installPage();
+  t.after(page.remove);
+  const item = { title: "Paper RA", line: "Adams 2020", label: "page", locator: "", prefix: "", suffix: "" };
+  page.show("edit", { model: { items: [item, { ...item }] }, locators: ["page", "chapter"] });
+  const fields = page.view.all("input").filter((x) => x.type === "text");
+  assert.equal(fields.length, 6);                      // number, text before, text after: for two papers
+  for (const f of fields) {
+    assert.deepEqual([f.attributes.autocorrect, f.attributes.autocapitalize, f.spellcheck, f.autocomplete], ["off", "off", false, "off"]);
+    f.value = "see Müller and Mu";
+    assert.equal(f.may("insertReplacementText", "See"), false);
+    // A letter picked by holding a key comes the same way, and so may dictation; what is typed or pasted doesn't.
+    for (const [type, text] of [["insertReplacementText", "ü"], ["insertReplacementText", "compare"], ["insertReplacementText", null],
+      ["insertText", "S"], ["insertFromPaste", "See"]]) assert.equal(f.may(type, text), true, `${type} ${text}`);
+  }
+});

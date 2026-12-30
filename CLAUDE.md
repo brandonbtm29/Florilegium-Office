@@ -36,6 +36,8 @@ for everyone who has the add-in**.
 - Also seen there: an Addin field made with `insertField` has no place for text (its result lands behind it, and the field
   object says it is in it), so `addField` makes a Quote field and changes its code, then reads the document again.
   `paragraph.style` is "" for the paragraph a list's field starts in.
+- Zotero remembers a document while it runs, by the session ID in its settings, and a citation by its ID. So a change that
+  Zotero must notice needs a new ID: the rules are at the top of `word/zotero.js`.
 
 ## Check in real PowerPoint before a release (web, Mac, Windows)
 The stand-in can't show these; do them on the web first, with several slides, and look at every slide afterwards.
