@@ -247,6 +247,7 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
     let d = await open({ typed });
     refuse(d);
     const markers = await readTyped(d);
+    const work = markers.ready.length + markers.undone.length > 0;
     // Nothing to do without citations, unless the list has papers of its own.
     const isEmpty = () => !d.citations.length && !(d.lists.length && (d.extras.listed || []).length);
     // Once no text marker is left, the document needs nothing more for the way back.
@@ -255,14 +256,14 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
       if (!typed || markers.problem || markers.left.length || !(done || before || addresses)) return;
       await keep(d, { addresses: undefined, before: undefined, ...(before ? { instant: before === AT_EACH_CLICK ? "" : before } : {}) });
     };
-    if (isEmpty() && !markers.ready.length && !markers.gone.length) {
+    if (isEmpty() && !work) {
       await settle(0);
       return { total: 0, lists: d.lists.length, other: d.other, markers: told(0, markers) };
     }
     const chosen = await styleOf(d);
-    const done = markers.ready.length || markers.gone.length || (typed && d.unfinished) ? await convertTyped(d, markers, chosen) : 0;
+    const done = work || (typed && d.unfinished) ? await convertTyped(d, markers, chosen) : 0;
     await settle(done);
-    if (done) d = await open();
+    if (work) d = await open();
     if (isEmpty()) return { total: 0, lists: d.lists.length, other: d.other, markers: told(done, markers) };
     return { ...(await run(d, chosen, { answers, leaveBroken })), markers: told(done, markers) };
   }
@@ -270,29 +271,31 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
   const refreshAfter = async (d) => ({ ...(await refresh({ typed: !isOff(d) })), edited: true });
 
   // ---------------------------------------------------------------- citations typed as text
-  // {ready: [{index, marker}], left: [{text, why}], gone: [index], items}: those whose papers Florilegium has, the others, and
-  // those whose citation is there already, after an Undo that stopped halfway. `problem`: Word didn't search for them; the
+  // {ready: [{index, marker}], left: [{text, why}], undone: [{index, text}], items}: those whose papers Florilegium has, the others,
+  // and those an Undo that stopped halfway has brought back beside their citation. `problem`: Word didn't search for them; the
   // citations are refreshed all the same.
-  const told = (done, { left, problem = "" }) => ({ done, left, ...(problem ? { problem } : {}) });
+  // No marker goes without a word: it becomes a citation, stays as text, or is named as `undone`.
+  const told = (done, { left, undone, problem = "" }) => ({ done, left, undone: undone.map((m) => m.text), ...(problem ? { problem } : {}) });
   async function readTyped({ markers: seen = [], markerProblem: problem }) {
     const left = [];
-    const gone = seen.flatMap((m, i) => (m.twin ? [i] : []));
+    const undone = seen.flatMap((m, index) => (m.twin === "undone" ? [{ index, text: m.text }] : []));
     const markers = seen.map((m) => readMarker(m.text));
     markers.forEach((m, i) => { if (!m) left.push({ text: seen[i].text, why: "a paper in it has no ID" }); });
     let items = {};
     if (markers.some(Boolean) && base) ({ items } = await fetchItems([...new Set(markers.flatMap((m) => (m ? m.papers.map((x) => x.id) : [])))]));
     const ready = [];
     markers.forEach((marker, index) => {
-      if (!marker || seen[index].twin) return;
+      if (!marker || seen[index].twin === "undone") return;
+      if (seen[index].twin) { left.push({ text: seen[index].text, why: "the same citation stands right behind it. Delete one of the two" }); return; }
       const unknown = marker.papers.filter((x) => !items[x.id]);
       if (!base) left.push({ text: seen[index].text, why: "Florilegium isn't running" });
       else if (unknown.length) left.push({ text: seen[index].text, why: `not in your library: ${unknown.map((x) => x.id).join(", ")}` });
       else ready.push({ index, marker });
     });
-    return { ready, left, gone, items, problem };
+    return { ready, left, undone, items, problem };
   }
 
-  async function convertTyped(d, { ready, left, gone, items }, chosen) {
+  async function convertTyped(d, { ready, left, undone, items }, chosen) {
     const formatter = await formatterFor(chosen);
     const { notes } = formatter;
     const seen = d.markers;
@@ -314,10 +317,10 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
       const { k } = whole[w.index];
       if (k !== undefined && w.runs) Object.assign(jobs[k], { data: w.data, runs: w.runs });
     });
-    const refused = await doc.replaceMarkers(seen, jobs, gone, { onProgress });
+    const refused = await doc.replaceMarkers(seen, jobs, undone.map((m) => m.index), { onProgress });
     left.push(...refused.map((index) => ({ text: seen[index].text, why: "Word can't put a citation there. Right behind an equation it needs " +
       "a space in between" })));
-    return jobs.length + gone.length - refused.length;
+    return jobs.length - refused.length;
   }
 
   // ---------------------------------------------------------------- citations made into text, for heavy editing, and Update makes them back
@@ -520,9 +523,13 @@ export function describe(r) {
     return out;
   }
   const other = r.other || {};
-  const { done = 0, left = [], problem = "" } = r.markers || {};
+  const { done = 0, left = [], undone = [], problem = "" } = r.markers || {};
   if (problem) say(`Word couldn't look for text markers ([[flor: …]]) this time. (${problem})`);
   if (done) say(`Turned ${some(done, "text marker")} into ${done === 1 ? "a citation" : "citations"}.`, "ok");
+  if (undone.length) {
+    say(`Undo had brought back ${some(undone.length, "text marker")} beside ${undone.length === 1 ? "its citation" : "their citations"}. ` +
+      `The ${undone.length === 1 ? "citation stays, the marker is" : "citations stay, the markers are"} gone: ${quote(undone)}.`, "problem");
+  }
   for (const m of left.slice(0, 5)) say(`Left as text, ${m.why}: ${m.text.slice(0, 80)}`, "problem");
   if (left.length > 5) say(`Left as text: ${left.length - 5} more markers.`, "problem");
   if (!r.total && r.onlyListed) {

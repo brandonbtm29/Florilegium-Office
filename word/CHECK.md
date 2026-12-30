@@ -114,12 +114,14 @@ D19, so do these four again.
 | D11 | D7 in your longest document, **as a copy** | Note the number of citations and the time, there and back. Compare ten citations with the original |
 | D12 | D7, save, open the file in Google Docs, change some words, download it as .docx, open that in Word, Update | Citations again. Note whether the list is a list still or plain text now |
 | D13 | Instant Formatting > While You Write. Type `[[flor: x #ID]]` with the ID of a paper of yours and stop. Go on typing when it changes | Two to four seconds later it is a citation; the cursor is behind it and what you type goes there. Note the time, and what Preferences > Details says behind "Instant Formatting": how long it looked, and how late its clock rang |
-| D14 | Then Undo, one at a time, and wait ten seconds after each. Then the same again, but stop with the marker and its citation side by side and click Update | Nothing changes by itself between two Undos. The marker is back after about four (more with a reference list) and stays text. Update in between leaves one citation and no marker |
+| D14 | Then Undo, one at a time, and wait ten seconds after each. Then the same again, but stop with the marker and its citation side by side and click Update | Nothing changes by itself between two Undos. The marker is back after about four (more with a reference list) and stays text. Update in between leaves one citation and no marker, and says so in a window |
 | D15 | Delete a citation; cut a paragraph with one and paste it further up | The numbers follow by themselves each time |
 | D16 | Type normally for some minutes in a long document with it on | Typing doesn't stutter; nothing flashes |
 | D17 | Save, close and open the document, and type a marker **before any click on the tab** | Note whether it becomes a citation. If not: does it after the first click on the tab? |
 | D18 | Instant Formatting > Only When You Click Update. Insert Citation twice, also In a sentence | Text markers right away, in the place of the cursor. Update makes citations of them |
 | D19 | The cursor right behind an equation: Insert Citation, In a sentence; and in the setting of D18 a normal one | Both are refused with the steps of A31 and leave nothing behind, no name and no text marker in the equation. After the Right arrow and a space the marker goes in, and Update makes a citation of it |
+| D20 | While You Write is on. A line that starts with a citation; at the end of the line above it type a text marker of the same paper. The same with Update instead of While You Write, and with a space, a tab or a line break (Shift+Enter) between the two | Each time the marker becomes a citation: two citations of one paper, and nothing disappears |
+| D21 | Cite a paper with Insert Citation. Type a text marker of the same paper right in front of it, with nothing in between, then Update | Both stay. A window says that the same citation stands right behind it, and to delete one of the two |
 
 ## If something goes wrong
 

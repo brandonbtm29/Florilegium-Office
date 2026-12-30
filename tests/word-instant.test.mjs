@@ -11,7 +11,7 @@ function setup({ slow = 0, ...more } = {}) {
   s.instant = createInstant({
     look: async () => {
       s.done.push("look"); s.now += slow;
-      return s.doc && { cites: s.doc.replace(/ *\[\[.\]\]/g, ""), markers: s.doc.match(/\[\[.\]\]/g) || [], halfway: Boolean(s.halfway) };
+      return s.doc && { cites: s.doc.replace(/ *\[\[.\]\]/g, ""), markers: s.doc.match(/\[\[.\]\]/g) || [], halfway: Boolean(s.halfway), unsure: s.unsure || [] };
     },
     update: async () => {
       s.done.push("update");
@@ -160,6 +160,20 @@ test("in the middle of an Undo it leaves the document alone, and looks again whe
   assert.equal(s.told(), "look update look");
 });
 
+test("a marker that may be there by an Undo: it waits for Update, and once Update has left it there it is in the way no longer", async () => {
+  const s = setup();
+  await s.instant.set(true); s.told();
+  s.unsure = ["[[X]]"]; s.doc = "A [[X]] B"; s.instant.touched(); await s.wait(9000);
+  s.doc = "A [[X]] B C"; s.instant.touched(); await s.wait(9000);
+  assert.equal(s.told(), "look look");
+  await s.instant.during(async () => ({ markers: { left: [{ text: "[[X]]" }] } })); s.told();
+  s.instant.touched(); await s.wait(2000);
+  assert.equal(s.told(), "look");                      // nothing new
+  s.doc = "A [[X]] B C [[D]]"; s.instant.touched(); await s.wait(2000);
+  assert.equal(s.told(), "look update look");
+  assert.equal(s.doc, "A [[X]] B C D");
+});
+
 test("while Zotero is at work it waits", async () => {
   const s = setup();
   await s.instant.set(true); s.told();
@@ -210,8 +224,9 @@ test("what counts as a change", () => {
   for (const other of [d([b, a]), d([a]), d([a, b, b]), d([a, b], ["[[flor: x]]"]), d([code("RA", { locator: "3" }), b]),
     d([a, " ADDIN ZOTERO_ITEM {"])]) assert.notDeepEqual(other, known);
   assert.equal(d([a], [], { other: { temp: 1 } }), null);
-  assert.deepEqual(d([]), { cites: "", markers: [], halfway: false });
+  assert.deepEqual(d([]), { cites: "", markers: [], halfway: false, unsure: [] });
   assert.equal(d([a], ["[[flor: x]]"], { unfinished: 1 }).halfway, true);
   assert.equal(d([a], [], { unfinished: 1 }).halfway, false);      // left by Undo of Insert Citation: an update takes it out
-  assert.deepEqual(d([a, b], [], { markers: [{ text: "[[flor: x]]", twin: true }] }), { ...known, halfway: true });
+  assert.deepEqual(d([a, b], [], { markers: [{ text: "[[flor: x]]", twin: "undone" }] }), { ...known, halfway: true });
+  assert.deepEqual(d([a, b], [], { markers: [{ text: "[[flor: x]]", twin: "unsure" }] }), { ...known, markers: ["[[flor: x]]"], unsure: ["[[flor: x]]"] });
 });

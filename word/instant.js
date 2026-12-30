@@ -15,12 +15,14 @@
 import { parseCitation } from "./zotero.js?v=0.7.0";
 
 // What decides whether there is something to do: {cites: what is cited, in order, markers: [the text of each], halfway: an Undo stopped
-// between a marker and its citation}. null while Zotero is at work (it leaves fields of its own in the text meanwhile).
+// between a marker and its citation, unsure: [the text of each marker that may be there by such an Undo]}. null while Zotero is at
+// work (it leaves fields of its own in the text meanwhile).
 // `d`: document.js's readDocument, with the markers.
 export function signatureOf(d) {
   if (d.other && d.other.temp) return null;
-  return { cites: d.citations.map((c) => cited(c.raw)).join("\n"), markers: d.markers.filter((m) => !m.twin).map((m) => m.text),
-    halfway: d.markers.some((m) => m.twin || d.unfinished > 0) };
+  const texts = (markers) => markers.map((m) => m.text);
+  return { cites: d.citations.map((c) => cited(c.raw)).join("\n"), markers: texts(d.markers.filter((m) => m.twin !== "undone")),
+    halfway: d.markers.some((m) => m.twin === "undone" || d.unfinished > 0), unsure: texts(d.markers.filter((m) => m.twin === "unsure")) };
 }
 const same = (a, b) => a.cites === b.cites && [...a.markers].sort().join("\n") === [...b.markers].sort().join("\n");
 
@@ -88,7 +90,8 @@ export function createInstant({ look, update, peek = async () => null, quiet = 2
       const now = await measured();
       failed = false;
       if (now === null) { plan(); return; }
-      if (now.halfway) return;
+      // One Update has seen, and left there, is in the way no longer.
+      if (now.halfway || (known && now.unsure.some((text) => !known.markers.includes(text)))) return;
       if (known === null || same(now, known) || (started && same(now, started))) { known = now; return; }
       const start = clock();
       const result = await update();
