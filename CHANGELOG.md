@@ -76,7 +76,8 @@ More ways to cite in Word, and citations as plain text for heavy editing. The tw
 - After a change between a style with raised numbers and another one, check the space behind a name in a sentence: it is your own
   text, so "Kim et al." and its raised number have none in between. A message reminds you when there are such citations.
 - Undo takes back what *While You Write* did in several steps, about four for a text marker. In between, the marker and its citation
-  stand side by side, and nothing is done until you go on.
+  stand side by side, and nothing is done until you go on. If you click Update then, it takes the marker out and says so. When it
+  can't tell whether the two belong together, it leaves both and says that too.
 
 ## 0.6.4 - 2026-12-29
 

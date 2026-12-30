@@ -437,12 +437,108 @@ for (const [style, parts, undos] of [["apa", ["By [[flor: x #" + B + "]]."], 4],
       await typed();
       const done = word.stories.map((s) => word.text(s)).join("");
       word.undo(k);
-      await session.refresh();
+      const there = word.stories.some((s) => word.text(s).includes("[[flor"));
+      const r = await session.refresh();
+      if (there) assert.equal(r.markers.done + r.markers.undone.length, 1);            // it became a citation, or Update says that it is gone
+      if (r.markers.undone.length) assert.match(said(r), /Undo had brought back 1 text marker beside its citation\. The citation stays, the marker is gone: "\[\[flor: x/);
       assert.equal(word.stories.map((s) => word.text(s)).join(""), done, `after ${k} of ${steps}`);
       assert.equal(cites().length, parts.length);
     }
   });
 }
+
+// ------------------------------------------------------------------ a marker beside a citation of the same paper that isn't its own
+const marker = `[[flor: Brown and Ng 2019 #${B}]]`;
+const cited = (id) => ({ code: citationCode(newCitation([{ id, uris: [ITEM_URI + id], itemData: PAPERS[id] }])), text: "(old)" });
+for (const tellsCodes of [false, true]) {
+  for (const [what, parts] of [["at the end of the line before", [[`One ${marker}`], [cited(B), " says so."]]], ["a new line in between", [[`One ${marker}\v`, cited(B), "."]]],
+    ["a tab in between", [[`${marker}\t`, cited(B)]]], ["a space in between", [[`One ${marker} `, cited(B), "."]]], ["the edge of a table cell in between", [[`${marker}\u0007`, cited(B)]]]]) {
+    test(`a marker, and then the same citation, ${what}${tellsCodes ? ", where Word tells the codes" : ""}: both are citations`, async () => {
+      word.tellsCodes = tellsCodes;
+      parts.forEach((p) => word.paragraph(p));
+      assert.deepEqual((await doc.readDocument({ typed: true })).markers.map((m) => m.twin), [""]);
+      const now = await session.look();
+      assert.deepEqual([now.markers, now.halfway, now.unsure], [[marker], false, []]);                // While You Write takes it at once
+      const r = await session.refresh({ answers: new Map() });
+      assert.deepEqual([r.markers.done, r.markers.undone, cites().length], [1, [], 2]);
+      assert.deepEqual(cites().map((f) => data(f).citationItems[0].uris[0]), [ITEM_URI + B, ITEM_URI + B]);
+      assert.doesNotMatch(word.text(), /flor/);
+    });
+  }
+
+  test(`the same with a citation Florilegium made of the same marker${tellsCodes ? ", where Word tells the codes" : ""}`, async () => {
+    word.tellsCodes = tellsCodes;
+    word.paragraph("One ").paragraph(`${marker} says so.`);
+    await session.refresh();
+    word.cursor("One "); type(marker);
+    assert.equal((await session.refresh()).markers.done, 1);
+    assert.equal(word.text(), "One (Brown & Ng, 2019)\r(Brown & Ng, 2019) says so.\r");
+    word.cursor("One "); type(`${marker} `);           // one space, and it is a citation of its own
+    assert.equal((await session.refresh()).markers.done, 1);
+    assert.equal(cites().length, 3);
+  });
+
+  test(`a marker right in front of the same citation, and nobody knows why: both stay, and Update says so${tellsCodes ? " (codes told)" : ""}`, async () => {
+    word.tellsCodes = tellsCodes;
+    word.paragraph([`One ${marker}`, cited(B), "."]).paragraph(`Two [[flor: Adams 2020 #${A}]].`);
+    const r = await session.refresh();
+    assert.deepEqual([r.markers.done, r.markers.undone, r.markers.left.map((m) => m.text)], [1, [], [marker]]);
+    assert.ok(word.text().startsWith(`One ${marker}(`), word.text());
+    assert.equal(cites().length, 2);
+    assert.match(said(r), /Left as text, the same citation stands right behind it\. Delete one of the two: \[\[flor: Brown and Ng 2019/);
+    assert.deepEqual([(await session.look()).unsure, (await session.look()).halfway], [[marker], false]);
+    word.body.nodes.splice(word.body.nodes.findIndex((n) => n.t === "begin"), word.body.nodes.findIndex((n) => n.t === "end") - word.body.nodes.findIndex((n) => n.t === "begin") + 1);
+    assert.equal((await session.refresh()).markers.done, 1);                              // the citation was deleted: the marker is one again
+    assert.equal(cites().length, 2);
+  });
+}
+
+test("Word can't tell what stands between a marker and a citation of the same: nothing is taken out", async () => {
+  word.refuseStretch = true;
+  word.paragraph([`One ${marker}`, cited(B), "."]);
+  assert.equal((await session.refresh()).markers.done, 1);
+  assert.equal(cites().length, 2);
+  word.paragraph(`Two ${marker}.`);
+  word.past = [];
+  await session.refresh();
+  while (!word.text().includes("flor")) word.undo();   // now it is one that Undo brought back, as far as anyone can tell
+  const { left, undone } = (await session.refresh()).markers;
+  assert.deepEqual([left.length, undone.length], [1, 0]);
+  assert.ok(word.text().includes(marker));
+});
+
+test("the citation beside a marker goes while Update works: the marker isn't taken out", async () => {
+  word.paragraph(`One ${marker}.`);
+  word.past = [];
+  await session.refresh();
+  while (!word.text().includes("flor")) word.undo();
+  const d = await doc.readDocument({ typed: true });
+  assert.equal(d.markers[0].twin, "undone");
+  const { nodes } = word.body;
+  nodes.splice(nodes.findIndex((n) => n.t === "begin"), nodes.findIndex((n) => n.t === "end") - nodes.findIndex((n) => n.t === "begin") + 1);
+  await assert.rejects(doc.replaceMarkers(d.markers, [], [0]), /document changed/);
+  assert.ok(word.text().includes(marker));
+  assert.equal((await session.refresh()).markers.done, 1);
+});
+
+test("Undo beside a citation that has Zotero's name for its paper: left alone, and taken out by Update", async () => {
+  await threeCitations("apa");
+  await session.unformat();
+  word.past = [];
+  await session.refresh();
+  while (!word.text().includes("[[flor: Clark")) word.undo();
+  const now = await session.look();
+  assert.equal(now.halfway, true);
+  const { total, markers } = await session.refresh();
+  assert.deepEqual([total, cites().length, markers.done + markers.undone.length > 0], [3, 3, true]);
+});
+
+test("two reference lists: both are written", async () => {
+  word.paragraph(["One ", cited(A), "."]);
+  for (const words of ["old list", "older list"]) word.paragraph([{ code: ' ADDIN ZOTERO_BIBL {"uncited":[],"omitted":[],"custom":[]} CSL_BIBLIOGRAPHY ', text: words }]);
+  await session.refresh();
+  assert.deepEqual(word.fields.filter((f) => f.code.includes("ZOTERO_BIBL")).map((f) => /^Adams, Q\. \(2020\)/.test(shown(f))), [true, true]);
+});
 
 test("Undo of Insert Citation that stopped just before the end: Update takes the rest out", async () => {
   word.paragraph(["One ", { code: citationCode(newCitation([{ id: A, uris: [ITEM_URI + A], itemData: PAPERS[A] }])), text: "[?]" }, "."]);

@@ -10,7 +10,7 @@
 // - Track Changes is paused while it writes: with it on, a field shows its old and new text together, and Zotero then
 //   takes every citation for one changed by hand.
 
-import { EXTRAS_NS, PREF_KEY, citationCode, extrasXml, fieldKind, listCode, parseExtras } from "./zotero.js?v=0.8.0";
+import { EXTRAS_NS, PREF_KEY, citationCode, extrasXml, fieldKind, listCode, parseCitation, parseExtras } from "./zotero.js?v=0.8.0";
 import { FLAGS, breaksFirst, sameText } from "./richtext.js?v=0.8.0";
 import { MARKERS, WILDCARDS } from "./typed.js?v=0.8.0";
 import { saysTheSame } from "./unformatted.js?v=0.8.0";
@@ -50,6 +50,8 @@ export function mustWrite() {
 // `headings`: also where the headings stand among them: `sections`, see `sectionsOf`.
 // `along`: more to load at the start; a function it returns runs after the first round trip.
 // Everything that can go in one round trip does: each takes a noticeable time in Word for Mac.
+// What an earlier `collect` in the same Word.run gave is of no use afterwards: once a collection is loaded again, Word doesn't know the
+// fields from the time before ("GeneralException at Document._GetObjectByReferenceId", Word for Mac 16.121).
 async function collect(context, { typed = false, headings = false, along = () => () => {} } = {}) {
   const { body } = context.document;
   body.fields.load("items/code");
@@ -189,7 +191,8 @@ export const readSettings = () => Word.run(async (context) => {
 
 // What the document holds: {citations, lists, other, properties, extras}, all plain data. `typed`: also its text `markers`,
 // [{text, story, noteIndex, before, twin}], and `markerProblem`: why Word couldn't look for them. An Undo that stopped halfway through
-// replaceMarkers leaves a marker with its citation right behind it (`twin`), or with a field that isn't one yet (`unfinished`).
+// replaceMarkers leaves a marker with its citation right behind it (`twin`, see `twins`), or with a field that isn't one yet
+// (`unfinished`).
 // `headings`: also its `sections` (sectionsOf); without them if Word can't tell.
 export async function readDocument({ typed = false, headings = false } = {}) {
   if (headings) try { return await readParts({ typed, headings }); } catch { /* once more without what it may have refused */ }
@@ -203,25 +206,38 @@ function readParts(what) {
     const { citations, lists, other, unfinished, markers, sections } = await collect(context, { ...what, along: ask });
     await twins(context, markers, citations);
     return { citations: citations.map(plain), lists: lists.map(plain), other, unfinished: unfinished.length, ...kept(),
-      markers: markers.map(({ text, story, noteIndex, before, twin }) => ({ text, story, noteIndex, before, twin: Boolean(twin) })), sections };
+      markers: markers.map(({ text, story, noteIndex, before, twin = "" }) => ({ text, story, noteIndex, before, twin })), sections };
   });
 }
 
-// Whether nothing the person can see stands between a marker and the next citation, if that says the same.
+// Markers with a citation right behind them that says the same, and nothing between the two. Their `twin` is
+//   "undone"  if replaceMarkers made that citation of this very marker, so an Undo has brought the marker back: Update takes it out
+//   "unsure"  if not: the person may have typed it there, or the add-in was started again since. Update leaves both and says so
+// A new line, a tab or the edge of a table cell between them is something: then they are two citations of the same paper.
+const madeOf = new Map();                              // the ID of a citation replaceMarkers made -> its marker
 async function twins(context, markers, citations) {
   const pairs = markers.map((m) => ({ m, next: citations[m.before] }))
-    .filter(({ m, next }) => next && next.story === m.story && next.noteIndex === m.noteIndex && saysTheSame(m.text, next.raw));
+    .filter(({ m, next }) => next && next.story === m.story && next.noteIndex === m.noteIndex && (isOf(next, m) || saysTheSame(m.text, next.raw)));
   if (!pairs.length) return;
   pairs.forEach((p) => { p.whole = p.m.range.expandTo(p.next.field.result); p.whole.load("text"); });
-  await context.sync();
+  try { await context.sync(); } catch {                // Word can't stretch a range that far, or can't tell its text
+    pairs.filter(({ m, next }) => isOf(next, m)).forEach(({ m }) => { m.twin = "unsure"; });
+    return;
+  }
   for (const { m, next, whole } of pairs) {
     const [all, marker, text] = [whole.text, m.text, next.text].map((s) => seenText(s));
-    m.twin = all.startsWith(marker) && all.endsWith(text) && /^(\s*ADDIN\b.*)?$/.test(all.slice(marker.length, all.length - text.length));
+    const between = all.slice(marker.length, all.length - text.length);
+    const code = seenText(next.raw).trimEnd();         // its first space may be missing, but one the person typed counts
+    const isNothing = between === "" || [code, code.trimStart()].includes(between.trimEnd());
+    if (!all.startsWith(marker) || !all.endsWith(text) || !isNothing) continue;
+    m.twin = isOf(next, m) ? "undone" : "unsure";
   }
 }
-// A range's text without the field marks in it, and without the field's code where Word gives that too.
+const isOf = (citation, marker) => madeOf.get((parseCitation(citation.raw).data || {}).citationID) === marker.text;
+// A range's text without the field marks in it, and without the field's code where Word gives that too. What a person sees stays:
+// the end of a paragraph, a line, a page or a table cell, a tab, a picture, a footnote's number, a hyphen that doesn't break.
 const seenText = (text, code = "") => {
-  const clean = (s) => String(s || "").replace(/[\u0000-\u001f\u200b\u200e\u200f]+/g, "");
+  const clean = (s) => String(s || "").replace(/[\u0000\u0003-\u0006\u0008\u000f-\u001d\u001f\u200b\u200e\u200f]+/g, "");
   return code ? clean(text).replace(clean(code), "") : clean(text);
 };
 
@@ -350,7 +366,9 @@ export async function applyPlan(seen, plan, { onProgress = () => {}, listStyle =
         odd.push(...wrong);
       }
 
-      for (const w of plan.lists.slice().sort((a, b) => b.index - a.index)) {
+      for (const [i, w] of plan.lists.slice().sort((a, b) => b.index - a.index).entries()) {
+        if (i) now = await collect(context);           // writeList looked the fields up again
+        if (now.lists.length !== seen.lists.length) throw new Error(MOVED);
         const { text } = seen.lists[w.index];
         const { field } = now.lists[w.index];
         unstyled = await writeList(context, field, w, text, onProgress) || unstyled;
@@ -719,15 +737,19 @@ export async function insertList() {
 
 // ------------------------------------------------------------------ citations typed as text (typed.js)
 // Puts a citation in the place of markers. `seen`: the markers readDocument gave; `jobs`: [{index, data, runs}], what goes in, with
-// its final text, so that there is less to write afterwards (each step is one more Undo); `gone`: the indexes of those whose
-// citation is there already (`twin`). The marker goes when Word has taken its citation, so nothing is lost if it doesn't: it stays
-// as text then, as one right behind an equation may. Returns the indexes of those. If the cursor is right behind a marker, it is
-// behind the citation afterwards: the person goes on typing.
+// its final text, so that there is less to write afterwards (each step is one more Undo); `gone`: the indexes of those that an Undo
+// has brought back beside their citation (`twin`). The marker goes when Word has taken its citation, so nothing is lost if it
+// doesn't: it stays as text then, as one right behind an equation may. Returns the indexes of those. If the cursor is right behind a
+// marker, it is behind the citation afterwards: the person goes on typing.
 export async function replaceMarkers(seen, jobs, gone = [], { onProgress = () => {} } = {}) {
   mustWrite();
   return Word.run(async (context) => {
-    const { markers, unfinished } = await collect(context, { typed: true });
+    const { markers, citations, unfinished } = await collect(context, { typed: true });
     if (markers.length !== seen.length || markers.some((m, i) => m.text !== seen[i].text)) throw new Error(MOVED);
+    if (gone.length) {                                 // without its citation, a marker is all there is
+      await twins(context, markers, citations);
+      if (gone.some((i) => markers[i].twin !== "undone")) throw new Error(MOVED);
+    }
     const sel = context.document.getSelection();
     sel.load("text");
     const places = jobs.map(({ index }) => markers[index].range.compareLocationWith(sel));
@@ -757,6 +779,7 @@ export async function replaceMarkers(seen, jobs, gone = [], { onProgress = () =>
             data.properties.plainCitation = made.text;
             made.field.code = citationCode(data);
           }
+          madeOf.set(data.citationID, markers[index].text);
           if (k === typing) behind = made.field;
         }
         range.delete();
@@ -811,10 +834,10 @@ export async function writeMarkers(seen, jobs, { onProgress = () => {} } = {}) {
     (isBack ? "Nothing was changed." : "Undo in Word takes the last changes back. Nothing more was written.")), { nothingChanged: isBack });
   await Word.run(async (context) => {
     let holds = seen.citations.map(plain);
-    let now = await collect(context);
+    let now;                                           // with the markers: Update has to find them again, so this Word must be able to
+    try { now = await collect(context, { typed: true }); } catch (err) { throw failed(`it can't look for them: ${wordError(err)}`, true); }
     if (!unchanged(now.citations, holds)) throw Object.assign(new Error(MOVED), { nothingChanged: true });
-    let markers;                                       // Update has to find them again, so this Word must be able to search for them
-    try { ({ length: markers } = (await collect(context, { typed: true })).markers); } catch (err) { throw failed(`it can't look for them: ${wordError(err)}`, true); }
+    let markers = now.markers.length;
     await untracked(context, async () => {
       let done = 0;
       for (const step of steps) {

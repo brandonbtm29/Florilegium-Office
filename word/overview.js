@@ -66,6 +66,7 @@ export function overviewOf(d, known = null) {
       if (!isThere) row.problems.push("A paper in this text marker isn't in your library");
       if (ref || isThere) row.papers.push({ key: paper(ref ? ref.key : `id:${p.id}`, p.id, ref ? ref.data : { title: nameIn(m.text, p.id) }).key, place: placeOf(p) });
     }
+    if (m.twin) row.problems.push("The same citation stands right behind it");
     if (!row.problems.length) row.notes.push("Text until you click Update");
     return row;
   });

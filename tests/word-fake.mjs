@@ -30,6 +30,7 @@ export class FakeWord {
     this.equation = "\u222b";                          // stands for an equation (Word for Mac 16.121): what is typed right behind it
                                                        // is in it too, and no field goes there
     this.noFieldBehind = "";                           // hook: no field goes behind these words
+    this.refuseStretch = false;                        // hook: Word doesn't make one range of two
     this.listeners = [];                               // who wants to know about changed paragraphs
     this.tellsCodes = false;                           // hook: a range's text has the codes of the fields in it
     this.past = null;                                  // [] to be able to undo: the document before each change
@@ -190,9 +191,15 @@ class Context {
 }
 
 // A proxy object: `find()` gives the real thing when the queue runs; loaded values are kept in `values`.
+// `isGone`: Word doesn't know the object anymore (see List); what was loaded from it can still be read.
 class P {
-  constructor(context, find) { this.context = context; this.findIt = find; this.values = {}; }
-  get real() { return this.findIt(); }
+  constructor(context, find) { this.context = context; this.findIt = find; this.values = {}; this.isGone = false; }
+  get real() {
+    if (this.isGone) {
+      throw Object.assign(new Error("GeneralException"), { code: "GeneralException", debugInfo: { errorLocation: "Document._GetObjectByReferenceId" } });
+    }
+    return this.findIt();
+  }
   load(what) {
     this.context.queue.push(() => {
       for (const name of String(what).split(",").map((s) => s.trim())) this.fill(name);
@@ -207,8 +214,11 @@ class P {
 class List extends P {
   constructor(context, find, make) { super(context, find); this.make = make; }
   get items() { return this.loaded("items"); }
-  load(what) {                                         // new objects every time, as in Office.js
+  // New objects every time, as in Office.js. Word forgets those from the time before (Word for Mac 16.121): whoever loads a
+  // collection twice can't use what the first time gave.
+  load(what) {
     this.context.queue.push(() => {
+      (this.values.items || []).forEach((p) => { p.isGone = true; });
       this.values.items = this.real.map((x) => this.make(this.context, () => x));
       for (const name of String(what).split(",").map((s) => s.trim().split("/")[1]).filter(Boolean)) {
         this.values.items.forEach((p) => p.fill(name));
@@ -309,7 +319,7 @@ class BodyP extends P {
     this.footnotes = new List(context, () => context.word.notes.Footnote, (c, f) => new NoteP(c, f));
     this.endnotes = new List(context, () => context.word.notes.Endnote, (c, f) => new NoteP(c, f));
   }
-  get paragraphs() { return new List(this.context, () => this.real.nodes.filter((n) => n.t === "ch" && n.c === "\r").map((mark) => ({ mark, story: this.real })), (c, f) => new ParagraphP(c, f)); }
+  get paragraphs() { return this.ps || (this.ps = new List(this.context, () => this.real.nodes.filter((n) => n.t === "ch" && n.c === "\r").map((mark) => ({ mark, story: this.real })), (c, f) => new ParagraphP(c, f))); }
   get type() { return this.loaded("type"); }
   read(name) { return this.real[name]; }
   search(pattern, options) { return searchIn(this.context, () => ({ story: this.real, i: 0, j: this.real.nodes.length }), pattern, options); }
@@ -349,7 +359,7 @@ class FieldP extends P {
   // One and the same range for as long as this object lives: it doesn't look at the field again.
   get result() {
     let range = null;
-    return this.own || (this.own = new RangeP(this.context, () => range || (range = this.real.story.result(this.real)), true, () => this.real));
+    return this.own || (this.own = new RangeP(this.context, () => { const f = this.real; return range || (range = f.story.result(f)); }, true, () => this.real));
   }
   unlink() {
     if (this.context.word.can.WordApiDesktop < 1.4) throw new Error("ApiNotFound");
@@ -384,8 +394,9 @@ class RangeP extends P {
     throw new Error(`can't load ${name}`);
   }
   get parentBody() { return new BodyP(this.context, () => this.real.story); }
-  get paragraphs() { return new List(this.context, () => this.real.story.marks(this.real).map((mark) => ({ mark, story: this.real.story })), (c, f) => new ParagraphP(c, f)); }
-  get fields() { return new List(this.context, () => { const r = this.real; return r.story.fields(r.story.at(r.a), r.story.at(r.b)); }, (c, f) => new FieldP(c, f)); }
+  // The same collection for as long as this object lives, as in Office.js.
+  get paragraphs() { return this.ps || (this.ps = new List(this.context, () => this.real.story.marks(this.real).map((mark) => ({ mark, story: this.real.story })), (c, f) => new ParagraphP(c, f))); }
+  get fields() { return this.fs || (this.fs = new List(this.context, () => { const r = this.real; return r.story.fields(r.story.at(r.a), r.story.at(r.b)); }, (c, f) => new FieldP(c, f))); }
   get font() {
     return new Proxy({}, { set: (_t, name, v) => {
       if (!FORMATS.includes(name)) throw new Error(`no font property ${name}`);
@@ -462,7 +473,7 @@ class RangeP extends P {
     return new RangeP(this.context, () => {
       const [x, y] = [this.real, other.real];
       const { story } = x;
-      if (story !== y.story) throw new Error("InvalidArgument");
+      if (story !== y.story || this.context.word.refuseStretch) throw new Error("InvalidArgument");
       return story.range(Math.min(story.at(x.a), story.at(y.a)), Math.max(story.at(x.b), story.at(y.b)));
     });
   }

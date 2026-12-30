@@ -760,7 +760,7 @@ test("text markers become citations at Refresh, numbered with the others; what i
   const r = await session.refresh();
   assert.equal(word.text(), "Old 1 and new 2.\rBoth 2,3, f = {@a, @b}, x[[1]], [[note]].\rEnd.\r");
   assert.equal(shown(word.notes.Footnote[0].story.fields()[0]), "2");
-  assert.deepEqual(r.markers, { done: 3, left: [] });
+  assert.deepEqual(r.markers, { done: 3, left: [], undone: [] });
   assert.equal(describe(r)[0].text, "Turned 3 text markers into citations.");
   assert.deepEqual(data(word.body.fields()[1]).citationItems[0].uris, [ITEM_URI + "RKMARKER00001"]);
   const again = await session.refresh();

@@ -43,6 +43,10 @@ for everyone who has the add-in**.
   `paragraph.style` is "" for the paragraph a list's field starts in.
 - And: the range that `insertText(…, "End")` is called on has the new text in it from then on, though no other range that ended
   there has. So `insertPieces` works from the last piece to the first.
+- And: whoever loads a collection again in the same `Word.run` can't use the objects it gave before ("GeneralException at
+  Document._GetObjectByReferenceId"). The stand-in does the same. So use what the last `collect` gave.
+- A text marker never goes silently: it becomes a citation, stays as text, or Update says that it took it out (`twins` in
+  `word/document.js`). When in doubt, both stay.
 - Every write is an Undo step of its own; Office.js can't join them. An Undo can stop anywhere, so each state on the way has to be
   known: a field that is still a Quote (`unfinished`), a marker beside its citation (`twin`), a citation that says "[?]".
 - WebKit rings the timers of a page out of sight late, and later the longer it is hidden: probably why While You Write took 5 to 30
