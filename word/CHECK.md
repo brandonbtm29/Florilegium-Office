@@ -38,7 +38,7 @@ New document. Type three paragraphs of a few sentences, an empty line, and a las
 | A7 | Insert one more paper near the top | All numbers and the list follow; "Appendix" is still apart |
 | A8 | Refresh, twice | "Everything was already up to date." and Undo offers nothing new |
 | A9 | Style: Nature or ACS (raised numbers), then APA | Raised numbers appear, then normal text `(Kim, 2020)` with nothing left raised; the list changes too |
-| A10 | Click in a citation > Edit citation. Page 12, text before "see", Save | `(see Kim, 2020, p. 12)` |
+| A10 | Click in a citation > Edit citation. Page 12, text before "see", Save | `(see Kim, 2020, p. 12)`. On the Mac, "see" stays lowercase while you type it, also at the space after it, and holding "u" still lets you pick "ü" |
 | A11 | Edit the citation with two papers: Down, Save. Again: Remove one, Save | The order you chose, then one paper less, also in the list |
 | A12 | Type a word **inside** a citation, Refresh | "Changed by hand" shows both texts, and the document keeps yours. Show selects it. Keep mine, Refresh: still yours, not asked again |
 | A13 | Do that to another one > Use the style's | The text of the style is back |
@@ -56,6 +56,10 @@ New document. Type three paragraphs of a few sentences, an empty line, and a las
 | A25 | Type `[[flor: x #ID]]` with the ID of a paper of yours (Florilegium: Copy as text marker), and one with a made-up ID. Refresh | The first becomes a citation with the right number. The second stays, and the pane says why. `{ }`, `[1]` and `[[note]]` elsewhere stay |
 | A26 | A document with a long reference list: change the style to APA, Nature, ACS and back | No red text in the pane; as many entries as references each time, each on its own line; no empty lines added at the end |
 | A27 | Edit Library Reference in a citation with one paper, and with two; Go to Florilegium | Florilegium comes to the front with the paper selected; for two papers a window asks which |
+| A28 | A document with a reference list: style APA, then ACS or Nature, then APA again. Then set the list's line spacing yourself (Modify Style > Bibliography) and cite one more paper | Line spacing and indents change with each style, the same as Zotero sets them (Document Preferences: another style, OK, then this one again, OK). Your own spacing stays until the next choice of a style, also after Zotero > Add/Edit Citation. With ten papers or more, note whether the entries of 1 to 9 start as far in as that of 10: a tab stop that Zotero set for another numbered style stays (Zotero > Document Preferences sets a new one) |
+| A29 | The same in a copy of a document converted from EndNote, whose list has the style "EndNote Bibliography" | Every entry has the new indents, **the first and the last one too**, and the paragraph after the list hasn't changed |
+| A30 | A cited article without an author. Style APA, then Nature, then APA again | The title is in “double quotes” again, and Zotero > Document Preferences says English (US) |
+| A31 | The cursor right behind an equation in a line of text, Insert Citation. Then press the Right arrow once, type a space and insert it again. Delete the space, Update Citations and Bibliography | The message says these steps, and nothing changed. The second time the citation is there, the equation is as it was, and the citation stays whole without the space |
 
 ## B. With Zotero (Mac and Windows)
 
@@ -74,6 +78,9 @@ Needs Zotero running and its tab in Word (Zotero > Settings > Cite > Word Proces
 | B9 | Send the document to someone else (or another computer) who doesn't have these papers. Their Zotero > Refresh | Works from the data in the document; no "item not found" |
 | B10 | Document Preferences > store citations as bookmarks. Open the pane, Refresh | The pane explains that it can't change these; nothing is changed |
 | B11 | Word File > Info (Mac: File > Properties > Custom) | `ZOTERO_PREF_1`, `_2`, …; no private notes of yours in the field codes (search for a word from one) |
+| B12 | Zotero > Refresh. Choose another style on the Florilegium tab, and **without a Refresh** Zotero > Add/Edit Citation: add a paper. The same again after going back to the first style | No "experienced an error updating your document", no `{Citation}` left in the text; the new citation is in the style you chose |
+| B13 | Zotero > Refresh. Edit Citation (Florilegium) on a citation with two papers: Remove one, Save. Then, without a Refresh, Zotero > Add/Edit Citation somewhere else | The paper you removed doesn't come back, in the text or in the list |
+| B14 | Zotero > Refresh. In Florilegium, correct the title of a cited paper that isn't in your Zotero library, Update Citations and Bibliography, then Zotero > Refresh | The list keeps the corrected title. (A paper that is in your Zotero library gets the title it has there) |
 
 ## C. Word for the web
 

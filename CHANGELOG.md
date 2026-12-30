@@ -3,6 +3,35 @@
 All notable changes to the Florilegium add-ins are listed here, newest first. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 0.6.4 - 2026-12-29
+
+Florilegium and Zotero in the same Word document.
+
+### Fixed
+
+- **Adding a citation from the Zotero tab after a style change in Florilegium.** Zotero stopped each time with "experienced an
+  error updating your document" until you clicked its Refresh, and left {Citation} in the text. It now adds the citation. If a
+  {Citation} is still in a document, delete it, or click in it and choose Add/Edit Citation on the Zotero tab.
+- **Zotero undid changes made with Florilegium.** When Zotero added its next citation, a paper removed with Edit Citation came
+  back, corrected details of a paper that isn't in your Zotero library went back to the old ones, and a paper cited with both
+  programs could be listed twice.
+- **The reference list takes the line spacing and indents of a new style.** It kept those of the first one. To put a list right
+  that has the wrong ones: choose its style once more. Your own changes to the list's style stay until you choose a style again.
+  This also works in a document converted from EndNote, where each entry has indents of its own.
+- **American English again after Nature.** Nature and other British styles left the document in British English, so APA then had
+  ‘single quotes’ around titles, and Zotero offered English (UK). To put such a document right: Zotero tab > Document Preferences,
+  choose English (US), then Update Citations and Bibliography.
+- **A language you choose in Zotero's Document Preferences stays.** Florilegium's next Update changed it back.
+- When a reference list with one entry got a second one, the new entry could take the style of the paragraph after the list.
+- **Edit Citation keeps "see" as you type it.** On a Mac it became "See".
+- After a style with footnotes and then one without, in a document that had no citations yet, Zotero put its first citation in a
+  footnote.
+
+### Changed
+
+- Word can't take a citation right behind an equation. The message now says what to do: press the Right arrow once, type a space,
+  then insert the citation. You can delete the space afterwards.
+
 ## 0.6.3 - 2026-12-26
 
 ### Fixed
