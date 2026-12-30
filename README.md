@@ -48,7 +48,7 @@ same text whose citations Florilegium and Zotero can refresh.
 Citations typed as text: `[[flor: Kim et al. 2020 #RAB12CD34E]]` becomes a citation when you click **Update Citations and Bibliography**. In
 Florilegium, right-click references > **Copy as text marker**. Several papers go in one marker with `;` between them. Put
 words in front with `|` and a page behind the ID (`[[flor: see | Kim 2020 #RAB12CD34E, p. 12]]`), and `-` before the name
-to leave out the author. Only the ID after `#` counts, and only if the paper is in your library.
+to leave out the author, or before the year to leave that out. Only the ID after `#` counts, and only if the paper is in your library.
 
 ## How it works
 

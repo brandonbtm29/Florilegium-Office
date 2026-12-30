@@ -33,6 +33,11 @@ More ways to cite in Word, and citations as plain text for heavy editing. The tw
   still become citations. Until now the whole update stopped.
 - The cursor stays behind a text marker that becomes a citation, so you can go on typing.
 
+### Fixed
+
+- In a text marker, words behind a paper such as "passim" or "personal communication" were read as a page, and so was "part 3". Words
+  stay words now, and "part 3", "line 4" or "note 2" are the part, the line and the note.
+
 ### Good to know
 
 - After a change between a style with raised numbers and another one, check the space behind a name in a sentence: it is your own
