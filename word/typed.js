@@ -13,7 +13,7 @@
 // Only the ID counts; the name and year are for people. Anything else in brackets or braces is the person's own text: a
 // marker needs "[[flor:" and an ID for every paper, and is only replaced when Florilegium knows them all.
 
-export const WILDCARDS = "\\[\\[flor:[!\\]]@\\]\\]";                    // for Word's search
+export const WILDCARDS = "\\[\\[[Ff][Ll][Oo][Rr]:[!\\]]@\\]\\]";        // for Word's search, which minds capitals
 export const MARKERS = /\[\[flor:[^[\]\r\n]+\]\]/gi;                // the same for a paragraph's text
 const MARKER = /^\[\[flor:([^[\]\r\n]+)\]\]$/i;
 const IN_ORDER = /^\s*in this order:/i;

@@ -106,6 +106,8 @@ export class FakeWord {
   }
 }
 
+const unknown = () => Object.assign(new Error("ItemNotFound"), { code: "ItemNotFound" });
+
 class Story {
   constructor(word, type) { this.word = word; this.type = type; this.nodes = []; }
 
@@ -149,10 +151,16 @@ class Story {
     this.nodes.splice(i, 0, r.a);
     return r;
   }
-  at(anchor) { return this.nodes.indexOf(anchor); }
+  // An Undo may take away what a range stands in: then Word doesn't know the range anymore.
+  at(anchor) {
+    const i = this.nodes.indexOf(anchor);
+    if (i < 0) throw unknown();
+    return i;
+  }
   place(anchor) { let n = 0; for (const x of this.nodes) { if (x === anchor) return n; if (x.t !== "a") n += 1; } return -1; }
   // An Addin field Word made itself has no place for text: what is written to its result lands behind it.
   result(f) {
+    if (!this.nodes.some((n) => n.f === f)) throw unknown();              // an Undo has taken it away
     if (!this.nodes.some((n) => n.t === "sep" && n.f === f)) {
       const i = this.nodes.findIndex((n) => n.t === "end" && n.f === f) + 1;
       return this.range(i, i);
@@ -322,15 +330,16 @@ class BodyP extends P {
   read(name) { return this.real[name]; }
   search(pattern, options) { return searchIn(this.context, () => ({ story: this.real, i: 0, j: this.real.nodes.length }), pattern, options); }
 }
-// Word's search with wildcards, as far as the add-in uses it: "\\[" is a bracket, "[!\\]]@" anything but one. It doesn't find what is in
-// an equation (Word for Mac 16.121).
+// Word's search with wildcards, as far as the add-in uses it: "\\[" is a bracket, "[Ff]" one of these, "[!\\]]@" anything but a bracket.
+// It minds capitals, and doesn't find what is in an equation (Word for Mac 16.121).
 function searchIn(context, where, pattern, { matchWildcards = false } = {}) {
-  if (!matchWildcards || pattern !== "\\[\\[flor:[!\\]]@\\]\\]") throw new Error("InvalidArgument");
+  if (!matchWildcards || !pattern.startsWith("\\[\\[") || !pattern.endsWith(":[!\\]]@\\]\\]")) throw new Error("InvalidArgument");
+  const wanted = new RegExp(pattern.replace("[!", "[^").replace("@", "+"), "g");
   return new List(context, () => {
     if (context.word.refuseSearch) throw new Error("InvalidArgument");
     const { story, i, j } = where();
     const at = story.nodes.slice(i, j).filter((n) => n.t === "ch" && !n.math);
-    return [...at.map((n) => n.c).join("").matchAll(/\[\[flor:[^\]]+\]\]/gi)].map((m) => {
+    return [...at.map((n) => n.c).join("").matchAll(wanted)].map((m) => {
       const [first, last] = [at[m.index], at[m.index + m[0].length - 1]];
       const r = story.range(story.at(first), story.at(last) + 1);
       return r;
@@ -373,6 +382,7 @@ class FieldP extends P {
     this.context.change(() => {
       const s = this.real.story;
       const a = s.nodes.findIndex((n) => n.t === "begin" && n.f === this.real);
+      if (a < 0) throw unknown();
       const b = s.nodes.findIndex((n) => n.t === "end" && n.f === this.real);
       s.nodes.splice(a, b - a + 1, ...s.nodes.slice(a, b + 1).filter((n) => n.t === "a"));
     });
@@ -390,6 +400,15 @@ class RangeP extends P {
     }
     if (name === "text") return r.story.text(r.story.at(r.a), r.story.at(r.b));
     throw new Error(`can't load ${name}`);
+  }
+  // Without what Track Changes has deleted (a letter with `gone`).
+  getReviewedText(version) {
+    if (version !== "Current") throw new Error("InvalidArgument");
+    return later(this.context, () => { const { story, a, b } = this.real; return story.nodes.slice(story.at(a), story.at(b)).filter((n) => n.t === "ch" && !n.gone).map((n) => n.c).join(""); });
+  }
+  getRange(where) {
+    if (where !== "End") throw new Error("InvalidArgument");
+    return new RangeP(this.context, () => { const { story, b } = this.real; const j = story.at(b); return story.range(j, j); });
   }
   get parentBody() { return new BodyP(this.context, () => this.real.story); }
   // The same collection for as long as this object lives, as in Office.js.
@@ -523,7 +542,9 @@ class ParagraphP extends P {
     return story.text(i, j - 1);
   }
   search(pattern, options) { return searchIn(this.context, () => this.whole(), pattern, options); }
-  getRange() { return new RangeP(this.context, () => { const { story, i, j } = this.whole(); return story.range(i, j); }); }
+  getRange(where = "Whole") {
+    return new RangeP(this.context, () => { const { story, i, j } = this.whole(); return story.range(i, where === "Start" ? i : j); });
+  }
 }
 
 for (const name of Object.keys(LAYOUT)) {

@@ -7,19 +7,21 @@ import { ITEM_URI, citationCode, newCitation } from "../word/zotero.js";
 // A document that is a line of letters (citations) and markers, a clock that only moves when told, and a list of what happened.
 // "[[X]]" is a marker that can't become a citation.
 function setup({ slow = 0, ...more } = {}) {
-  const s = { doc: "A B", now: 0, timers: [], done: [], fail: false };
+  const s = { doc: "A B", now: 0, timers: [], done: [], fail: false, back: [], halfway: [], unsure: [], zotero: 0, offline: false };
+  const cites = () => s.doc.replace(/ *\[\[.\]\]/g, "");
   s.instant = createInstant({
     look: async () => {
       s.done.push("look"); s.now += slow;
-      return s.doc && { cites: s.doc.replace(/ *\[\[.\]\]/g, ""), markers: s.doc.match(/\[\[.\]\]/g) || [], halfway: Boolean(s.halfway), unsure: s.unsure || [] };
+      return { cites: cites(), markers: s.doc.match(/\[\[.\]\]/g) || [], back: s.back, halfway: s.halfway, unsure: s.unsure, zotero: s.zotero };
     },
     update: async () => {
       s.done.push("update");
       if (s.fail) throw new Error("closed");
-      s.doc = s.doc.replace(/\[\[([^X])\]\]/g, "$1");
-      const left = (s.doc.match(/\[\[X\]\]/g) || []).map((text) => ({ text }));
+      if (!s.offline) s.doc = s.doc.replace(/\[\[([^X])\]\]/g, (all, x) => (s.back.includes(all) ? all : x));
+      const left = (s.doc.match(/\[\[.\]\]/g) || []).map((text) => ({ text, [s.again ? "again" : "offline"]: s.offline }));
+      const done = { cites: cites(), markers: { left } };
       if (s.meanwhile) { s.doc += s.meanwhile; s.meanwhile = ""; }
-      return { markers: { left } };
+      return done;
     },
     clock: () => s.now,
     later: (f, ms) => { const t = { f, at: s.now + ms }; s.timers.push(t); return t; },
@@ -44,7 +46,7 @@ test("a typed marker becomes a citation once it is quiet", async () => {
   await s.wait(1500);
   assert.equal(s.told(), "");
   await s.wait(500);
-  assert.equal(s.told(), "look update look");
+  assert.equal(s.told(), "look update");               // what it wrote it knows
   assert.equal(s.doc, "A C B");
   s.instant.touched();                                 // Word reports its own changes too
   await s.wait(2000);
@@ -58,22 +60,43 @@ test("words that change are no reason to update, citations that move are", async
   s.instant.touched(); await s.wait(2000);
   assert.equal(s.told(), "look");
   s.doc = "B A"; s.instant.touched(); await s.wait(2000);
-  assert.equal(s.told(), "look update look");
+  assert.equal(s.told(), "look update");
 });
 
 test("a marker that can't become a citation is tried once, one typed during an update is not missed", async () => {
   const s = setup();
   await s.instant.set(true); s.told();
   s.doc = "A [[X]]"; s.instant.touched(); await s.wait(2000);
-  assert.equal(s.told(), "look update look");
+  assert.equal(s.told(), "look update");
   s.instant.touched(); await s.wait(2000);
   assert.equal(s.told(), "look");
   s.doc += " B"; s.meanwhile = " [[C]]"; s.instant.touched(); await s.wait(2000);
-  assert.equal(s.told(), "look update look");
+  assert.equal(s.told(), "look update");
   assert.equal(s.doc, "A [[X]] B [[C]]");
   s.instant.touched(); await s.wait(2000);
-  assert.equal(s.told(), "look update look");
+  assert.equal(s.told(), "look update");
   assert.equal(s.doc, "A [[X]] B C");
+});
+
+test("a marker the person was still changing: it is tried again", async () => {
+  const s = setup();
+  await s.instant.set(true); s.told();
+  s.doc = "A [[C]] B"; s.offline = true; s.again = true; s.instant.touched(); await s.wait(2000);
+  assert.equal(s.told(), "look update");
+  s.offline = false; s.instant.touched(); await s.wait(4000);
+  assert.deepEqual([s.told(), s.doc], ["look update", "A C B"]);
+});
+
+test("typed while Florilegium is closed: it is tried again when something changes, also after many times", async () => {
+  const s = setup();
+  await s.instant.set(true); s.told();
+  s.offline = true; s.doc = "A [[C]] B";
+  for (let i = 0; i < 8; i += 1) { s.instant.touched(); await s.wait(30000); }
+  assert.equal(s.told(), Array(8).fill("look update").join(" "));
+  assert.match(s.instant.times(), /Florilegium isn't running/);
+  assert.equal(s.timers.length, 0);
+  s.offline = false; s.instant.touched(); await s.wait(30000);
+  assert.equal(s.doc, "A C B");
 });
 
 test("Undo stays undone", async () => {
@@ -81,12 +104,26 @@ test("Undo stays undone", async () => {
   await s.instant.set(true); s.told();
   s.doc = "A [[C]] B"; s.instant.touched(); await s.wait(2000);
   assert.equal(s.doc, "A C B"); s.told();
-  s.doc = "A [[C]] B"; s.instant.touched(); await s.wait(2000);      // Undo
+  s.back = ["[[C]]"]; s.doc = "A [[C]] B"; s.instant.touched(); await s.wait(2000);      // Undo
   assert.equal(s.told(), "look");
   s.instant.touched(); await s.wait(2000);
   assert.equal(s.told(), "look");
   s.doc = "A [[C]] B [[D]]"; s.instant.touched(); await s.wait(2000);
-  assert.equal(s.doc, "A C B D");                      // the next change counts again
+  assert.equal(s.doc, "A [[C]] B D");                  // the next one counts again, and the first stays undone
+  s.instant.touched(); await s.wait(2000); s.told();
+  s.doc = "[[C]] D"; s.instant.touched(); await s.wait(2000);
+  assert.equal(s.told(), "look update");               // as does a citation that is deleted
+});
+
+test("several markers converted at once: wherever Undo stops, it stays undone", async () => {
+  const s = setup();
+  await s.instant.set(true); s.told();
+  s.doc = "A [[C]] [[D]] B"; s.instant.touched(); await s.wait(2000);
+  assert.equal(s.doc, "A C D B"); s.told();
+  for (const [doc, back] of [["A [[C]] D B", ["[[C]]"]], ["A [[C]] [[D]] B", ["[[C]]", "[[D]]"]]]) {
+    Object.assign(s, { doc, back }); s.instant.touched(); await s.wait(9000);
+    assert.deepEqual([s.told(), s.doc], ["look", doc]);
+  }
 });
 
 test("off, it does nothing", async () => {
@@ -124,11 +161,11 @@ test("in a slow document a new marker doesn't wait: what changed is read first",
   assert.equal(s.told(), "look");
   s.doc = "A [[C]] B"; s.peeked = ["[[C]]"];
   s.instant.touched(["P1"]); await s.wait(2000);
-  assert.equal(s.told(), "peek P1 look update look");
+  assert.equal(s.told(), "peek P1 look update");
   assert.equal(s.timers.length, 0);
   s.doc += " [[X]]"; s.peeked = ["[[X]]"];             // one that has to stay is no news the second time
   s.instant.touched(["P1"]); await s.wait(2000);
-  assert.equal(s.told(), "peek P1 look update look");
+  assert.equal(s.told(), "peek P1 look update");
   s.instant.touched(["P1"]); await s.wait(2000);
   assert.equal(s.told(), "peek P1");
   s.peeked = null; s.instant.touched(["P3"]); await s.wait(2000);          // a paragraph that is gone, and is forgotten
@@ -154,33 +191,71 @@ test("a marker typed while it peeked waits for its own quiet moment, and after a
 test("in the middle of an Undo it leaves the document alone, and looks again when it changes", async () => {
   const s = setup();
   await s.instant.set(true); s.told();
-  s.halfway = true; s.doc = "A [[C]] C B"; s.instant.touched(); await s.wait(9000);
+  s.halfway = ["[[C]]"]; s.back = ["[[C]]"]; s.doc = "A [[C]] C B"; s.instant.touched(); await s.wait(9000);
   assert.equal(s.told(), "look");
-  s.halfway = false; s.doc = "A C B"; s.instant.touched(); await s.wait(2000);
-  assert.equal(s.told(), "look update look");
+  s.instant.touched(); await s.wait(9000);
+  assert.equal(s.told(), "look");
+  s.halfway = []; s.doc = "A C B"; s.instant.touched(); await s.wait(2000);
+  assert.equal(s.told(), "look update");
+});
+
+test("an Undo that stops halfway, and the person goes on writing: it works again, and leaves that place alone", async () => {
+  for (const [next, then] of [["A [[C]] C B [[D]]", "A [[C]] C B D"], ["A [[C]] C", "A [[C]] C"]]) {       // a new marker, a citation deleted
+    const s = setup();
+    await s.instant.set(true); s.told();
+    s.halfway = ["[[C]]"]; s.back = ["[[C]]"]; s.doc = "A [[C]] C B"; s.instant.touched(); await s.wait(9000);
+    s.doc = next; s.instant.touched(); await s.wait(9000);
+    assert.deepEqual([s.told(), s.doc], ["look look update", then]);
+    s.instant.touched(); await s.wait(9000);
+    assert.equal(s.told(), "look");
+  }
 });
 
 test("a marker that may be there by an Undo: it waits for Update, and once Update has left it there it is in the way no longer", async () => {
   const s = setup();
   await s.instant.set(true); s.told();
   s.unsure = ["[[X]]"]; s.doc = "A [[X]] B"; s.instant.touched(); await s.wait(9000);
-  s.doc = "A [[X]] B C"; s.instant.touched(); await s.wait(9000);
+  s.instant.touched(); await s.wait(9000);
   assert.equal(s.told(), "look look");
-  await s.instant.during(async () => ({ markers: { left: [{ text: "[[X]]" }] } })); s.told();
+  await s.instant.during(async () => ({ cites: "A B", markers: { left: [{ text: "[[X]]" }] } }));
+  assert.equal(s.told(), "");
   s.instant.touched(); await s.wait(2000);
   assert.equal(s.told(), "look");                      // nothing new
-  s.doc = "A [[X]] B C [[D]]"; s.instant.touched(); await s.wait(2000);
-  assert.equal(s.told(), "look update look");
-  assert.equal(s.doc, "A [[X]] B C D");
+  s.doc = "A [[X]] B [[D]]"; s.instant.touched(); await s.wait(2000);
+  assert.equal(s.told(), "look update");
+  assert.equal(s.doc, "A [[X]] B D");
 });
 
 test("while Zotero is at work it waits", async () => {
   const s = setup();
   await s.instant.set(true); s.told();
-  s.doc = null; s.instant.touched(); await s.wait(2000);
+  s.zotero = 1; s.instant.touched(); await s.wait(2000);
   assert.equal(s.told(), "look");
-  s.doc = "A Z B"; await s.wait(2000);                 // it looks again by itself
-  assert.equal(s.told(), "look update look");
+  s.zotero = 0; s.doc = "A Z B"; await s.wait(4000);   // it looks again by itself
+  assert.equal(s.told(), "look update");
+});
+
+test("a field Zotero left for good, in an insert that was cut short: it doesn't wait for ever, nor look for ever", async () => {
+  const s = setup();
+  s.zotero = 1;
+  await s.instant.set(true); s.told();                 // there before: it is in nobody's way
+  s.doc = "A [[C]] B"; s.instant.touched(); await s.wait(2000);
+  assert.deepEqual([s.told(), s.doc], ["look update", "A C B"]);
+  s.zotero = 2; s.doc = "A C B [[D]]"; s.instant.touched();
+  for (let i = 0; i < 20; i += 1) await s.wait(30000);
+  assert.deepEqual([s.told(), s.doc], ["look look look look look look update", "A C B D"]);
+  assert.equal(s.timers.length, 0);
+});
+
+test("an update that writes a little and fails each time doesn't go on for ever", async () => {
+  const s = setup();
+  await s.instant.set(true); s.told();
+  s.fail = true; s.doc = "A [[C]] B";
+  for (let i = 0; i < 20; i += 1) { s.instant.touched(); await s.wait(30000); }          // Word reports what it wrote
+  assert.equal(s.told().match(/update/g).length, 5);
+  assert.match(s.instant.times(), /the last one didn't work \(5\): closed/);
+  s.fail = false; s.doc = "A [[C]] B!"; s.instant.touched(); await s.wait(30000);
+  assert.equal(s.doc, "A C B!");
 });
 
 test("what fails is tried again at the next change, more and more seldom", async () => {
@@ -193,7 +268,7 @@ test("what fails is tried again at the next change, more and more seldom", async
   s.instant.touched(); await s.wait(2000);
   assert.equal(s.told(), "");
   s.fail = false; await s.wait(2000);
-  assert.equal(s.told(), "look update look");
+  assert.equal(s.told(), "look update");
 });
 
 test("never at the same time as a button, and what a button did counts as seen", async () => {
@@ -213,6 +288,17 @@ test("never at the same time as a button, and what a button did counts as seen",
   assert.equal(s.told(), "look");
 });
 
+test("a marker typed while a button works, or just before one that doesn't take markers, is new at the next look", async () => {
+  for (const result of [{ cites: "A B C", markers: { left: [] } }, { cites: "A B C" }]) {
+    const s = setup();
+    await s.instant.set(true); s.told();
+    await s.instant.during(async () => { s.doc = "A B C [[D]]"; return result; });
+    assert.equal(s.told(), "");
+    s.instant.touched(); await s.wait(2000);
+    assert.deepEqual([s.told(), s.doc], ["look update", "A B C D"]);
+  }
+});
+
 test("what counts as a change", () => {
   const code = (id, how = {}, more = {}) => citationCode(Object.assign(newCitation([{ id, uris: [ITEM_URI + id], itemData: { id } }]), more,
     { citationItems: [{ id, uris: [ITEM_URI + id], itemData: { id, title: "x" }, ...how }] }));
@@ -223,10 +309,12 @@ test("what counts as a change", () => {
   assert.deepEqual(d([code("RA", {}, { citationID: "other" }), b]), known);              // only written differently
   for (const other of [d([b, a]), d([a]), d([a, b, b]), d([a, b], ["[[flor: x]]"]), d([code("RA", { locator: "3" }), b]),
     d([a, " ADDIN ZOTERO_ITEM {"])]) assert.notDeepEqual(other, known);
-  assert.equal(d([a], [], { other: { temp: 1 } }), null);
-  assert.deepEqual(d([]), { cites: "", markers: [], halfway: false, unsure: [] });
-  assert.equal(d([a], ["[[flor: x]]"], { unfinished: 1 }).halfway, true);
-  assert.equal(d([a], [], { unfinished: 1 }).halfway, false);      // left by Undo of Insert Citation: an update takes it out
-  assert.deepEqual(d([a, b], [], { markers: [{ text: "[[flor: x]]", twin: "undone" }] }), { ...known, halfway: true });
+  assert.equal(d([a], [], { other: { temp: 1 } }).zotero, 1);
+  assert.deepEqual(d([]), { cites: "", markers: [], back: [], halfway: [], unsure: [], zotero: 0 });
+  const undone = (how) => d([a, b], [], { markers: [{ text: "[[flor: x]]", ...how }] });
+  assert.deepEqual(undone({ back: true }), { ...known, markers: ["[[flor: x]]"], back: ["[[flor: x]]"] });
+  assert.deepEqual(undone({ isHalfway: true }), { ...known, markers: ["[[flor: x]]"], halfway: ["[[flor: x]]"] });
+  assert.equal(d([a], [], { unfinished: 1 }).halfway.length, 0);   // left by Undo of Insert Citation: an update takes it out
+  assert.deepEqual(undone({ twin: "undone" }), { ...known, halfway: ["[[flor: x]]"] });
   assert.deepEqual(d([a, b], [], { markers: [{ text: "[[flor: x]]", twin: "unsure" }] }), { ...known, markers: ["[[flor: x]]"], unsure: ["[[flor: x]]"] });
 });

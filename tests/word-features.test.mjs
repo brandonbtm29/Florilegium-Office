@@ -375,6 +375,11 @@ test("another style: the space in front of a citation behind a name is the perso
   let r = await session.changeStyle("apa");
   assert.match(said(r), /Check the space in front of 1 citation behind a name/);
   assert.doesNotMatch(said(await session.refresh()), /Check the space/);
+  r = await session.changeStyle("nature");             // there never was a space
+  assert.doesNotMatch(said(r), /Check the space/);
+  await session.changeStyle("apa");
+  word.cursor("Adams"); type(" ");
+  assert.doesNotMatch(said(await session.changeStyle("apa")), /Check the space/);
   r = await session.changeStyle("nature");
   assert.match(said(r), /Check the space in front of 1 citation/);
 });
@@ -428,10 +433,10 @@ for (const [style, parts, undos] of [["apa", ["By [[flor: x #" + B + "]]."], 4],
       word.undo();
       const now = await session.look();
       const known = [before, after].some((s) => s.cites === now.cites && s.markers.join() === now.markers.join());
-      assert.ok(now.halfway || known, `${steps - left + 1}: ${word.text()}`);
+      assert.ok(now.halfway.length || known, `${steps - left + 1}: ${word.text()}`);
     }
     assert.equal(word.stories.map((s) => word.text(s)).join(""), was);
-    assert.deepEqual(await session.look(), before);
+    assert.deepEqual(await session.look(), { ...before, back: before.markers });
     // Update, wherever Undo stopped
     for (let k = 1; k <= steps; k += 1) {
       await typed();
@@ -458,7 +463,7 @@ for (const tellsCodes of [false, true]) {
       parts.forEach((p) => word.paragraph(p));
       assert.deepEqual((await doc.readDocument({ typed: true })).markers.map((m) => m.twin), [""]);
       const now = await session.look();
-      assert.deepEqual([now.markers, now.halfway, now.unsure], [[marker], false, []]);                // While You Write takes it at once
+      assert.deepEqual([now.markers, now.halfway, now.unsure], [[marker], [], []]);                   // While You Write takes it at once
       const r = await session.refresh({ answers: new Map() });
       assert.deepEqual([r.markers.done, r.markers.undone, cites().length], [1, [], 2]);
       assert.deepEqual(cites().map((f) => data(f).citationItems[0].uris[0]), [ITEM_URI + B, ITEM_URI + B]);
@@ -486,7 +491,7 @@ for (const tellsCodes of [false, true]) {
     assert.ok(word.text().startsWith(`One ${marker}(`), word.text());
     assert.equal(cites().length, 2);
     assert.match(said(r), /Left as text, the same citation stands right behind it\. Delete one of the two: \[\[flor: Brown and Ng 2019/);
-    assert.deepEqual([(await session.look()).unsure, (await session.look()).halfway], [[marker], false]);
+    assert.deepEqual([(await session.look()).unsure, (await session.look()).halfway], [[marker], []]);
     word.body.nodes.splice(word.body.nodes.findIndex((n) => n.t === "begin"), word.body.nodes.findIndex((n) => n.t === "end") - word.body.nodes.findIndex((n) => n.t === "begin") + 1);
     assert.equal((await session.refresh()).markers.done, 1);                              // the citation was deleted: the marker is one again
     assert.equal(cites().length, 2);
@@ -528,7 +533,7 @@ test("Undo beside a citation that has Zotero's name for its paper: left alone, a
   await session.refresh();
   while (!word.text().includes("[[flor: Clark")) word.undo();
   const now = await session.look();
-  assert.equal(now.halfway, true);
+  assert.equal(now.halfway.length, 1);
   const { total, markers } = await session.refresh();
   assert.deepEqual([total, cites().length, markers.done + markers.undone.length > 0], [3, 3, true]);
 });

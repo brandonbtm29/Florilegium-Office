@@ -15,9 +15,22 @@ import {
 } from "./zotero.js?v=0.7.0";
 import { FLAGS, htmlRuns, mergeRuns, plainText, rtfRuns, runsRtf, sameRuns, sameText } from "./richtext.js?v=0.7.0";
 import { inSentence, leaveOutYear, leavesOutYear, yearless } from "./shown.js?v=0.7.0";
+import { citedTheSame, readMarker } from "./typed.js?v=0.7.0";
 
 // A citation as the person knows it, to find it again after they answered a question about it.
 export const nameOfCitation = (c) => `${c.raw}\n${c.text}`;
+
+// Whether a citation (its code) cites what a text marker says.
+export function saysTheSame(text, raw) {
+  const marker = readMarker(text);
+  if (!marker) return false;
+  const { data, problem } = parseCitation(raw);
+  if (problem || marker.papers.length !== data.citationItems.length) return false;
+  return data.citationItems.every((it, i) => citedTheSame({ ...it, id: florilegiumId(it.uris || []) }, marker.papers[i]));
+}
+// Whether Undo stopped in the middle of what Florilegium wrote there: "[?]", which a new citation shows until its text is there, or
+// the citation's own text marker, which it shows until it is text (writeMarkers in document.js). Nobody changed that by hand.
+export const isHalfDone = ({ raw, text }) => text === "[?]" || saysTheSame(text, raw);
 
 // Parts of a reference's data that no style prints: a difference there is no reason to write a citation again.
 const UNPRINTED = new Set(["id", "abstract", "note", "source", "call-number", "keyword", "annote", "citation-key"]);
@@ -74,10 +87,11 @@ export function idsToFetch(citations, lists = [], listed = []) {
 // `library`: Florilegium's data by ID, for what it still knows (empty when it is closed); `answers`: Map of
 // nameOfCitation -> "keep" or "replace", for citations the person changed by hand.
 // `listed`: the papers Florilegium put only in the reference list, with their data ([{uris, itemData}], unformatted.js).
+// `ours`: what Florilegium has written into citations before (createOurs): an Undo may have stopped at one of those texts.
 // Returns {citations: [{index, code?, runs?, text}], lists: [...], questions, kept, broken, listProblems, references,
 // onlyListed, twins, unprinted, layout, reread}. An `index` counts in the `citations` or `lists` given here. `reread`: Zotero has
 // to read the whole document again (zotero.js says when).
-export function planRefresh({ citations, lists = [], formatter, library = {}, answers = new Map(), listed = [] }) {
+export function planRefresh({ citations, lists = [], formatter, library = {}, answers = new Map(), listed = [], ours = createOurs() }) {
   const { good, broken, data, listPlans, uncited, given } = prepare({ citations, lists, library, listed });
   const made = formatter.format(given, data, uncited);
   const noYears = yearless(given, data, uncited, formatter);
@@ -93,23 +107,25 @@ export function planRefresh({ citations, lists = [], formatter, library = {}, an
       usedIds.add(c.data.citationID);
       return;
     }
-    planCitation(c, runs, { answers, library, usedIds, out, noYear: noYears.has(i) });
+    planCitation(c, runs, { answers, library, usedIds, out, ours, noYear: noYears.has(i) });
   });
   listPlans.forEach((l, index) => planList(l, index, made.list, out, good.length + uncited.length));
   return out;
+}
+
+// The citations that can't be read: [{index, text, why}]. `cites`: from readReferences.
+export function unreadable(cites, library = {}) {
+  return cites.flatMap((c) => {
+    const why = c.problem || (c.items.some((it) => !it.ref.data && !library[it.ref.id]) ? "it doesn't carry its reference" : "");
+    return why ? [{ index: c.index, text: c.text, why }] : [];
+  });
 }
 
 // What the formatter needs to know of the whole document: {good: the citations that can be read, broken, data: key -> CSL-JSON,
 // uncited: the keys only the list shows, given: the citations as cite.js takes them, listPlans}.
 function prepare({ citations, lists = [], library = {}, listed = [] }) {
   const { cites, refs, find } = readReferences(citations);
-  const broken = [];
-  for (const c of cites) {
-    if (c.problem) broken.push({ index: c.index, text: c.text, why: c.problem });
-    else if (c.items.some((it) => !it.ref.data && !library[it.ref.id])) {
-      broken.push({ index: c.index, text: c.text, why: "it doesn't carry its reference" });
-    }
-  }
+  const broken = unreadable(cites, library);
   const stuck = new Set(broken.map((b) => b.index));
   const good = cites.filter((c) => !stuck.has(c.index));
 
@@ -154,7 +170,24 @@ const citeItem = (item, id) => {
 const oneLine = (item) => (/[\r\n]/.test(item.title || "")
   ? { ...item, title: item.title.replace(/\s*[\r\n]+\s*/g, " ") } : item);
 
-function planCitation(c, runs, { answers, library, usedIds, out, noYear }) {
+// The texts Florilegium has written into citations, by their IDs. Its text and its code are two steps for Undo, and an Undo of a new
+// number can stop between them: nobody changed that citation by hand, though its code says another text.
+export function createOurs() {
+  const texts = new Map();                             // ID -> Map of text -> runs
+  const learn = (id, runs) => { if (id && runs.length) texts.set(id, (texts.get(id) || new Map()).set(plainText(runs), runs)); };
+  return {
+    find: (id, text) => [...(texts.get(id) || new Map())].filter(([known]) => sameText(known, text)).map(([, runs]) => runs)[0] || null,
+    // `written`: planRefresh's citations.
+    learn(written) {
+      for (const { runs, before, data, was, isAsked } of written) {
+        if (!runs) continue;
+        [was, data.citationID].forEach((id) => { learn(id, runs); if (!isAsked) learn(id, before); });
+      }
+    },
+  };
+}
+
+function planCitation(c, runs, { answers, library, usedIds, out, ours: written, noYear }) {
   const props = c.data.properties;
   const text = plainText(runs);
   // Copying a citation in the text copies its ID too: from the second one on, it gets its own.
@@ -163,9 +196,10 @@ function planCitation(c, runs, { answers, library, usedIds, out, noYear }) {
   const ours = leavesOutYear(c.data);                  // its own text (`custom`) is Florilegium's then
   const kept = props.dontUpdate ? "kept" : props.custom && !ours ? "custom" : "";
   const data = JSON.parse(JSON.stringify(c.data));
-  // "[?]" is what a new citation shows until its text is there; Undo can stop at it.
-  const changedByHand = !kept && Boolean(props.plainCitation) && !sameText(props.plainCitation, c.text) && !sameText(text, c.text) &&
-    c.text !== "[?]";
+  const halfDone = isHalfDone(c);
+  const isOther = Boolean(props.plainCitation) && !sameText(props.plainCitation, c.text);
+  const earlier = !kept && isOther ? written.find(c.data.citationID, c.text) : null;
+  const changedByHand = !kept && isOther && !sameText(text, c.text) && !halfDone && !earlier;
   const answer = changedByHand ? answers.get(nameOfCitation(c)) : null;
   if (changedByHand && !answer) {
     out.questions.push({ index: c.index, name: nameOfCitation(c), was: props.plainCitation, now: c.text, would: text });
@@ -196,14 +230,14 @@ function planCitation(c, runs, { answers, library, usedIds, out, noYear }) {
   }
   if (again) data.citationID = randomId();
 
-  const write = { index: c.index, text: c.text };
+  const write = { index: c.index, text: c.text, was: c.data.citationID, isAsked: changedByHand };
   if (answer === "keep") Object.assign(data.properties, { dontUpdate: true, plainCitation: c.text });
   if (kept || answer === "keep") {
     out.kept.push({ index: c.index, text: c.text, would: text, why: kept || "kept" });
   } else {
     const before = rtfRuns(props.formattedCitation || "");
     const sameLook = sameRuns(before, runs) || (unformatted(before) && unformatted(runs));
-    if (!sameText(text, c.text) || !sameLook) Object.assign(write, { text, runs, before });
+    if (!sameText(text, c.text) || !sameLook) Object.assign(write, { text, runs, before: halfDone ? [] : earlier || before });
     data.properties.formattedCitation = sameRuns(before, runs) ? props.formattedCitation : runsRtf(runs);
     data.properties.plainCitation = write.runs ? text : c.text;
   }
@@ -311,7 +345,7 @@ export function editModel(raw, text) {
   const p = data.properties;
   return {
     raw, text,
-    byHand: Boolean(p.dontUpdate || (p.custom && !leavesOutYear(data)) || (p.plainCitation && !sameText(p.plainCitation, text))),
+    byHand: Boolean(p.dontUpdate || (p.custom && !leavesOutYear(data)) || (p.plainCitation && !sameText(p.plainCitation, text) && !isHalfDone({ raw, text }))),
     unsorted: Boolean(p.unsorted),
     items: data.citationItems.map((it, from) => ({ from, ...inWords(it.itemData),
       locator: it.locator || "", label: it.label || "page", prefix: it.prefix || "", suffix: it.suffix || "",

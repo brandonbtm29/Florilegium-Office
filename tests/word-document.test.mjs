@@ -714,8 +714,8 @@ test("a style chosen before the first citation is kept for it", async () => {
 test("citations without a style setting: Florilegium doesn't pick one for the whole document", async () => {
   word.paragraph(["A", zotero("AAAA1111", PAPERS.RA, "(Adams 2020)"), "."]);
   word.cursor("A");
-  await assert.rejects(session.refresh(), /Choose one under This document/);
-  await assert.rejects(session.insert(["RB"]), /Choose one under This document/);
+  await assert.rejects(session.refresh(), /Choose one with Citation Style on the Florilegium tab/);
+  await assert.rejects(session.insert(["RB"]), /Choose one with Citation Style on the Florilegium tab/);
   assert.equal(word.log.writes, 0);
   await session.changeStyle("nature");
   assert.equal(word.text(), "A1.\r");
@@ -760,7 +760,7 @@ test("text markers become citations at Refresh, numbered with the others; what i
   const r = await session.refresh();
   assert.equal(word.text(), "Old 1 and new 2.\rBoth 2,3, f = {@a, @b}, x[[1]], [[note]].\rEnd.\r");
   assert.equal(shown(word.notes.Footnote[0].story.fields()[0]), "2");
-  assert.deepEqual(r.markers, { done: 3, left: [], undone: [] });
+  assert.deepEqual(r.markers, { done: 3, left: [], undone: [], inList: [] });
   assert.equal(describe(r)[0].text, "Turned 3 text markers into citations.");
   assert.deepEqual(data(word.body.fields()[1]).citationItems[0].uris, [ITEM_URI + "RKMARKER00001"]);
   const again = await session.refresh();

@@ -40,7 +40,8 @@ without the year, or only in the reference list. To take a paper out that is onl
 
 **Convert Citations** makes text markers of all citations, or of one, for heavy editing, Track Changes or Google Docs; **Update
 Citations and Bibliography** makes them citations again. **Instant Formatting** sets for each document when that happens: while you
-write, at each click (the usual way), or only when you click Update.
+write, at each click (the usual way), or only when you click Update. After you open a document, *While You Write* begins with your first
+click on the Florilegium tab.
 
 A document with EndNote citations: choose **Library > Convert a Word document…** in Florilegium. It makes a copy with the
 same text whose citations Florilegium and Zotero can refresh.

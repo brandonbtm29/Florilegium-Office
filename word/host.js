@@ -3,7 +3,7 @@
 import { forget, howLate, later } from "../shared/clock.js?v=0.7.0";
 import { findFlorilegium } from "../shared/connection.js?v=0.7.0";
 import { createWindows } from "../shared/dialog.js?v=0.7.0";
-import { createHost, goToFlorilegium } from "../shared/host.js?v=0.7.0";
+import { createHost, goToFlorilegium, openPage } from "../shared/host.js?v=0.7.0";
 import { library } from "../shared/library.js?v=0.7.0";
 import { connectRibbon } from "../shared/ribbon.js?v=0.7.0";
 import { ADDIN_VERSION } from "../shared/version.js?v=0.7.0";
@@ -53,25 +53,25 @@ function messageOf(err) {
 }
 function told(r) {
   const { unformatted } = r;
-  const always = unformatted ? !unformatted.one || unformatted.turnsOff : !r.quiet && !r.total && !r.onlyListed;
+  const always = unformatted ? !unformatted.one || unformatted.turnsOff : r.spaces > 0 || (!r.quiet && !r.total && !r.onlyListed);
   return { lines: describe(r), questions: r.questions || [], stopped: Boolean(r.stopped), always };
 }
 
 // ------------------------------------------------------------------ Instant Formatting (instant.js)
 const CHOICES = [
   { value: "on", text: "While you write", about: "Text markers you type and citations you move or delete are updated a moment after you stop typing. " +
-    "Nothing is asked then; a citation you changed by hand waits for Update." },
+    "Nothing is asked then; a citation you changed by hand waits for Update. After you open the document it begins with your first click " +
+    "on the Florilegium tab." },
   { value: "", text: "At each click", about: "Every citation you insert or edit updates the whole document. After typing, moving or deleting, click " +
     "Update Citations and Bibliography." },
   { value: "off", text: "Only when you click Update", about: "Insert Citation puts in a text marker, [[flor: …]], which is quick in a long document. " +
     "Update Citations and Bibliography makes the citations." },
 ];
 const instant = createInstant({ look: () => session.look(), peek: doc.peek, later, forget,
-  update: async () => { await connect(); return session.refresh({ answers }); } });
+  update: async () => { await connect(); return session.refresh({ answers, meanwhile: true }); } });
 let unwatch = null;
 let watchProblem = "";
-// Watches the document while Instant Formatting is on. Office starts the add-in with the document then, if it can; otherwise it
-// starts with the first click on the tab.
+// Watches the document while Instant Formatting is on. The add-in starts with the first click on the tab (startOnlyByClick says why).
 async function follow(value) {
   const on = value === "on";
   instant.set(on).catch(() => {});
@@ -82,17 +82,21 @@ async function follow(value) {
     watchProblem = "";
   } catch (err) { unwatch = null; watchProblem = doc.wordError(err); }
 }
+async function startOnlyByClick() {
+  try { await doc.startOnlyByClick(); } catch (err) { watchProblem = `Office starts the add-in with the document: ${doc.wordError(err)}`; }
+}
 async function changeInstant(value) {
   await session.setInstant(value);
   await follow(value);
   if (value === "on" && !unwatch) {
     throw new Error(`Word doesn't say when the text changes (${watchProblem}). What you type or move waits for Update Citations and Bibliography.`);
   }
-  try { await doc.startWithDocument(value === "on"); } catch (err) { watchProblem = `Office doesn't start the add-in with the document: ${doc.wordError(err)}`; }
+  await startOnlyByClick();
 }
-// What a button does to the document: never at the same time as an update of Instant Formatting.
-const alone = (job) => () => instant.during(job);
-const setInstant = (value) => alone(() => changeInstant(value));
+// What a button does to the document: never at the same time as an update of Instant Formatting, which reads from the session's own
+// result what the document cites then. `say`: what of it goes on to the window.
+const alone = (job, say = told) => async () => say(await instant.during(job));
+const setInstant = (value) => alone(() => changeInstant(value), () => undefined);
 
 const FORMS = [
   { value: "", text: "The style's way: (Kim et al., 2020) or a number" },
@@ -122,18 +126,20 @@ async function preferences() {
       ...tried.map((t) => `${t.base}: ${t.ok ? "OK" : t.error} (${t.ms} ms)`), ...(lastError ? [`Word's last error: ${lastError}`] : []),
       ...(watched ? [`Instant Formatting watches ${watched}`, `Instant Formatting: ${[instant.times(), howLate() && `its clock rang ${howLate()}`]
         .filter(Boolean).join("; ")}`] : []), ...(watchProblem ? [`Instant Formatting: ${watchProblem}`] : []),
+      ...(session.times() ? [`The last update: ${session.times()}`] : []),
       ...(doc.lastLook() ? [`At the cursor, last time: ${doc.lastLook()}`] : [])],
   };
 }
 
-const update = (options = {}) => alone(async () => { await connect(); return { ...told(await session.refresh({ answers, ...options })), asked: true }; });
+const asked = (r) => ({ ...told(r), asked: true });
+const update = (options = {}) => alone(async () => { await connect(); await startOnlyByClick(); return session.refresh({ answers, ...options }); }, asked);
 const changeStyle = (id) => alone(async () => {
   await connect();
   if (!connection.base) throw new Error("Start Florilegium to choose another style: it has the styles.");
-  return told(await session.changeStyle(id));
+  return session.changeStyle(id);
 });
-const insert = (ids, how) => alone(async () => { await connect(); return told(await session.insert(ids, how)); });
-const unformat = (one) => alone(async () => { await connect(); return { ...told(await session.unformat({ one })), asked: true }; });
+const insert = (ids, how) => alone(async () => { await connect(); return session.insert(ids, how); });
+const unformat = (one) => alone(async () => { await connect(); return session.unformat({ one }); }, asked);
 const show = (id) => goToFlorilegium({ connection, library, id });
 
 const windows = createWindows({
@@ -141,8 +147,8 @@ const windows = createWindows({
   calls: {
     connect: async () => { await connect(); return citeData(); },
     insert: (ids, how) => host.runFromWindow(insert(ids, how)),
-    saveCitation: (model) => host.runFromWindow(alone(async () => { await connect(); return told(await session.saveCitation(model)); })),
-    takeFromList: (gone) => host.runFromWindow(alone(async () => { await connect(); return told(await session.takeFromTheList(gone)); })),
+    saveCitation: (model) => host.runFromWindow(alone(async () => { await connect(); return session.saveCitation(model); })),
+    takeFromList: (gone) => host.runFromWindow(alone(async () => { await connect(); return session.takeFromTheList(gone); })),
     setInstant: (value) => setInstant(value)(),
     changeStyle: (id) => host.runFromWindow(changeStyle(id)),
     answer: (name, choice) => { answers.set(name, choice); return host.runFromWindow(update()); },
@@ -182,7 +188,11 @@ connectRibbon({
     return insert(picked.map((r) => r.id))();
   }, "Inserting the citation…"),
   goToFlorilegium: () => host.run(async () => { await connect(); return show(""); }),
-  editCitation: () => host.open(({ view }) => view, async () => { await connect(); return { ...(await session.openAtCursor()), locators: LOCATORS }; }),
+  editCitation: () => host.open(({ view }) => view, async () => {
+    doc.mustWrite();
+    await connect();
+    return { ...(await session.openAtCursor()), locators: LOCATORS };
+  }),
   editReference: () => host.run(editReference),
   styleAcs: style("american-chemical-society"),
   styleApa: style("apa"),
@@ -196,14 +206,14 @@ connectRibbon({
     return { base, styles, current: own ? own.id : "", what: "document" };
   }),
   updateCitations: () => host.run(update(), "Working out the citations…"),
-  insertBibliography: () => host.run(alone(async () => { await connect(); return told(await session.addList()); }), "Writing the reference list…"),
+  insertBibliography: () => host.run(alone(async () => { await connect(); return session.addList(); }), "Writing the reference list…"),
   instantOn: () => host.run(setInstant("on")),
   instantClick: () => host.run(setInstant("")),
   instantOff: () => host.run(setInstant("off")),
   unformatAll: () => host.run(unformat(false), "Turning citations into text…"),
   unformatOne: () => host.run(unformat(true), "Turning the citation into text…"),
   preferences: () => host.open("preferences", preferences),
-  help: () => { Office.context.ui.openBrowserWindow(README); },
+  help: () => openPage(README),
 }, Promise.resolve(), { pane: false });
 
 // Started from Office's list of add-ins, this page opens as a panel. The tab has everything, so the panel closes itself.

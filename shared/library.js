@@ -2,6 +2,7 @@
 // Florilegium answers these only for this add-in's own site and only on 127.0.0.1.
 
 async function get(base, path, { fetchImpl = globalThis.fetch, timeoutMs = 15000, method = "GET" } = {}) {
+  if (!base) throw new Error("Florilegium isn't running on this computer. Start it, then try again.");
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
