@@ -76,7 +76,8 @@ export function createInstant({ look, update, peek = async () => null, quiet = 2
     const { cites, markers } = result || {};
     const now = cites === undefined || (!markers && !known) ? await look() : { cites };
     const left = markers ? markers.left.filter((m) => !m.offline && !m.again).map((m) => m.text) : (known || now).markers;
-    known = { cites: now.cites, markers: left };
+    // An update that has to come again (`cites: null`) still has to after a button that says nothing about the citations.
+    known = { cites: cites === undefined && known && known.cites === null ? null : now.cites, markers: left };
   }
 
   // Is there a new marker in what changed? Then there is no need to wait for the long pause.
@@ -128,6 +129,10 @@ export function createInstant({ look, update, peek = async () => null, quiet = 2
       const left = (result && result.markers && result.markers.left) || [];
       if (left.some((m) => m.offline)) fail(now, "Florilegium isn't running", true);
       else if (left.some((m) => m.again)) fail(now, "a text marker changed meanwhile");
+      else if (result && (result.odd || []).length) {  // an Undo in the middle of it, say
+        fail(now, "a citation or the list isn't as it was written");
+        known = { ...known, cites: null };
+      }
       else failed = null;
     } catch (err) { fail(now || known, (err && err.message) || String(err)); }                   // Word is busy, or refuses it
   }

@@ -3,8 +3,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as doc from "../word/document.js?v=0.8.0";
-import { overviewOf, rowOf, sift } from "../word/overview.js?v=0.8.0";
+import { overviewOf, rowAgain, rowOf, sift } from "../word/overview.js?v=0.8.0";
 import { createPanel } from "../word/panel.js?v=0.8.0";
+import { createOurs } from "../word/plan.js?v=0.8.0";
 import { EMPTY_LIST, ITEM_URI, citationCode, listCode } from "../word/zotero.js?v=0.8.0";
 import { FakeWord } from "./word-fake.mjs";
 import { installPage } from "./fake-dom.mjs";
@@ -62,7 +63,7 @@ test("the overview: every citation in the order of the text, under its heading, 
   assert.deepEqual(o.rows.map((r) => r.papers.map((p) => p.place).join("; ")), ["", "; ", "p. 4", "p. 3", "", ""]);
   assert.deepEqual(o.papers.map((p) => [p.line, p.title, p.rows]), [["Adams 2020", "Water in porous carbon", [0, 1, 4, 5]],
     ["Brown 2019", "Soft gels", [1, 3]], ["Müller 2001", "Swelling", [2]]]);
-  assert.deepEqual(o.counts, { citations: 5, markers: 1, papers: 3, look: 0 });
+  assert.deepEqual(o.counts, { citations: 5, markers: 1, papers: 2, look: 0 });
 });
 
 test("the overview says what needs a look, and what isn't in the library", async () => {
@@ -94,6 +95,42 @@ test("search: every word, in the citation or its papers, whatever the accents; a
   assert.deepEqual(texts({ look: true }), ["Müller 2001, p. 4"]);
   assert.deepEqual(sift(o, { text: "test journal" }).papers.length, 3);
   assert.deepEqual(sift(o, { look: true }).papers.map((p) => p.line), ["Müller 2001"]);
+});
+
+test("a paper that is only in the list counts for no citation, and is listed once when a text marker names it too", async () => {
+  new FakeWord().install().paragraph(["a ", cite([A], "(Adams, 2020)"), " [[flor: Brown 2019 #RBROWN22222]]"])
+    .paragraph([list([[ITEM_URI + B], [ITEM_URI + M]])]);
+  const o = overviewOf(await doc.readDocument({ typed: true, headings: true }), known);
+  assert.deepEqual(o.counts, { citations: 1, markers: 1, papers: 1, look: 0 });
+  assert.deepEqual(o.papers.map((p) => [p.line || p.id, p.rows.length, p.notes.join()]), [["Adams 2020", 1, ""], ["Brown 2019", 1, ""],
+    ["Müller 2001", 0, "Only in the reference list"]]);
+});
+
+test("what Update won't turn into a citation, and what an Undo has left halfway, needs a look", () => {
+  const c = cite([A], "(Adams, 2020)");
+  const ours = createOurs();
+  const id = JSON.parse(c.code.slice(c.code.indexOf("{"))).citationID;
+  ours.learn([{ runs: [{ text: "(Adams, 2020)" }], before: [{ text: "1" }], was: id, data: { citationID: id } }]);
+  const citations = [c.text, "1", "[[flor: Adams 2020 #RADAMS22222]]", "mine"].map((text) => ({ raw: c.code, text }));
+  const markers = ["", "holds", "isTracked", "inList", "isHalfway"].map((what) => ({ text: "[[flor: Adams 2020 #RADAMS22222]]", before: 4, twin: "", [what]: true }));
+  const { rows } = overviewOf({ citations, lists: [], extras: {}, markers }, known, ours);
+  assert.deepEqual(rows.map((r) => r.problems.join()), ["", "Not finished: click Update", "Not finished: click Update", "You changed this text by hand", "",
+    "There is a citation, a note or a picture in it, so it stays text", "It has tracked changes, so it stays text",
+    "It stands in the reference list, which Update writes anew: put it in the text", "Not finished: click Update"]);
+});
+
+test("the same place again after it moved, got another number or was edited", () => {
+  const row = (index, more) => ({ kind: "citation", index, raw: `r${index}`, text: `<${index}>`, citationID: `c${index}`, papers: [{ key: "a" }], ...more });
+  const was = row(1);
+  const now = (...rows) => rows.indexOf(rowAgain(rows, was));
+  assert.equal(now(row(0), row(2), row(3, { raw: "r1", text: "<1>" })), 2);
+  assert.equal(now(row(0), row(1, { raw: "new", citationID: "x" }), row(2, { citationID: "c1" })), 2);
+  assert.equal(now(row(0), row(1, { raw: "new", citationID: "new", text: "<1, p. 7>", papers: [{ key: "a" }, { key: "b" }] })), 1);
+  assert.equal(now(row(0), row(1, { raw: "new", citationID: "new", papers: [{ key: "b" }] })), -1);
+  assert.equal(rowAgain([row(0)], null), null);
+  const marker = (index, text) => ({ kind: "marker", index, raw: "", text, marker: text, papers: [] });
+  const marks = [marker(0, "x"), marker(1, "y"), marker(2, "x")];
+  assert.equal(rowAgain(marks, marker(3, "x")), marks[2]);
 });
 
 test("the citation at the cursor: a copy that was chosen stays chosen", () => {
@@ -139,6 +176,7 @@ function setUp({ can = { read: true, write: true, why: "" }, retracted = [] } = 
   t.panel = createPanel({ root: page, can: () => can, actions, later: (f, ms) => { waiting.push({ f, ms }); return f; },
     forget: (id) => { waiting.splice(0, waiting.length, ...waiting.filter((w) => w.f !== id)); },
     load: async (how) => { loads.push(how.again); if (t.fail) throw new Error(t.fail); return overviewOf(await doc.readDocument({ typed: true, headings: true }), { items, retracted }); } });
+  t.keyboard = page.page;
   t.ring = () => Promise.all(waiting.splice(0).map((w) => w.f()));
   t.waiting = waiting;
   t.list = () => page.querySelector(".list").lines();
@@ -150,7 +188,7 @@ test("the panel lists the citations under their headings; a click goes there, an
   const { page, panel, said, list: rows } = setUp();
   assert.equal(rows().length, 0);
   await panel.open();
-  assert.match(page.textContent, /5 citations of 3 papers, 1 text marker/);
+  assert.match(page.textContent, /5 citations of 2 papers, 1 text marker/);
   assert.deepEqual(rows().slice(0, 4), ["(Adams, 2020) | Adams 2020 · Water in porous carbon | 4×", "Introduction",
     "(Adams, 2020; Brown, 2019) | Brown 2019 · Soft gels | 2× | Adams 2020 · Water in porous carbon | 4×",
     "Müller 2001, p. 4 | Müller 2001 · p. 4 · Swelling | Text until you click Update"]);
@@ -168,6 +206,7 @@ test("by paper: how often each is cited, where, and a way to cite it again", asy
   await panel.open();
   await page.click("By paper");
   assert.deepEqual(rows(), ["Adams 2020 | 4× | Water in porous carbon", "Brown 2019 | 2× | Soft gels", "Müller 2001 | 1× | Swelling"]);
+  page.querySelectorAll("button.entry")[0].focus();
   await page.querySelectorAll("button.entry")[0].tell("click");
   assert.equal(rows()[0], "Adams 2020 | 4× | Water in porous carbon | At the start | 1 | Introduction | 2 | Methods | 3 | 4 | Open paper | Cite again");
   assert.equal(document.activeElement, page.querySelectorAll("button.entry")[0]);
@@ -210,11 +249,154 @@ test("it follows the document a moment after a change, keeps what was chosen, an
   t.panel.changed();
   assert.equal(t.waiting.length, 1);
   await t.ring();
-  assert.match(t.page.textContent, /4 citations of 3 papers/);
+  assert.match(t.page.textContent, /4 citations of 2 papers/);
   assert.match(t.page.lines(".chosen")[0], /^\(Adams, 2020; Brown, 2019\)/);
   assert.deepEqual(t.loads, [true, false]);
   t.panel.changed();
   t.panel.close();
+  assert.equal(t.waiting.length, 0);
+});
+
+test("an unfolded paper stays unfolded when others are cited in front of it, and Cite again cites that one", async () => {
+  const word = dissertation();
+  const t = setUp();
+  await t.panel.open();
+  await t.page.click("By paper");
+  await t.page.querySelectorAll("button.entry")[1].tell("click");
+  const { nodes } = word.body;
+  const end = nodes.length;
+  word.paragraph(["More ", cite([B], "(Brown, 2019)"), "."]);
+  nodes.unshift(...nodes.splice(end));                 // now Brown is the first one cited
+  await t.panel.reread();
+  assert.match(t.list()[1], /^Brown 2019 \| 3× .*Cite again$/);
+  assert.ok(!/Cite again/.test(t.list()[0]));
+  await t.page.click("Cite again");
+  assert.deepEqual(t.said, [["cite", B]]);
+});
+
+test("after a button it reads at once and asks Florilegium; nothing is drawn again if nothing is different", async () => {
+  const word = dissertation();
+  const t = setUp();
+  await t.panel.open();
+  const first = t.page.querySelector("li");
+  t.panel.changed();
+  await t.panel.reread();
+  assert.deepEqual([t.loads, t.waiting.length], [[true, true], 0]);
+  assert.equal(t.page.querySelector("li"), first);
+  word.body.nodes.splice(0, word.body.find("(Adams, 2020).") + 1);
+  const both = [t.panel.reread(), t.panel.reread()];   // the second one comes while it reads
+  await Promise.all(both);
+  assert.deepEqual(t.loads, [true, true, true, true]);
+  assert.notEqual(t.page.querySelector("li"), first);
+  t.panel.close();
+  await t.panel.reread();
+  assert.equal(t.loads.length, 4);
+});
+
+test("an entry clicked while the panel reads is marked all the same; one that was edited, and a text marker, stay marked", async () => {
+  const word = dissertation();
+  const t = setUp();
+  await t.panel.open();
+  let go;
+  t.actions.show = () => new Promise((r) => { go = r; });
+  const click = t.page.querySelectorAll("button.entry")[1].tell("click");
+  word.body.nodes.splice(0, word.body.find("(Adams, 2020).") + 1);
+  await t.panel.reread();
+  go();
+  await click;
+  assert.match(t.page.lines(".chosen")[0], /^\(Adams, 2020; Brown, 2019\)/);
+  const f = word.body.fields()[0];                     // edited: another ID, another text
+  f.code = cite([B, A], "(Adams, 2020, p. 7)").code;
+  word.body.nodes.splice(word.body.find("; Brown, 2019") - "; Brown, 2019".length + 1, "; Brown, 2019".length);
+  await t.panel.reread();
+  assert.match(t.page.lines(".chosen")[0], /^\(Adams, 2020\)/);
+  const marker = t.page.querySelectorAll("button.entry")[1].tell("click");
+  go();
+  await marker;
+  word.paragraph("One more line.");
+  await t.panel.reread();
+  assert.match(t.page.lines(".chosen")[0], /^Müller 2001, p. 4/);
+});
+
+test("the keyboard stays where it was when the list is drawn again, and goes on from a link; not while the text has it", async () => {
+  dissertation();
+  const t = setUp();
+  await t.panel.open();
+  const all = () => t.page.querySelectorAll("button.entry");
+  const press = (key) => t.page.querySelector(".list").tell("keydown", { key });
+  all()[1].focus();
+  await all()[1].tell("click");
+  assert.equal(document.activeElement, all()[1]);
+  await press("ArrowDown");
+  assert.equal(document.activeElement, all()[2]);
+  t.page.querySelectorAll("button.link")[0].focus();   // Edit, below the second one
+  await press("ArrowDown");
+  assert.equal(document.activeElement, all()[2]);
+  all()[0].focus();
+  t.keyboard.hasFocus = false;                         // the person has clicked in the text since
+  await all()[0].tell("click");
+  assert.notEqual(document.activeElement, all()[0]);
+});
+
+test("a search and the other view start at the top; otherwise the list stays where it was scrolled to", async () => {
+  dissertation();
+  const t = setUp();
+  await t.panel.open();
+  const place = t.page.querySelector(".list");
+  place.scrollTop = 500;
+  await t.page.querySelectorAll("button.entry")[1].tell("click");
+  assert.equal(place.scrollTop, 500);
+  t.page.querySelector("input").value = "brown";
+  await t.page.querySelector("input").tell("input");
+  assert.equal(place.scrollTop, 0);
+  place.scrollTop = 500;
+  await t.page.click("By paper");
+  assert.equal(place.scrollTop, 0);
+});
+
+test("the list doesn't jump back to the entry clicked last when it is drawn again", async () => {
+  const word = dissertation();
+  const t = setUp();
+  await t.panel.open();
+  const place = t.page.querySelector(".list");
+  t.page.querySelectorAll("button.entry")[0].focus();
+  await t.page.querySelectorAll("button.entry")[0].tell("click");
+  place.scrollTop = 500;
+  word.paragraph(["One more ", cite([B], "(Brown, 2019)")]);
+  t.panel.changed();
+  await t.ring();
+  assert.equal(document.activeElement, t.page.querySelectorAll("button.entry")[0]);
+  assert.equal(place.scrollTop, 500);
+});
+
+test("the mark on the citation the cursor is in comes back when that citation has changed", async () => {
+  const word = dissertation();
+  const t = setUp();
+  await t.panel.open();
+  const f = word.fields[3];
+  word.cursorIn(f);
+  t.panel.at(await doc.citationHere());
+  assert.match(t.page.lines(".chosen")[0], /^\(2020\)/);
+  f.code = citationCode({ ...JSON.parse(f.code.slice(f.code.indexOf("{"), f.code.lastIndexOf("}") + 1)), citationID: "another1" });
+  t.panel.at(await doc.citationHere());                // the list doesn't know it yet
+  assert.deepEqual(t.page.lines(".chosen"), []);
+  t.panel.changed();
+  await t.ring();
+  assert.match(t.page.lines(".chosen")[0], /^\(2020\)/);
+});
+
+test("Word is busy when the panel opens: it tries again by itself, more and more seldom", async () => {
+  dissertation();
+  const t = setUp();
+  t.fail = "Word is busy.";
+  await t.panel.open();
+  assert.equal(t.list().length, 0);
+  const pauses = [];
+  for (let i = 0; i < 8; i += 1) { pauses.push(t.waiting[0].ms); await t.ring(); }
+  assert.ok(pauses[1] > pauses[0] && pauses.at(-1) === pauses.at(-2), pauses.join());
+  t.fail = "";
+  await t.ring();
+  assert.match(t.page.textContent, /5 citations of 2 papers/);
   assert.equal(t.waiting.length, 0);
 });
 

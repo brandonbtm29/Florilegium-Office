@@ -359,6 +359,204 @@ test("Citations Panel: lists the citations, follows what the buttons and the per
   });
 });
 
+test("with the panel open, the keyboard goes back to the text when a window closes, unless the person is busy in the panel", async () => {
+  const page = installPage("view");
+  const closing = () => new Promise((r) => { quick(r, 260); });
+  // Word for Mac gives the keyboard to the panel then. Whether selecting something is enough to get it back isn't known.
+  const did = [];
+  word.onSelect = () => { did.push("select"); page.page.hasFocus = false; };
+  word.onActivate = () => { did.push("activate"); page.page.hasFocus = false; };
+  const close = async (name) => { await office.click(name); office.window.closedByPerson(); page.page.hasFocus = true; await closing(); };
+  await close("preferences");
+  assert.deepEqual(did, []);                           // the panel isn't open: Word does it by itself
+  await office.click("citationsPanel");
+  await moment();
+  await close("preferences");
+  assert.deepEqual([did, page.page.hasFocus], [["select"], false]);
+  const w = await office.click("insertCitation");
+  page.page.hasFocus = true;
+  did.length = 0;
+  await w.press("insert", [A], "");
+  await closing();
+  assert.deepEqual([office.window, did.at(-1), page.page.hasFocus], [null, "select", false]);
+  assert.match((await office.click("preferences")).data.details.join("\n"), /The panel had the keyboard when the last window closed: before true, after select false/);
+  did.length = 0;
+  page.tell("keydown");                                // a search, say
+  office.window.closedByPerson();
+  await closing();
+  assert.deepEqual(did, []);
+  word.onSelect = () => did.push("select");            // a Word in which that isn't enough
+  word.can.WordApiDesktop = 1.3;
+  await close("preferences");
+  assert.deepEqual(did, ["select"]);
+  word.can.WordApiDesktop = 1.4;
+  did.length = 0;
+  await close("preferences");
+  assert.deepEqual([did, page.page.hasFocus], [["select", "activate"], false]);
+});
+
+// The panel open, a citation in the text for each of `cited` ({after, id, page}), and the entry of the last one clicked.
+async function withPanel(cited) {
+  const page = installPage("view");
+  await office.click("styleNature");
+  if (office.window) office.window.closedByPerson();
+  for (const { after, id, page: locator } of cited) {
+    word.cursor(after);
+    flor.selected = [id];
+    await office.click("insertSelected");
+    if (!locator) continue;
+    word.cursorIn(word.fields.at(-1));
+    const w = await office.click("editCitation");
+    w.data.model.items[0].locator = locator;
+    await w.press("saveCitation", w.data.model);
+  }
+  await office.click("citationsPanel");
+  await moment();
+  await page.querySelectorAll("button.entry").at(-1).tell("click");
+  return { page, edit: page.querySelectorAll("button").find((b) => b.textContent === "Edit") };
+}
+const closing = () => new Promise((r) => { quick(r, 260); });
+const pages = () => word.fields.map((f) => JSON.parse(f.code.slice(f.code.indexOf("{"), f.code.lastIndexOf("}") + 1)).citationItems[0].locator || "");
+
+test("Edit in the panel right after the numbers have changed: the citation that was clicked, not another one of the same paper", async () => {
+  const { edit } = await withPanel([{ after: "sorbs it", id: A, page: "3" }, { after: "do too", id: A, page: "8" }]);
+  word.cursor("Carbon");
+  flor.selected = [B];
+  await office.click("insertSelected");
+  await edit.tell("click");
+  const { model } = office.window.data;
+  assert.equal(model.items[0].locator, "8");
+  model.items[0].locator = "99";
+  await office.window.press("saveCitation", model);
+  assert.deepEqual(pages(), ["", "3", "99"]);
+});
+
+test("a citation or text marker clicked in the panel, then a window: what is typed afterwards comes behind it", async () => {
+  const type = () => globalThis.Word.run(async (c) => { c.document.getSelection().insertText("T", "Replace"); });
+  const { page, edit } = await withPanel([{ after: "do too", id: A }]);
+  page.page.hasFocus = true;
+  await edit.tell("click");
+  await office.window.say({ type: "close" });
+  await closing();
+  await type();
+  assert.equal(word.text(), "Carbon sorbs it. Gels do too1T. The end.\r\r".replace(" The end.", ""));
+  word.cursor("Gels");
+  await typed(` [[flor: Brown #${B}]]`);
+  await office.click("updateCitations");               // so the panel reads it: a marker of its own for this
+  word.cursor("Gels");
+  await typed(` [[flor: Nobody #RNOBODY2222]]`);
+  const { selection } = word;
+  assert.ok(selection);
+  const end = word.body.find("#RNOBODY2222]]") + 1;
+  word.selection = word.body.range(end - "[[flor: Nobody #RNOBODY2222]]".length, end);
+  await office.click("preferences");
+  office.window.closedByPerson();
+  await closing();
+  await type();
+  assert.ok(word.text().includes("[[flor: Nobody #RNOBODY2222]]T"), word.text());
+});
+
+test("the keyboard stays with what the person used last, the panel or a window", async () => {
+  const { page } = await withPanel([{ after: "do too", id: A }]);
+  const did = [];
+  word.onSelect = () => did.push("select");
+  word.onActivate = () => did.push("activate");
+  const use = () => { page.tell("pointerdown"); page.page.hasFocus = true; };
+  // Cite is open, the person looks something up in the panel, and goes back to the window.
+  word.cursor("sorbs it");
+  const w = await office.click("insertCitation");
+  await moment();
+  use();
+  await moment();
+  await w.press("insert", [B], "");
+  await closing();
+  assert.ok(did.length > 0);
+  // The person searches in the panel while a button works. Its window comes and goes by itself.
+  did.length = 0;
+  const { fetch } = globalThis;
+  globalThis.fetch = async (...args) => { if (String(args[0]).includes("/api/items")) await new Promise((r) => { quick(r, 300); }); return fetch(...args); };
+  try {
+    globalThis.setTimeout = (f, ms) => quick(f, ms === 2500 ? 100 : ms);       // so soon a window says that it still works
+    const update = office.click("updateCitations");
+    await moment();
+    use();
+    await new Promise((r) => { quick(r, 120); });
+    assert.equal(office.window.view, "progress");
+    await update;
+    await closing();
+  } finally { globalThis.setTimeout = quick; globalThis.fetch = fetch; }
+  assert.deepEqual([office.window, did, page.page.hasFocus], [null, [], true]);
+});
+
+test("Edit clicked twice while the document is read: the window opens once, and nothing typed in it goes", async () => {
+  const { edit } = await withPanel([{ after: "do too", id: A }]);
+  const { run } = globalThis.Word;
+  globalThis.Word.run = async (...args) => { await new Promise((r) => { quick(r, 40); }); return run(...args); };
+  try {
+    word.touch("Carbon");
+    const first = edit.tell("click");
+    await new Promise((r) => { quick(r, 20); });
+    await Promise.all([first, edit.tell("click")]);
+  } finally { globalThis.Word.run = run; }
+  assert.deepEqual([office.window.view, office.window.got.filter((m) => m.type === "show").length], ["edit", 1]);
+});
+
+test("Open paper in the panel leaves an open window alone", async () => {
+  const { page, edit } = await withPanel([{ after: "do too", id: A }]);
+  await edit.tell("click");
+  await page.click("Open paper");
+  assert.deepEqual([office.window.view, flor.shown], ["edit", [A]]);
+});
+
+test("Word is busy when the panel opens: once it isn't, the panel follows the text", async () => {
+  const page = installPage("view");
+  flor.selected = [A];
+  await office.click("insertSelected");
+  const { run } = globalThis.Word;
+  await hurried(async () => {
+    globalThis.Word.run = async () => { throw new Error("busy"); };
+    await office.click("citationsPanel");
+    await moment();
+    globalThis.Word.run = run;
+    for (let i = 0; i < 20 && !/1 citation/.test(page.textContent); i += 1) await moment();
+    assert.match(page.textContent, /1 citation of 1 paper/);
+    assert.ok(word.listeners.length >= 2, "it listens for changes");
+  });
+  globalThis.Word.run = run;
+});
+
+test("a click in the panel on a citation that has changed since: it goes there, and Edit opens it as it is now", async () => {
+  const page = installPage("view");
+  await office.click("styleNature");
+  await office.window.closedByPerson();
+  flor.selected = [A];
+  await office.click("insertSelected");
+  await office.click("citationsPanel");
+  await moment();
+  await page.querySelectorAll("button.entry")[0].tell("click");
+  const { model } = (await page.click("Edit"), office.window.data);
+  model.items[0].locator = "7";
+  const saved = office.window.press("saveCitation", model);
+  await saved;
+  await moment();
+  const old = page.querySelectorAll("button").find((b) => b.textContent === "Edit");
+  word.touch("Carbon");                                // changed, and not read yet
+  const { model: next } = (await old.tell("click"), office.window.data);
+  assert.equal(next.items[0].locator, "7");
+  next.items[0].locator = "8";
+  await office.window.press("saveCitation", next);
+  await moment();
+  assert.equal(office.window, null);
+  // The style changed with the old tab's button, say, and the entry is clicked at once.
+  const entry = page.querySelectorAll("button.entry")[0];
+  const changed = office.click("styleApa");
+  await changed;
+  await entry.tell("click");
+  await moment();
+  assert.equal(page.querySelector(".problem").hidden, true);
+  assert.match(page.lines(".chosen")[0], /^\(Adams, 2020, p\. 8\)/);
+});
+
 test("the panel is closed by the person, and opened from Office's list: the same as with the button", async () => {
   const page = installPage("view");
   await hurried(async () => {

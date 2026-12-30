@@ -38,7 +38,7 @@ const ready = new Promise((resolve) => { isReady = resolve; });
 connectRibbon({
   insertCitation: () => { showEditor(null); goTo($("search")); },
   editCitation: () => work(openEditor),
-  refreshCitations: () => work(() => session.refresh({ answers })),
+  refreshCitations: () => work(() => session.refresh({ answers, thorough: true })),
   addReferences: () => work(() => session.addList()),
   chooseStyle: () => goTo($("style")),
 }, ready);
@@ -53,8 +53,8 @@ Office.onReady(() => {
   $("search").addEventListener("input", debounce(runSearch, 250));
   $("use-selection").addEventListener("click", useSelection);
   $("insert").addEventListener("click", () => work(insert));
-  $("refresh").addEventListener("click", () => work(() => session.refresh({ answers })));
-  $("refresh-rest").addEventListener("click", () => work(() => session.refresh({ answers, leaveBroken: true })));
+  $("refresh").addEventListener("click", () => work(() => session.refresh({ answers, thorough: true })));
+  $("refresh-rest").addEventListener("click", () => work(() => session.refresh({ answers, thorough: true, leaveBroken: true })));
   $("add-list").addEventListener("click", () => work(() => session.addList()));
   $("style").addEventListener("change", () => { if ($("style").value) work(() => session.changeStyle($("style").value)); });
   $("edit-open").addEventListener("click", () => work(openEditor));
@@ -269,7 +269,7 @@ function showQuestions(questions) {
       b.addEventListener("click", run);
       return b;
     };
-    const answer = (a) => () => { answers.set(q.name, a); work(() => session.refresh({ answers })); };
+    const answer = (a) => () => { answers.set(q.name, a); work(() => session.refresh({ answers, thorough: true })); };
     const [raw, text] = [q.name.slice(0, q.name.length - q.now.length - 1), q.now];
     const show = () => doc.showCitation({ raw, text }).catch((e) => showReport([{ text: e.message, kind: "problem" }]));
     return make("li", {}, make("div", { textContent: `Yours: "${q.now}"` }),

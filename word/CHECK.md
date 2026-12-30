@@ -1,12 +1,13 @@
 # Checking the Word add-in by hand
 
 Since 0.6.0 there is no pane: "the pane" below is the Florilegium tab and its small windows. *Refresh* is Update, *Add reference
-list* is More > Insert Reference List. The buttons have their names of 0.8.0 here.
+list* is More > Insert Reference List. The buttons have their names of 0.8.0 here. A window opens only when there is something to choose
+or to read: after an insert or an Update without problems there is none. How many citations there are stands in the Citations Panel.
 
 The tests (`node --test 'tests/*.test.mjs'`) run the add-in against a stand-in for Word. They can't show what real Word and
 real Zotero do. This list does. **Use new documents or copies, never the only copy of something you need.**
 
-Write down for each step: the computer (Mac, Windows, web), the Word version (Details at the bottom of the pane), and what
+Write down for each step: the computer (Mac, Windows, web), the Word version (More > Settings > Details), and what
 you saw. If a step fails, stop there, press Undo, and note the message in the pane.
 
 ## Install
@@ -29,14 +30,14 @@ New document. Type three paragraphs of a few sentences, an empty line, and a las
 
 | Step | Do | Look for |
 |---|---|---|
-| A1 | Open the pane | Green dot; the style menu lists your styles; "No citations in this document yet." |
-| A2 | Pick a numbered style (ACS or IEEE). Click in the middle of the second paragraph. Search, tick one paper, Insert citation | The number is where the cursor was, in the format of the style. The pane says "1 citation of 1 reference." |
+| A1 | Open the Citations Panel, and Style > More Styles | "No citations in this document yet." The window lists your styles |
+| A2 | Pick a numbered style (ACS or IEEE). Click in the middle of the second paragraph. Search, tick one paper, Insert citation | The number is where the cursor was, in the format of the style. The panel lists it |
 | A3 | Without clicking, type a word | The word is **behind** the citation, not in it: click Refresh, and no "Changed by hand" appears. It isn't raised either |
 | A4 | Alt+F9 (Mac: Option+Fn+F9), look, and press it again | The code reads `{ ADDIN ZOTERO_ITEM CSL_CITATION {"citationID": …} }` |
 | A5 | Click in the first paragraph and insert two other papers as one citation | It becomes 1,2 (or `[1], [2]`); the first one becomes 3 by itself |
 | A6 | Click in the empty line > Add reference list | Three entries, numbers in order, titles or journals in italics, volumes bold where the style wants it, hanging indent. "Appendix" is still a heading of its own |
 | A7 | Insert one more paper near the top | All numbers and the list follow; "Appendix" is still apart |
-| A8 | Refresh, twice | "Everything was already up to date." and Undo offers nothing new |
+| A8 | Update, twice | No window, nothing flashes, and Undo offers nothing new |
 | A9 | Style: Nature or ACS (raised numbers), then APA | Raised numbers appear, then normal text `(Kim, 2020)` with nothing left raised; the list changes too |
 | A10 | Click in a citation > Edit citation. Page 12, text before "see", Save | `(see Kim, 2020, p. 12)`. On the Mac, "see" stays lowercase while you type it, also at the space after it, and holding "u" still lets you pick "ü" |
 | A11 | Edit the citation with two papers: Down, Save. Again: Remove one, Save | The order you chose, then one paper less, also in the list |
@@ -44,12 +45,12 @@ New document. Type three paragraphs of a few sentences, an empty line, and a las
 | A13 | Do that to another one > Use the style's | The text of the style is back |
 | A14 | Copy a sentence with a citation and paste it at the end, Refresh | Both citations are right. Edit one: the other doesn't change |
 | A15 | Delete a citation in the text, Refresh | The numbers close up; its paper leaves the list if nothing else cites it |
-| A16 | Insert > Footnote, click in the footnote, insert a citation | It is numbered by where the footnote's number stands; the pane counts it "in footnotes" |
+| A16 | Insert > Footnote, click in the footnote, insert a citation | It is numbered by where the footnote's number stands; the panel lists it in its place, as one in a footnote |
 | A17 | A citation in a table cell and one in a figure caption, Refresh | Numbered in the order of the page. If the document has a list of figures, note whether citations in captions count there first (they do in Zotero) |
 | A18 | Review > Track Changes on, insert a citation, Refresh | Track Changes is still on afterwards; no old and new numbers side by side |
 | A19 | Click in a header, insert | Refused with a reason; nothing changed |
 | A20 | Press Undo until the last insert is gone, then Refresh | The document is whole. Note how many Undos one insert takes |
-| A21 | Quit Florilegium. Save, close and reopen the document, open the pane, delete a citation, Refresh | Orange dot, and Refresh still works |
+| A21 | Quit Florilegium. Save, close and reopen the document, delete a citation, Update. Then Cite | Update works all the same. Cite says that Florilegium isn't running and how to start it |
 | A22 | Your longest real document with citations, **as a copy**: Refresh | Note the time and the number of citations. Check the list and ten citations against the original |
 | A23 | Every button of the Florilegium tab, one after the other, with no window open | Only Citations Panel opens a panel. Cite, Edit Citation, More Styles and Settings open a small window; the others just do it. The cursor is behind the citation after an insert |
 | A24 | A document with EndNote citations: Library > Convert a Word document… in Florilegium, open the copy, Refresh | The same numbers as before; the list in the style you chose; the text around them unchanged |
@@ -69,8 +70,8 @@ Needs Zotero running and its tab in Word (Zotero > Settings > Cite > Word Proces
 |---|---|---|
 | B1 | Open the document from A (no answers pending). Zotero tab > Refresh | **No dialog at all**: no "you have modified this citation", no Document Preferences. Citations look the same |
 | B2 | Zotero tab > Document Preferences | The style you picked in Florilegium. Choose another one, OK: citations and list change |
-| B3 | Back in the Florilegium pane: Refresh | The style menu shows Zotero's choice; "up to date", or a few entries rewritten, no questions |
-| B4 | Zotero tab > Add/Edit Citation: add a paper from your Zotero library between two others. Then Refresh in the pane | It is numbered with the rest; the pane counts one more |
+| B3 | Back in the Florilegium pane: Refresh | Style > More Styles shows Zotero's choice; at most a few entries are rewritten, no questions |
+| B4 | Zotero tab > Add/Edit Citation: add a paper from your Zotero library between two others. Then Refresh in the pane | It is numbered with the rest; the panel lists one more |
 | B5 | Cite, from the pane, a paper you also cited with Zotero in B4 | One number for both, one entry in the list. Zotero > Refresh: still one |
 | B6 | Zotero > Add/Edit Citation on a citation made by Florilegium | Zotero opens it with its papers, page and prefix |
 | B7 | Zotero > Add/Edit Bibliography: leave a paper out, edit an entry by hand. Refresh in the pane | The list keeps both changes |
@@ -84,13 +85,13 @@ Needs Zotero running and its tab in Word (Zotero > Settings > Cite > Word Proces
 
 ## C. Word for the web
 
-The pane reads there and refuses to write. That is on purpose: setting the text of such a field can freeze the document
+The add-in refuses to write there. That is on purpose: setting the text of such a field can freeze the document
 ([office-js #4891](https://github.com/OfficeDev/office-js/issues/4891)).
 
 | Step | Do | Look for |
 |---|---|---|
-| C1 | Open the document from A in Word for the web, open the pane | The explanation, the right number of citations; Insert, Refresh, Edit and the style menu are off |
-| C2 | Type a sentence beside a citation, close, open it in desktop Word, Refresh there | The citations are whole; "up to date" or new numbers, no questions |
+| C1 | Open the document from A in Word for the web; every button of the tab | A window explains why it can't write there; nothing changes. Note what the Citations Panel does |
+| C2 | Type a sentence beside a citation, close, open it in desktop Word, Update there | The citations are whole; at most new numbers, no questions |
 | C3 | Zotero > Refresh there | No dialog |
 
 ## D. New in 0.7.0 (Mac, then Windows)
@@ -146,6 +147,10 @@ A long document with headings, as a copy.
 | E8 | Search for an author with an accent, without typing the accent; two words | The right ones are left |
 | E9 | Change the text of a citation by hand | "1 needs a look". A click shows only that one |
 | E10 | Close the panel with its own X, then type; then Citations Panel again | It opens with everything up to date |
+| E11 | With the panel open, and the cursor in the text: Cite, choose a paper, Insert. Then type a word **without a click**. The same after Edit Citation, More Styles, Settings and Help, and after closing each window with its X | The word lands in the text, behind the citation or where the cursor was. If it doesn't: More > Settings > Details, the line "The panel had the keyboard when the last window closed" |
+| E12 | Scroll the panel in the long document, to the middle and to the end, in both views | The headings stay at the top and nothing shows through them |
+| E13 | Click a citation far down in the panel. Edit it there and Save, twice in a row, without waiting | The list stays where it was, and the window opens for that citation both times |
+| E14 | Click in the panel's search field and type while an update runs (While you write) | What you type stays in the field |
 
 ## F. The new tab, new in 0.8.0 (Mac, then Windows)
 
@@ -155,8 +160,20 @@ Take the new `manifest/word.xml` first (see Install) and restart Word.
 |---|---|---|
 | F1 | The Florilegium tab, with the window at its usual size, then narrow | Eight big buttons in three groups: Cite, This Document, Florilegium. All with their icon, a golden dot behind it, sharp and not cut off, in light and in dark. Note which fold away first when it is narrow |
 | F2 | Point at each button and each item of Style and More | A title and one or two sentences that fit what it does |
-| F3 | Every item of More, one after the other | Each does what it says; Settings and Help open; nothing else changes |
+| F3 | Open Style and More, in light and in dark. Then every item of More, one after the other | Each item has an icon of its own that can be read well. Each does what it says; Settings and Help open; nothing else changes |
 | F4 | Before you replace the manifest, if you can: a button of the old tab, such as Go to Florilegium and Instant Formatting | They still work with the new version |
+
+## G. Speed (Mac, then Windows)
+
+Your longest document, **as a copy**, with a reference list and a numbered style.
+
+| | Do | Expected |
+|---|---|---|
+| G1 | Update once. Then While you write on, a text marker in the middle, and stop typing | Note when it is a citation, when all numbers are right, and when the list is; and the line "The last update" in More > Settings > Details |
+| G2 | Compare the list with the one before | One entry more, the others have the next number. Italics, bold, tabs, indents and line spacing are the same in every entry, the new one too. No empty line, and the text behind the list is as it was |
+| G3 | The same with a marker behind the last citation, with one in front of the first, and with a citation deleted | The entry comes at the end or at the beginning, or goes; all as in G2 |
+| G4 | Undo, one at a time, until the marker is back. Then Update | Fewer steps than there are entries in the list. The document is right after Update |
+| G5 | The same in APA with a paper that comes first in the alphabet, and one that comes last | As in G2 |
 
 ## If something goes wrong
 

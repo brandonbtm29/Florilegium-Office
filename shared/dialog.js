@@ -4,6 +4,7 @@
 //   windows.show("cite", data)   opens a window with that view, or changes the view of the one that is open
 //   windows.close()
 // `calls`: name -> function(...args) the window may ask for; what it returns (or its error) goes back to the window.
+// `onClosed(heard)`: a window has closed, and none takes its place; `heard`: when the person did something in it last, or 0.
 //
 // Office keeps one list of listeners for all windows of a page. When a window closes, its "closed" message can come after
 // the next window has opened (Word for Mac 16.121): Office gives it to the next window's listeners, then takes those away.
@@ -23,13 +24,15 @@ export function share([width, height], screen = globalThis.screen || {}) {
   return { width: of(width, screen.availWidth, 1440), height: of(height, screen.availHeight, 860) };
 }
 
-export function createWindows({ address, calls = {}, sizes = SIZES, pause = 150 }) {
+export function createWindows({ address, calls = {}, sizes = SIZES, pause = 150, onClosed = () => {} }) {
   let dialog = null;
   let lost = null;                                     // a window Office called closed, which may have been another one
   let handled = new Set();                             // the calls of the open window that were answered or are being worked on
   let size = null;                                     // of the open window: a dialog can't be resized from here
   let isReady = false;                                 // the window's page has loaded and listens
   let latest = null;                                   // what it should show
+  let opened = 0;                                      // how many there have been
+  let heard = 0;                                       // when the person did something in it last
   let turn = Promise.resolve();                        // opening and closing, one after the other
 
   const send = (message) => { if (dialog && isReady) dialog.messageChild(JSON.stringify(message)); };
@@ -41,6 +44,18 @@ export function createWindows({ address, calls = {}, sizes = SIZES, pause = 150 
     lost = null;
     isReady = false;
     if (old) try { old.close(); } catch { /* it is gone already */ }
+  }
+  // Office takes a moment to close a window, and to say that the person did. Meanwhile the next one may open.
+  let news = null;
+  function gone() {
+    clearTimeout(news);
+    const which = opened;
+    news = setTimeout(() => inTurn(() => { if (!dialog && which === opened) onClosed(heard); }), pause);
+  }
+  function finish() {
+    const wasOpen = Boolean(dialog);
+    shut();
+    if (wasOpen) gone();
   }
 
   const start = () => new Promise((resolve, reject) => {
@@ -59,6 +74,8 @@ export function createWindows({ address, calls = {}, sizes = SIZES, pause = 150 
       }
     }
     handled = new Set();
+    opened += 1;
+    heard = 0;
     listen(dialog);
   }
 
@@ -66,10 +83,12 @@ export function createWindows({ address, calls = {}, sizes = SIZES, pause = 150 
     mine.addEventHandler(Office.EventType.DialogMessageReceived, (arg) => receive(mine, arg));
     mine.addEventHandler(Office.EventType.DialogEventReceived, (arg) => {
       if (mine !== dialog || arg.error !== CLOSED_BY_PERSON) return;
+      const isLoaded = isReady;                        // or the message is about the window before
       dialog = null;
       lost = mine;
       isReady = false;
       setTimeout(() => { if (lost === mine) listen(mine); }, 0);       // after Office has taken the listeners away
+      if (isLoaded) gone();
     });
   }
 
@@ -79,8 +98,9 @@ export function createWindows({ address, calls = {}, sizes = SIZES, pause = 150 
     isReady = true;
     let m;
     try { m = JSON.parse(arg.message); } catch { return; }
+    if (m.type !== "ready") heard = Date.now();
     if (m.type === "ready") { send(latest); return; }
-    if (m.type === "close") { shut(); return; }
+    if (m.type === "close") { finish(); return; }
     if (m.type !== "call" || handled.has(m.id)) return;
     handled.add(m.id);
     let answer;
@@ -103,7 +123,7 @@ export function createWindows({ address, calls = {}, sizes = SIZES, pause = 150 
       size = wanted;
       await open();
     }),
-    close: () => inTurn(shut),
+    close: () => inTurn(finish),
     tell: (text) => send({ type: "progress", text }),
   };
 }

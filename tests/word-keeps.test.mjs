@@ -459,3 +459,86 @@ test("While You Write: a change of Track Changes is never lost: what the person 
   await session.refresh({ meanwhile: true });
   assert.deepEqual([[...new Set(seen)], word.tracking, word.log.tracked, cites().length], [["TrackAll"], "TrackAll", 0, 2]);
 });
+
+test("While You Write: a marker moved or deleted while Florilegium takes long to answer: the document is read again", async () => {
+  const now = Date.now;
+  try {
+    for (const act of ["moved into the list", "deleted, with Track Changes on"]) {
+      start("nature");
+      word.paragraph([`${act}: one `, cited(A), " two."]).paragraph([{ code: LIST, text: "old" }]).paragraph("");
+      await session.refresh();
+      word.cursor("one ");
+      type(marker(B));
+      await session.look();
+      if (act.startsWith("deleted")) {
+        const end = word.body.find(marker(B));
+        for (let i = end; i > end - marker(B).length; i -= 1) word.body.nodes[i].gone = true;
+      } else {
+        erase(marker(B));
+        word.cursorIn(word.fields.find((f) => f.code.includes("ZOTERO_BIBL")), "end");
+        type(marker(B));
+      }
+      Date.now = () => now() + 5000;                   // Florilegium's answer
+      const r = await session.refresh({ meanwhile: true });
+      Date.now = now;
+      assert.equal(r.markers.done, 0, act);
+      assert.ok(everything().includes(marker(B)), act);
+      assert.equal(cites().length, 1);
+    }
+    // Also at once: a marker that is in the list by now isn't the one that was read.
+    start("nature");
+    word.paragraph(["Right away: one ", cited(A), " two."]).paragraph([{ code: LIST, text: "old" }]).paragraph("");
+    await session.refresh();
+    word.cursor("one ");
+    type(marker(B));
+    await session.look();
+    erase(marker(B));
+    word.cursorIn(word.fields.find((f) => f.code.includes("ZOTERO_BIBL")), "end");
+    type(marker(B));
+    await assert.rejects(session.refresh({ meanwhile: true }), /changed while Florilegium/);
+    assert.ok(everything().includes(marker(B)));
+  } finally { Date.now = now; }
+});
+
+test("While You Write: Undo pressed while an update writes the numbers: the next look puts them right", async () => {
+  let wrong = 0;
+  for (let n = 1; n < 24; n += 1) for (const presses of [2, 4]) {
+    start("nature");
+    word.paragraph([`Numbers ${n} ${presses}: `, cited(A), " one ", cited(B), " two ", cited(C), " three."]).paragraph([{ code: LIST, text: "old" }]);
+    await session.refresh();
+    await instant.set(true);
+    await instant.pause();
+    word.cursor(" three");
+    word.past = [];
+    const f = cites()[0];                              // the first citation goes, and the others get other numbers
+    const [i, j] = ["begin", "end"].map((t) => word.body.nodes.findIndex((x) => x.t === t && x.f === f));
+    word.body.nodes.splice(i, j - i + 1);
+    during(n, () => { word.beforeSync = null; if (word.past.length > presses) word.undo(presses); });
+    await instant.pause();
+    word.beforeSync = null;
+    if (numbers() !== "1 2") wrong += 1;
+    for (const more of [" and on", " and on"]) { type(more); await instant.pause(); }
+    assert.equal(numbers(), "1 2", `round trip ${n}, ${presses} steps`);
+  }
+  assert.ok(wrong > 0, "it was never wrong to begin with");
+});
+
+test("While You Write: a marker in the list holds the list back; once it is gone the list follows by itself", async () => {
+  start("nature");
+  word.paragraph(["Held back: one ", cited(A), " two."]).paragraph([{ code: LIST, text: "old" }]).paragraph("");
+  await session.refresh();
+  await instant.set(true);
+  await instant.pause();
+  const list = () => shown(word.fields.find((f) => f.code.includes("ZOTERO_BIBL")));
+  word.cursorIn(word.fields.find((f) => f.code.includes("ZOTERO_BIBL")), "end");
+  type(marker(C));
+  await instant.pause();
+  word.cursor("Held back: ");
+  type(marker(B));
+  await instant.pause();
+  assert.equal(numbers(), "1 2");
+  assert.ok(list().startsWith("1.\tAdams") && list().includes(marker(C)));
+  erase(marker(C));
+  await instant.pause();
+  assert.match(list(), /^1\.\tBrown.*\r2\.\tAdams/);
+});

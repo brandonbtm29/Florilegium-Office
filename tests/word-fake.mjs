@@ -20,6 +20,8 @@ export class FakeWord {
     this.log = { writes: 0, tracked: 0, syncs: 0, modes: [] };
     this.beforeSync = null;                            // hook: the person types while the add-in works
     this.changeText = (t) => t;                        // hook: Word alters what is written
+    this.refuseIntersect = false;                      // hook: Word doesn't tell what two ranges have in common
+    this.keepsParagraphs = false;                      // hook: a paragraph that is deleted stays (true), or its mark does ("empty")
     this.endsOutside = false;                          // hook: text added at the end of a field lands behind the field
     this.hidesEdges = true;                            // Word for Mac 16.121: a cursor at the edge of a field counts as beside it
     this.refuseStyle = false;                          // hook: Word doesn't take a paragraph's style
@@ -77,6 +79,8 @@ export class FakeWord {
     return this.names.get(mark);
   }
   names = new Map();
+  onSelect = () => {};                                 // something was selected, or the window brought to the front
+  onActivate = () => {};
   get stories() { return [this.body, ...this.notes.Footnote.concat(this.notes.Endnote).map((n) => n.story)]; }
   // Every write is a step of its own for Undo, as in Word: Office.js can't join them.
   keep() { if (this.past) this.past.push(this.stories.map((story) => ({ story, nodes: story.nodes.map((n) => [n, { ...n }, n.f && n.f.code]) }))); }
@@ -241,6 +245,7 @@ class DocumentP extends P {
   read(name) { return name === "changeTrackingMode" ? this.real.tracking : undefined; }
   get changeTrackingMode() { return this.loaded("changeTrackingMode"); }
   set changeTrackingMode(v) { this.context.queue.push(() => { this.real.tracking = v; this.real.log.modes.push(v); }); }
+  activeWindow = { activate: () => this.context.queue.push(() => this.context.word.onActivate()), setFocus: () => {} };
   getSelection() { return new RangeP(this.context, () => this.context.word.selection); }
   getParagraphByUniqueLocalId(id) {
     return new ParagraphP(this.context, () => {
@@ -335,8 +340,8 @@ class BodyP extends P {
 // Word's search with wildcards, as far as the add-in uses it: "\\[" is a bracket, "[Ff]" one of these, "[!\\]]@" anything but a bracket.
 // It minds capitals, and doesn't find what is in an equation (Word for Mac 16.121).
 function searchIn(context, where, pattern, { matchWildcards = false } = {}) {
-  if (!matchWildcards || !pattern.startsWith("\\[\\[") || !pattern.endsWith(":[!\\]]@\\]\\]")) throw new Error("InvalidArgument");
-  const wanted = new RegExp(pattern.replace("[!", "[^").replace("@", "+"), "g");
+  if (!pattern || (matchWildcards && !(pattern.startsWith("\\[\\[") && pattern.endsWith(":[!\\]]@\\]\\]")))) throw new Error("InvalidArgument");
+  const wanted = new RegExp(matchWildcards ? pattern.replace("[!", "[^").replace("@", "+") : pattern.replace(/[^\w\s]/g, "\\$&"), "g");
   return new List(context, () => {
     if (context.word.refuseSearch) throw new Error("InvalidArgument");
     const { story, i, j } = where();
@@ -428,6 +433,7 @@ class RangeP extends P {
       const { story, a, b } = this.real;
       const at = story.at(mode === "Start" ? a : b);
       this.context.word.selection = mode === "Select" ? this.real : story.range(at, at);
+      this.context.word.onSelect();
     });
   }
   delete() {
@@ -486,6 +492,16 @@ class RangeP extends P {
       story.nodes.splice(story.at(b) + (where === "After" ? 1 : 0), 0, { t: "begin", f }, ...inside, { t: "end", f });
     });
     return new FieldP(this.context, () => f);
+  }
+  search(pattern, options) { return searchIn(this.context, () => { const { story, a, b } = this.real; return { story, i: story.at(a), j: story.at(b) }; }, pattern, options); }
+  // What both have, or an error if that is nothing.
+  intersectWith(other) {
+    return new RangeP(this.context, () => {
+      const [x, y] = [this.real, other.real];
+      const [i, j] = [Math.max(x.story.at(x.a), y.story.at(y.a)), Math.min(x.story.at(x.b), y.story.at(y.b))];
+      if (this.context.word.refuseIntersect || x.story !== y.story || i > j) throw unknown();
+      return x.story.range(i, j);
+    }, this.inField || other.inField);
   }
   // From the start of the one to the end of the other, whichever comes first.
   expandTo(other) {
@@ -549,8 +565,18 @@ class ParagraphP extends P {
     return story.text(i, j - 1);
   }
   search(pattern, options) { return searchIn(this.context, () => this.whole(), pattern, options); }
+  // "Content" is without the mark at its end.
   getRange(where = "Whole") {
-    return new RangeP(this.context, () => { const { story, i, j } = this.whole(); return story.range(i, where === "Start" ? i : j); });
+    if (!["Whole", "Start", "Content"].includes(where)) throw new Error("InvalidArgument");
+    return new RangeP(this.context, () => { const { story, i, j } = this.whole(); return story.range(i, where === "Start" ? i : where === "Content" ? j - 1 : j); });
+  }
+  delete() {
+    this.context.change(() => {
+      const { story, i, j } = this.whole();
+      const { keepsParagraphs } = this.context.word;
+      if (keepsParagraphs === "empty") story.nodes.splice(i, j - 1 - i, ...story.nodes.slice(i, j - 1).filter((n) => n.t === "a"));
+      else if (!keepsParagraphs) story.nodes.splice(i, j - i, ...story.nodes.slice(i, j).filter((n) => n.t === "a"));
+    });
   }
 }
 

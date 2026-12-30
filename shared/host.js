@@ -18,6 +18,8 @@ export const needsReading = (r, known = new Set()) => Boolean(r && (r.stopped ||
 // `windows`: dialog.js; `messageOf(err)`: Word's or PowerPoint's error in words.
 export function createHost({ windows, messageOf = (err) => (err && err.message) || String(err), slowAfter = SLOW }) {
   let busy = false;
+  let clicked = 0;                                     // when a button was clicked last
+  let asked = 0;                                       // how many windows were asked for
   let progress = "";
   const known = new Set();                             // what the person was told already
 
@@ -33,6 +35,7 @@ export function createHost({ windows, messageOf = (err) => (err && err.message) 
   async function run(job, text = "Working…") {
     if (busy) return null;
     busy = true;
+    clicked = Date.now();
     progress = text;
     const slow = setTimeout(() => { windows.show("progress", { text: progress }).catch(() => {}); }, slowAfter);
     let result;
@@ -53,15 +56,23 @@ export function createHost({ windows, messageOf = (err) => (err && err.message) 
     return null;
   }
 
-  // Opens a window; `data` may take a moment, and may fail. `view` may depend on it.
+  // Opens a window; `data` may take a moment, and may fail. `view` may depend on it. Of two clicks in that moment the later one counts:
+  // the window would start again with what was typed in it gone.
   async function open(view, data) {
     if (busy) return;
+    clicked = Date.now();
+    const mine = (asked += 1);
     let d;
-    try { d = await data(); } catch (err) { console.error(err); await windows.show("report", problem(messageOf(err))); return; }
+    try { d = await data(); } catch (err) {
+      console.error(err);
+      if (mine === asked) await windows.show("report", problem(messageOf(err)));
+      return;
+    }
+    if (mine !== asked) return;
     await windows.show(typeof view === "function" ? view(d) : view, d);
   }
 
-  return { run, runFromWindow, open, tell: (text) => { progress = text; windows.tell(text); }, get busy() { return busy; } };
+  return { run, runFromWindow, open, tell: (text) => { progress = text; windows.tell(text); }, get busy() { return busy; }, get clicked() { return clicked; } };
 }
 
 // Opens a page of the web in the browser. Office on the web has no call of its own for that.

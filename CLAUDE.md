@@ -30,7 +30,7 @@ for everyone who has the add-in**.
   text, so it asks the host for everything that touches the document. `taskpane.*` is the old panel, for manifests from
   before 0.6.0: remove it once nobody has one.
 - `powerpoint/`: `deck.js` (the presentation), `session.js` (what the buttons do), `messages.js` (what is said afterwards).
-- `word/`: `zotero.js` (Zotero's field format), `typed.js` (text markers, `[[flor: Kim 2020 #ID]]`), `richtext.js`, `cite.js` (citeproc), `plan.js` (what a Refresh writes),
+- `word/`: `zotero.js` (Zotero's field format), `typed.js` (text markers, `[[flor: Kim 2020 #ID]]`), `richtext.js`, `cite.js` (citeproc), `plan.js` (what a Refresh writes), `entries.js` (what of a reference list),
   `shown.js` (in a sentence, without the year), `unformatted.js` (citations as text and back, papers only in the list), `instant.js`
   (updates while the person writes),
   `document.js` (the only file with Word API calls), `session.js` (what the buttons do). Hand test:
@@ -53,6 +53,14 @@ for everyone who has the add-in**.
   citation, so that isn't taken for a change by hand. A marker that Undo has brought back (`back`) waits for Update.
 - The add-in never starts with a document (`setStartupBehavior`): Word writes the add-in's name and version into the file then, and says "This
   add-in is no longer available" to whoever has another version or none (seen on 2026-12-30). `startOnlyByClick` takes it back.
+- A reference list is written entry by entry where it can be (`entries.js`, `writeChanges`): each entry takes about ten writes, and the
+  whole list of a long document took over 40 seconds on a Mac (2026-12-30). Only a new style gets
+  all of it, or a list that isn't as this session wrote it when the person clicks Update. If Word does something else with the few changes, the
+  whole list is written, and after the second time in a row always (`createWritten`).
+- Text that replaces the end of a field may land behind it. So the last entry gets its new text in front of the old one, which goes then.
+- When a window of the add-in closes while the citations panel is open, Word for Mac gives the keyboard to the panel. `onClosed` in
+  `shared/dialog.js` and `backToText` in `document.js` give it back to the text.
+- An item of a menu needs an `<Icon>` of its own in the manifest: Word for Mac draws a dark blue one otherwise, which can't be read in dark mode.
 - WebKit rings the timers of a page out of sight late, and later the longer it is hidden: probably why While You Write took 5 to 30
   seconds in its first hand test (Details in Preferences say how late they ring). What has to come in time uses
   `shared/clock.js`.

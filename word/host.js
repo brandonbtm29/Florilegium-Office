@@ -102,7 +102,7 @@ async function changeInstant(value) {
 // What a button does to the document: never at the same time as an update of Instant Formatting, which reads from the session's own
 // result what the document cites then. `say`: what of it goes on to the window.
 const alone = (job, say = told) => async () => {
-  try { return say(await instant.during(job)); } finally { if (panel) panel.changed(); }
+  try { return say(await instant.during(job)); } finally { if (panel) panel.reread(); }
 };
 const setInstant = (value) => alone(() => changeInstant(value), () => undefined);
 
@@ -134,6 +134,7 @@ async function preferences() {
       `Citations: read ${can.read ? "yes" : "no"}, write ${can.write ? "yes" : "no"}${can.why ? ` (${can.why})` : ""}`,
       ...tried.map((t) => `${t.base}: ${t.ok ? "OK" : t.error} (${t.ms} ms)`), ...(lastError ? [`Word's last error: ${lastError}`] : []),
       ...(panel && panel.times() ? [`Citations panel: ${panel.times()}`] : []),
+      ...(keyboard ? [`The panel had the keyboard when the last window closed: ${keyboard}`] : []),
       ...(watched && instant.isOn() ? [`Updating while you write watches ${watched}`, `Updating while you write: ${[instant.times(), howLate() && `its clock rang ${howLate()}`]
         .filter(Boolean).join("; ")}`] : []), ...(watchProblem ? [`Watching the text: ${watchProblem}`] : []),
       ...(session.times() ? [`The last update: ${session.times()}`] : []),
@@ -142,7 +143,7 @@ async function preferences() {
 }
 
 const asked = (r) => ({ ...told(r), asked: true });
-const update = (options = {}) => alone(async () => { await connect(); await startOnlyByClick(); return session.refresh({ answers, ...options }); }, asked);
+const update = (options = {}) => alone(async () => { await connect(); await startOnlyByClick(); return session.refresh({ answers, thorough: true, ...options }); }, asked);
 const changeStyle = (id) => alone(async () => {
   await connect();
   if (!connection.base) throw new Error("Start Florilegium to choose another style: it has the styles.");
@@ -167,7 +168,14 @@ const windows = createWindows({
     showReference: (id) => host.runFromWindow(() => show(id)),
     preferences,
   },
+  // Word gives the keyboard to the panel then, if that is open. It stays there only if the person did something there last, after the
+  // click on a button and what they did in the window.
+  onClosed: async (heard) => {
+    if (!panel || !panel.isOpen || panel.isTouchedSince(Math.max(heard, host.clicked))) return;
+    try { keyboard = await doc.backToText(() => document.hasFocus()); } catch (err) { keyboard = doc.wordError(err); }
+  },
 });
+let keyboard = "";                                     // what gave it back to the text the last time, for Details
 const host = createHost({ windows, messageOf });
 
 // "Open Paper": the paper of the citation at the cursor, in Florilegium. Anywhere else, the library.
@@ -202,13 +210,23 @@ async function panelIs(isOpen) {
   if (!isOpen && !panel) return;
   panel = panel || createPanel({
     root: document.getElementById("view"), can: doc.support, later, forget,
-    load: async ({ again }) => { if (again) await connect(); return instant.wait(() => session.overview({ again })); },
+    load: async ({ again }) => {
+      if (again) await connect();
+      const seen = await instant.wait(() => session.overview({ again }));
+      if (!unwatch) await watch();                     // Word was busy when the panel opened
+      return seen;
+    },
     actions: {
       show: async (row) => {
         try { await (row.kind === "marker" ? doc.showMarker({ text: row.marker, index: row.index }) : doc.showCitation(row)); } catch (err) { throw new Error(messageOf(err)); }
       },
-      edit: (row) => host.open("edit", async () => { doc.mustWrite(); await connect(); return { view: "edit", model: editModel(row.raw, row.text), locators: LOCATORS }; }),
-      openPaper: (id) => host.run(async () => { await connect(); return show(id); }),
+      edit: (row, isFresh) => host.open("edit", async () => {
+        doc.mustWrite();
+        await connect();
+        const { raw, text } = isFresh ? row : await instant.wait(() => doc.citationNow(row));
+        return { view: "edit", model: editModel(raw, text), locators: LOCATORS };
+      }),
+      openPaper: (id) => host.run(async () => { await connect(); await show(id); return { keep: true }; }),        // an open window stays
       cite: (id) => host.run(insert([id]), "Inserting the citation…"),
     },
   });

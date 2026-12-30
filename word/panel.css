@@ -13,10 +13,11 @@
 .look[aria-pressed="true"] { background: var(--problem); color: var(--back); border-color: var(--problem); }
 
 #view > .list { border: none; border-top: 1px solid var(--line); border-radius: 0; background: transparent; scroll-padding-top: 26px; }
-.list li { padding: 0; content-visibility: auto; contain-intrinsic-size: auto 48px; }
+.list li { padding: 0; }
 .list li.chosen { background: var(--chosen); }
 .list li.section {
-  position: sticky; top: 0; content-visibility: visible; padding: 6px 14px 3px; font-size: 12px; font-weight: 600; color: var(--quiet); background: var(--back);
+  position: sticky; top: 0; z-index: 1; padding: 6px 14px 3px; font-size: 12px; font-weight: 600; color: var(--quiet); background: var(--back);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .list li.empty { padding: 18px 14px; }
 .entry { display: block; width: 100%; text-align: left; border: none; border-radius: 0; padding: 7px 14px; }

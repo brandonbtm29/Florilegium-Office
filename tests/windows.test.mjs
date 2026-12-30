@@ -81,6 +81,58 @@ test("the last window's \"closed\" comes late, while the next one is open: that 
   assert.equal(office.window, null);
 });
 
+test("a closed message for the window before, while the next one still loads: that one isn't closed", async () => {
+  const office = installOffice();
+  const closed = [];
+  const windows = createWindows({ address: "https://x/", pause: 5, onClosed: () => closed.push(1) });
+  await windows.show("preferences", {});
+  const { ui } = globalThis.Office.context;
+  const open = ui.displayDialogAsync;
+  const start = Date.now();
+  ui.displayDialogAsync = (url, options, done) => open(url, options, (r) => {       // its page takes a moment to load
+    const add = r.value.addEventHandler;
+    r.value.addEventHandler = (type, f) => add(type, type === "message" ? (arg) => (Date.now() - start > 150 ? f(arg) : undefined) : f);
+    done(r);
+  });
+  office.closedLate = 20;
+  await windows.show("cite", {});
+  await later(100);
+  assert.deepEqual(closed, []);
+  await later(150);
+  assert.equal(office.window.view, "cite");
+  office.closedLate = 0;
+  await windows.close();
+  await later(30);
+  assert.equal(closed.length, 1);
+});
+
+test("the add-in hears when the last window has closed, whoever closed it, and not when another one takes its place", async () => {
+  const office = installOffice();
+  const closed = [];
+  const windows = createWindows({ address: "https://x/", pause: 5, onClosed: (heard) => closed.push(heard) });
+  const start = Date.now();
+  await windows.show("cite", {});
+  await windows.show("style", {});                     // another size: the first one closes for it
+  office.window.closedByPerson();
+  await windows.show("cite", {});
+  await later(30);
+  assert.deepEqual(closed, []);
+  await office.window.say({ type: "close" });
+  await later(30);
+  assert.equal(closed.length, 1);
+  assert.ok(closed[0] >= start && closed[0] <= Date.now());       // the person's last click in it
+  await windows.close();                               // none is open
+  await later(30);
+  assert.equal(closed.length, 1);
+  await windows.show("cite", {});
+  office.window.closedByPerson();
+  await later(30);
+  await windows.show("cite", {});
+  await windows.close();
+  await later(30);
+  assert.equal(closed.length, 3);
+});
+
 test("what there is to read comes in the window that is open; a click that is heard twice counts once", async () => {
   const office = installOffice();
   let times = 0;

@@ -193,6 +193,16 @@
                         <Title resid="StyleAcs.Label"/>
                         <Description resid="StyleAcs.Tip"/>
                       </Supertip>
+                      <Icon>
+                        <bt:Image size="16" resid="StyleAcs.16"/>
+                        <bt:Image size="20" resid="StyleAcs.20"/>
+                        <bt:Image size="24" resid="StyleAcs.24"/>
+                        <bt:Image size="32" resid="StyleAcs.32"/>
+                        <bt:Image size="40" resid="StyleAcs.40"/>
+                        <bt:Image size="48" resid="StyleAcs.48"/>
+                        <bt:Image size="64" resid="StyleAcs.64"/>
+                        <bt:Image size="80" resid="StyleAcs.80"/>
+                      </Icon>
                       <Action xsi:type="ExecuteFunction">
                         <FunctionName>styleAcs</FunctionName>
                       </Action>
@@ -203,6 +213,16 @@
                         <Title resid="StyleApa.Label"/>
                         <Description resid="StyleApa.Tip"/>
                       </Supertip>
+                      <Icon>
+                        <bt:Image size="16" resid="StyleApa.16"/>
+                        <bt:Image size="20" resid="StyleApa.20"/>
+                        <bt:Image size="24" resid="StyleApa.24"/>
+                        <bt:Image size="32" resid="StyleApa.32"/>
+                        <bt:Image size="40" resid="StyleApa.40"/>
+                        <bt:Image size="48" resid="StyleApa.48"/>
+                        <bt:Image size="64" resid="StyleApa.64"/>
+                        <bt:Image size="80" resid="StyleApa.80"/>
+                      </Icon>
                       <Action xsi:type="ExecuteFunction">
                         <FunctionName>styleApa</FunctionName>
                       </Action>
@@ -213,6 +233,16 @@
                         <Title resid="StyleNature.Label"/>
                         <Description resid="StyleNature.Tip"/>
                       </Supertip>
+                      <Icon>
+                        <bt:Image size="16" resid="StyleNature.16"/>
+                        <bt:Image size="20" resid="StyleNature.20"/>
+                        <bt:Image size="24" resid="StyleNature.24"/>
+                        <bt:Image size="32" resid="StyleNature.32"/>
+                        <bt:Image size="40" resid="StyleNature.40"/>
+                        <bt:Image size="48" resid="StyleNature.48"/>
+                        <bt:Image size="64" resid="StyleNature.64"/>
+                        <bt:Image size="80" resid="StyleNature.80"/>
+                      </Icon>
                       <Action xsi:type="ExecuteFunction">
                         <FunctionName>styleNature</FunctionName>
                       </Action>
@@ -223,6 +253,16 @@
                         <Title resid="StyleMore.Label"/>
                         <Description resid="StyleMore.Tip"/>
                       </Supertip>
+                      <Icon>
+                        <bt:Image size="16" resid="StyleMore.16"/>
+                        <bt:Image size="20" resid="StyleMore.20"/>
+                        <bt:Image size="24" resid="StyleMore.24"/>
+                        <bt:Image size="32" resid="StyleMore.32"/>
+                        <bt:Image size="40" resid="StyleMore.40"/>
+                        <bt:Image size="48" resid="StyleMore.48"/>
+                        <bt:Image size="64" resid="StyleMore.64"/>
+                        <bt:Image size="80" resid="StyleMore.80"/>
+                      </Icon>
                       <Action xsi:type="ExecuteFunction">
                         <FunctionName>styleMore</FunctionName>
                       </Action>
@@ -285,6 +325,16 @@
                         <Title resid="Bibliography.Label"/>
                         <Description resid="Bibliography.Tip"/>
                       </Supertip>
+                      <Icon>
+                        <bt:Image size="16" resid="Bibliography.16"/>
+                        <bt:Image size="20" resid="Bibliography.20"/>
+                        <bt:Image size="24" resid="Bibliography.24"/>
+                        <bt:Image size="32" resid="Bibliography.32"/>
+                        <bt:Image size="40" resid="Bibliography.40"/>
+                        <bt:Image size="48" resid="Bibliography.48"/>
+                        <bt:Image size="64" resid="Bibliography.64"/>
+                        <bt:Image size="80" resid="Bibliography.80"/>
+                      </Icon>
                       <Action xsi:type="ExecuteFunction">
                         <FunctionName>insertBibliography</FunctionName>
                       </Action>
@@ -295,6 +345,16 @@
                         <Title resid="UnformatAll.Label"/>
                         <Description resid="UnformatAll.Tip"/>
                       </Supertip>
+                      <Icon>
+                        <bt:Image size="16" resid="UnformatAll.16"/>
+                        <bt:Image size="20" resid="UnformatAll.20"/>
+                        <bt:Image size="24" resid="UnformatAll.24"/>
+                        <bt:Image size="32" resid="UnformatAll.32"/>
+                        <bt:Image size="40" resid="UnformatAll.40"/>
+                        <bt:Image size="48" resid="UnformatAll.48"/>
+                        <bt:Image size="64" resid="UnformatAll.64"/>
+                        <bt:Image size="80" resid="UnformatAll.80"/>
+                      </Icon>
                       <Action xsi:type="ExecuteFunction">
                         <FunctionName>unformatAll</FunctionName>
                       </Action>
@@ -305,6 +365,16 @@
                         <Title resid="UnformatOne.Label"/>
                         <Description resid="UnformatOne.Tip"/>
                       </Supertip>
+                      <Icon>
+                        <bt:Image size="16" resid="UnformatOne.16"/>
+                        <bt:Image size="20" resid="UnformatOne.20"/>
+                        <bt:Image size="24" resid="UnformatOne.24"/>
+                        <bt:Image size="32" resid="UnformatOne.32"/>
+                        <bt:Image size="40" resid="UnformatOne.40"/>
+                        <bt:Image size="48" resid="UnformatOne.48"/>
+                        <bt:Image size="64" resid="UnformatOne.64"/>
+                        <bt:Image size="80" resid="UnformatOne.80"/>
+                      </Icon>
                       <Action xsi:type="ExecuteFunction">
                         <FunctionName>unformatOne</FunctionName>
                       </Action>
@@ -315,6 +385,16 @@
                         <Title resid="FormatAgain.Label"/>
                         <Description resid="FormatAgain.Tip"/>
                       </Supertip>
+                      <Icon>
+                        <bt:Image size="16" resid="FormatAgain.16"/>
+                        <bt:Image size="20" resid="FormatAgain.20"/>
+                        <bt:Image size="24" resid="FormatAgain.24"/>
+                        <bt:Image size="32" resid="FormatAgain.32"/>
+                        <bt:Image size="40" resid="FormatAgain.40"/>
+                        <bt:Image size="48" resid="FormatAgain.48"/>
+                        <bt:Image size="64" resid="FormatAgain.64"/>
+                        <bt:Image size="80" resid="FormatAgain.80"/>
+                      </Icon>
                       <Action xsi:type="ExecuteFunction">
                         <FunctionName>updateCitations</FunctionName>
                       </Action>
@@ -325,6 +405,16 @@
                         <Title resid="Preferences.Label"/>
                         <Description resid="Preferences.Tip"/>
                       </Supertip>
+                      <Icon>
+                        <bt:Image size="16" resid="Preferences.16"/>
+                        <bt:Image size="20" resid="Preferences.20"/>
+                        <bt:Image size="24" resid="Preferences.24"/>
+                        <bt:Image size="32" resid="Preferences.32"/>
+                        <bt:Image size="40" resid="Preferences.40"/>
+                        <bt:Image size="48" resid="Preferences.48"/>
+                        <bt:Image size="64" resid="Preferences.64"/>
+                        <bt:Image size="80" resid="Preferences.80"/>
+                      </Icon>
                       <Action xsi:type="ExecuteFunction">
                         <FunctionName>preferences</FunctionName>
                       </Action>
@@ -335,6 +425,16 @@
                         <Title resid="Help.Label"/>
                         <Description resid="Help.Tip"/>
                       </Supertip>
+                      <Icon>
+                        <bt:Image size="16" resid="Help.16"/>
+                        <bt:Image size="20" resid="Help.20"/>
+                        <bt:Image size="24" resid="Help.24"/>
+                        <bt:Image size="32" resid="Help.32"/>
+                        <bt:Image size="40" resid="Help.40"/>
+                        <bt:Image size="48" resid="Help.48"/>
+                        <bt:Image size="64" resid="Help.64"/>
+                        <bt:Image size="80" resid="Help.80"/>
+                      </Icon>
                       <Action xsi:type="ExecuteFunction">
                         <FunctionName>help</FunctionName>
                       </Action>
@@ -414,6 +514,86 @@
         <bt:Image id="More.48" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/more-48.png"/>
         <bt:Image id="More.64" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/more-64.png"/>
         <bt:Image id="More.80" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/more-80.png"/>
+        <bt:Image id="StyleAcs.16" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/numbers-16.png"/>
+        <bt:Image id="StyleAcs.20" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/numbers-20.png"/>
+        <bt:Image id="StyleAcs.24" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/numbers-24.png"/>
+        <bt:Image id="StyleAcs.32" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/numbers-32.png"/>
+        <bt:Image id="StyleAcs.40" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/numbers-40.png"/>
+        <bt:Image id="StyleAcs.48" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/numbers-48.png"/>
+        <bt:Image id="StyleAcs.64" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/numbers-64.png"/>
+        <bt:Image id="StyleAcs.80" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/numbers-80.png"/>
+        <bt:Image id="StyleApa.16" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/author-16.png"/>
+        <bt:Image id="StyleApa.20" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/author-20.png"/>
+        <bt:Image id="StyleApa.24" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/author-24.png"/>
+        <bt:Image id="StyleApa.32" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/author-32.png"/>
+        <bt:Image id="StyleApa.40" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/author-40.png"/>
+        <bt:Image id="StyleApa.48" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/author-48.png"/>
+        <bt:Image id="StyleApa.64" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/author-64.png"/>
+        <bt:Image id="StyleApa.80" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/author-80.png"/>
+        <bt:Image id="StyleNature.16" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/raised-16.png"/>
+        <bt:Image id="StyleNature.20" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/raised-20.png"/>
+        <bt:Image id="StyleNature.24" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/raised-24.png"/>
+        <bt:Image id="StyleNature.32" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/raised-32.png"/>
+        <bt:Image id="StyleNature.40" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/raised-40.png"/>
+        <bt:Image id="StyleNature.48" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/raised-48.png"/>
+        <bt:Image id="StyleNature.64" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/raised-64.png"/>
+        <bt:Image id="StyleNature.80" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/raised-80.png"/>
+        <bt:Image id="StyleMore.16" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/styles-16.png"/>
+        <bt:Image id="StyleMore.20" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/styles-20.png"/>
+        <bt:Image id="StyleMore.24" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/styles-24.png"/>
+        <bt:Image id="StyleMore.32" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/styles-32.png"/>
+        <bt:Image id="StyleMore.40" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/styles-40.png"/>
+        <bt:Image id="StyleMore.48" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/styles-48.png"/>
+        <bt:Image id="StyleMore.64" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/styles-64.png"/>
+        <bt:Image id="StyleMore.80" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/styles-80.png"/>
+        <bt:Image id="Bibliography.16" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/list-16.png"/>
+        <bt:Image id="Bibliography.20" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/list-20.png"/>
+        <bt:Image id="Bibliography.24" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/list-24.png"/>
+        <bt:Image id="Bibliography.32" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/list-32.png"/>
+        <bt:Image id="Bibliography.40" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/list-40.png"/>
+        <bt:Image id="Bibliography.48" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/list-48.png"/>
+        <bt:Image id="Bibliography.64" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/list-64.png"/>
+        <bt:Image id="Bibliography.80" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/list-80.png"/>
+        <bt:Image id="UnformatAll.16" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/text-all-16.png"/>
+        <bt:Image id="UnformatAll.20" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/text-all-20.png"/>
+        <bt:Image id="UnformatAll.24" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/text-all-24.png"/>
+        <bt:Image id="UnformatAll.32" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/text-all-32.png"/>
+        <bt:Image id="UnformatAll.40" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/text-all-40.png"/>
+        <bt:Image id="UnformatAll.48" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/text-all-48.png"/>
+        <bt:Image id="UnformatAll.64" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/text-all-64.png"/>
+        <bt:Image id="UnformatAll.80" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/text-all-80.png"/>
+        <bt:Image id="UnformatOne.16" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/text-one-16.png"/>
+        <bt:Image id="UnformatOne.20" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/text-one-20.png"/>
+        <bt:Image id="UnformatOne.24" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/text-one-24.png"/>
+        <bt:Image id="UnformatOne.32" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/text-one-32.png"/>
+        <bt:Image id="UnformatOne.40" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/text-one-40.png"/>
+        <bt:Image id="UnformatOne.48" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/text-one-48.png"/>
+        <bt:Image id="UnformatOne.64" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/text-one-64.png"/>
+        <bt:Image id="UnformatOne.80" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/text-one-80.png"/>
+        <bt:Image id="FormatAgain.16" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/back-16.png"/>
+        <bt:Image id="FormatAgain.20" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/back-20.png"/>
+        <bt:Image id="FormatAgain.24" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/back-24.png"/>
+        <bt:Image id="FormatAgain.32" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/back-32.png"/>
+        <bt:Image id="FormatAgain.40" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/back-40.png"/>
+        <bt:Image id="FormatAgain.48" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/back-48.png"/>
+        <bt:Image id="FormatAgain.64" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/back-64.png"/>
+        <bt:Image id="FormatAgain.80" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/back-80.png"/>
+        <bt:Image id="Preferences.16" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/settings-16.png"/>
+        <bt:Image id="Preferences.20" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/settings-20.png"/>
+        <bt:Image id="Preferences.24" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/settings-24.png"/>
+        <bt:Image id="Preferences.32" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/settings-32.png"/>
+        <bt:Image id="Preferences.40" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/settings-40.png"/>
+        <bt:Image id="Preferences.48" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/settings-48.png"/>
+        <bt:Image id="Preferences.64" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/settings-64.png"/>
+        <bt:Image id="Preferences.80" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/settings-80.png"/>
+        <bt:Image id="Help.16" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/help-16.png"/>
+        <bt:Image id="Help.20" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/help-20.png"/>
+        <bt:Image id="Help.24" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/help-24.png"/>
+        <bt:Image id="Help.32" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/help-32.png"/>
+        <bt:Image id="Help.40" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/help-40.png"/>
+        <bt:Image id="Help.48" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/help-48.png"/>
+        <bt:Image id="Help.64" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/help-64.png"/>
+        <bt:Image id="Help.80" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/help-80.png"/>
       </bt:Images>
       <bt:Urls>
         <bt:Url id="Host.Url" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/word/host.html"/>

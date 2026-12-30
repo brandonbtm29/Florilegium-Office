@@ -16,7 +16,7 @@ the place of the old one and restart Word. With the old one everything still wor
   - Search by author, title, year or your own text. Accents don't matter.
   - *Need a look* shows only what may be wrong: a citation you changed by hand, one that can't be read, a retracted paper, a text marker
     whose paper isn't in your library.
-  - It follows what you write a moment after you stop. Word opens it on the right.
+  - It follows what you write a moment after you stop, and stays where you scrolled to. Word opens it on the right.
 - **Open Paper** opens the paper of the citation you are in. Anywhere else it brings your library to the front.
 
 ### Changed
@@ -34,6 +34,9 @@ the place of the old one and restart Word. With the old one everything still wor
   | Instant Formatting | More > Settings, "When citations are updated in this document" |
   | Preferences, Help | More > Settings, More > Help |
 
+- **Updates in a long document are quicker.** When a paper comes or goes, only the entries of the reference list that change are written,
+  not the whole list. That also means far fewer steps to undo. A new style, and the first Update after you
+  open a document or change the list by hand, still write all of it.
 - PowerPoint's tab is the same as before.
 
 ## 0.7.0 - 2026-12-30

@@ -368,19 +368,25 @@ const FONT = { i: "italic", b: "bold", sup: "superscript", sub: "subscript", sc:
 // Replaces the text of `range` with `runs`, or adds them after `piece`, the last piece written before. A new piece takes
 // over the format of the one before it, so only the differences are set and the document's own font stays. `before`: the
 // formats the text in front (or the old text) has, or null if nobody knows. A format the first piece needs is set on the old text already, so that an Undo
-// doesn't stop at a number that isn't raised yet. Returns the last piece.
-function writeRuns(range, runs, before, piece = null) {
+// doesn't stop at a number that isn't raised yet. `isList`: the entries of a reference list. The last letter of each comes when the
+// formats of the others are set, so an Undo that leaves an entry's text whole leaves its formats right. Returns the last piece.
+function writeRuns(range, runs, before, piece = null, { where = "Replace", isList = false } = {}) {
   const smallCaps = Office.context.requirements.isSetSupported("WordApiDesktop", "1.3");
   let last = before;
-  const set = (where, f, on) => { where.font[FONT[f]] = f === "u" ? (on ? "Single" : "None") : on; };
-  for (const run of runs) {
+  const set = (some, f, on) => { some.font[FONT[f]] = f === "u" ? (on ? "Single" : "None") : on; };
+  const put = (text) => { if (text) piece = piece ? piece.insertText(text, "End") : range.insertText(text, where); };
+  for (const [k, run] of runs.entries()) {
     let other = FLAGS.filter((f) => (!last || Boolean(run[f]) !== Boolean(last[f])) && (f !== "sc" || smallCaps));
-    if (!piece) {
+    if (!piece && where === "Replace") {
       other.filter((f) => run[f]).forEach((f) => set(range, f, true));
       other = other.filter((f) => !run[f]);
     }
-    piece = piece ? piece.insertText(run.text, "End") : range.insertText(run.text, "Replace");
+    const line = run.text.indexOf("\n", 1);
+    const end = line > 0 ? line : k === runs.length - 1 || runs[k + 1].text.startsWith("\n") ? run.text.length : 0;     // of an entry
+    const cut = isList && other.length && end > 1 ? end - 1 : run.text.length;
+    put(run.text.slice(0, cut));
     other.forEach((f) => set(piece, f, Boolean(run[f])));
+    put(run.text.slice(cut));
     last = run;
   }
   return piece;
@@ -402,7 +408,9 @@ const MOVED = "The document changed while Florilegium was working on it, so it s
 // didn't get its paragraph style or its layout ("" if it did). `listStyle`: set the layout (indents, spacing) of the list too;
 // `laidOut` says that Word took it. `lookInFront`: the indexes of citations; `inFront`: Map of those -> what stands in front of it in its
 // paragraph, or null if Word can't tell. `meanwhile`: see `untracked`. `trial`: one citation is written first and looked at, before the
-// others; in a long document that look takes seconds. `took`: how long the citations and the lists took, in ms.
+// others; in a long document that look takes seconds. Without it they are looked at once, with the list. A list's `changes` say what to
+// write of it (entries.js); if that doesn't give the right text, all of it is written (`whole`). `took`: how long the citations and the lists
+// took, in ms.
 export async function applyPlan(seen, plan, { onProgress = () => {}, listStyle = false, lookInFront = [], meanwhile = false, trial = true } = {}) {
   mustWrite();
   if (!plan.citations.length && !plan.lists.length && !listStyle) {
@@ -422,6 +430,7 @@ export async function applyPlan(seen, plan, { onProgress = () => {}, listStyle =
       const odd = [];
       let done = 0;
       let unstyled = "";
+      let unseen = [];                                 // written, and not looked at yet
       for (const step of steps) {
         for (let i = 0; i < step.length; i += BATCH) {
           const some = step.slice(i, i + BATCH);
@@ -439,6 +448,7 @@ export async function applyPlan(seen, plan, { onProgress = () => {}, listStyle =
           done += some.length;
           onProgress(`Writing citations: ${done} of ${plan.citations.length}…`);
         }
+        if (!trial && plan.lists.length) { unseen = step; continue; }
         now = await collect(context);
         const wrong = await check(context, now, step, holds);
         if (trial && step === steps[0] && wrong.length) {
@@ -451,15 +461,37 @@ export async function applyPlan(seen, plan, { onProgress = () => {}, listStyle =
       }
 
       const written = Date.now();
+      let whole = false;
       for (const [i, w] of plan.lists.slice().sort((a, b) => b.index - a.index).entries()) {
         if (i) now = await collect(context);           // writeList looked the fields up again
         if (now.lists.length !== seen.lists.length) throw new Error(MOVED);
         const { text } = seen.lists[w.index];
-        unstyled = await writeList(context, now.lists, w, text, onProgress) || unstyled;
+        const isTried = Boolean(w.changes && w.runs && !w.code);
+        if (isTried && await writeChanges(context, now.lists[w.index], w.changes, text)) continue;
+        if (isTried) {
+          whole = true;
+          now = await collect(context);
+          if (now.lists.length !== seen.lists.length) throw new Error(MOVED);
+        }
+        w.changes = null;                              // all of it is written
+        unstyled = await writeList(context, now.lists, w, now.lists[w.index].text, onProgress) || unstyled;
       }
       if (plan.lists.length) {
+        const isAll = () => { 
+          if (now.citations.length !== holds.length) throw lost(holds, now);
+          if (now.lists.length !== seen.lists.length) throw new Error(MOVED);
+        };
         now = await collect(context);
-        if (now.citations.length !== holds.length || now.lists.length !== seen.lists.length) throw lost(holds, now);
+        isAll();
+        const isRight = ({ index, text }) => sameEntries(now.lists[index].text, text) && entriesIn(now.lists[index].text) === entriesIn(text);
+        for (const w of plan.lists.filter((x) => x.changes && !isRight(x))) {
+          whole = true;                                // Word did something else with the few changes, such as an entry gone and its line not
+          w.changes = null;
+          await writeList(context, now.lists, w, now.lists[w.index].text, onProgress);
+          now = await collect(context);
+          isAll();
+        }
+        if (unseen.length) odd.push(...await check(context, now, unseen, holds));
         for (const w of plan.lists.filter((x) => x.runs)) {
           const { text } = now.lists[w.index];
           if (!sameEntries(text, w.text)) odd.push({ list: true, text, wanted: w.text });
@@ -468,7 +500,7 @@ export async function applyPlan(seen, plan, { onProgress = () => {}, listStyle =
       const inFront = await textInFront(context, now.citations, lookInFront);
       const refused = listStyle ? await setListLayout(context, now.lists, plan.layout) : "";
       return { written: plan.citations.length, listsWritten: plan.lists.length, odd, unstyled: refused || unstyled,
-        laidOut: listStyle && !refused, inFront, took: { citations: written - start, lists: Date.now() - written } };
+        laidOut: listStyle && !refused, inFront, whole, took: { citations: written - start, lists: Date.now() - written } };
     }, meanwhile);
   });
 }
@@ -515,6 +547,38 @@ async function check(context, now, step, holds) {
   return odd;
 }
 
+// Writes only what changes in a reference list (`changes`: see changesOf). `old`: its text until now. Returns whether that went well: if
+// not, the list has to be written as a whole.
+const STEPS = 25;                                      // changes per round trip
+async function writeChanges(context, { field, raw }, changes, old) {
+  const lines = old.replace(/[\r\n\v]+$/, "").split(/\r\n?|\n/);
+  const end = lines.length - 1;
+  const { result } = field;
+  const { paragraphs } = result;
+  try {
+    paragraphs.load("items/text");
+    await context.sync();
+    const entries = paragraphs.items;
+    // Each entry has a paragraph of its own, with nothing else in it.
+    if (entries.length <= end || lines.some((text, i) => bare(i ? entries[i].text : seenText(entries[i].text, raw)) !== bare(text))) return false;
+    // Its text: without the marks of the field, which are in the first one and the last.
+    const textOf = (i) => { const range = entries[i].getRange("Content"); return i && i < end ? range : range.intersectWith(result); };
+    for (const [n, { at, number, runs, after = [], gone }] of changes.entries()) {
+      const more = after.flatMap((line) => [{ text: "\n" }, ...line]);
+      if (gone) entries[at].delete();
+      if (number) textOf(at).search(number.from).getFirst().insertText(number.to, "Replace");
+      if (runs && at === end) {                        // text at the very end of the field may land behind it (see writeList), so it goes in
+        const piece = writeRuns(textOf(at), runs, null, null, { where: "Start", isList: true });         // front of the old one
+        piece.getRange("End").expandTo(textOf(at).getRange("End")).delete();
+      } else if (runs) writeRuns(textOf(at), breaksFirst([...runs, ...more]), null, null, { where: lines[at] ? "Replace" : "Start", isList: true });
+      else if (after.length) { const range = textOf(at); writeRuns(range, breaksFirst(more), null, range, { isList: true }); }
+      if (n % STEPS === STEPS - 1) await context.sync();
+    }
+    await context.sync();
+    return true;
+  } catch { return false; }                            // this Word can't do one of them
+}
+
 // The reference list. Paragraph marks at the end of the old text stay: in lists Zotero made, the last one belongs to the
 // list, and without it the text after the list would join its last entry. Word on a Mac leaves the very last one there
 // itself, so only what is missing is added; otherwise the list would get an empty line with every change.
@@ -553,7 +617,7 @@ async function writeList(context, lists, w, old, onProgress) {
   let list = field;
   for (let i = 0; i < runs.length;) {
     const some = runs.slice(i, i + (i ? LIST_BATCH : 3));
-    piece = writeRuns(result, some, before, piece);
+    piece = writeRuns(result, some, before, piece, { isList: true });
     before = some[some.length - 1];
     await context.sync();
     if (!i) list = await listNow(context, lists, w.index);
@@ -862,7 +926,7 @@ export async function replaceMarkers(seen, jobs, gone = [], { onProgress = () =>
   return Word.run(async (context) => {
     const isWork = jobs.length + gone.length > 0;      // without any, only what is unfinished goes: that needs no search
     const { markers, citations, unfinished } = await collect(context, { typed: isWork });
-    if (isWork && (markers.length !== seen.length || markers.some((m, i) => m.text !== seen[i].text))) throw new Error(MOVED);
+    if (isWork && (markers.length !== seen.length || markers.some((m, i) => m.text !== seen[i].text || Boolean(m.inList) !== Boolean(seen[i].inList)))) throw new Error(MOVED);
     if (gone.length || meanwhile) {
       await twins(context, markers, citations, unfinished);
       if (gone.some((i) => markers[i].twin !== "undone")) throw new Error(MOVED);     // without its citation, a marker is all there is
@@ -1052,15 +1116,62 @@ export async function replaceCode({ raw, text }, code) {
 }
 
 // Selects a citation in the text, to show it. `index`: which one it was, for copies that are still the same.
-export async function showCitation({ raw, text, index = -1 }) {
+export async function showCitation(cite) {
   await Word.run(async (context) => {
-    const { citations } = await collect(context);
-    const same = (r) => r && sameCode(r.raw, raw) && sameText(r.text, text);
-    const hit = same(citations[index]) ? citations[index] : citations.find(same);
-    if (!hit) throw new Error("That citation isn't there anymore. Click Update.");
-    hit.field.result.select();
+    foundAgain(await collect(context), cite).field.result.select();
     await context.sync();
   });
+}
+// How it stands in the text now: {raw, text}.
+export function citationNow(cite) {
+  return Word.run(async (context) => { const { raw, text } = foundAgain(await collect(context), cite); return { raw, text }; });
+}
+// It may have another number, or have been edited, since the panel read it: then it is the one with its ID, or else the one in its place with
+// one of its papers.
+function foundAgain({ citations }, { raw, text, index = -1 }) {
+  const same = (r) => r && sameCode(r.raw, raw) && sameText(r.text, text);
+  const papers = (code) => ((parseCitation(code).data || {}).citationItems || []).flatMap((it) => it.uris || []);
+  const idOf = (code) => (parseCitation(code).data || {}).citationID;
+  const its = citations.filter((r) => idOf(raw) && idOf(r.raw) === idOf(raw));       // two if it was copied
+  const there = citations[index];
+  const hit = same(there) ? there : citations.find(same) || (its.length === 1 && its[0]) || (there && papers(there.raw).some((uri) => papers(raw).includes(uri)) ? there : null);
+  if (!hit) throw new Error("That citation isn't there anymore. Click Update.");
+  return hit;
+}
+
+// Gives the keyboard back to the text. While the citations panel is open, Word gives it to the panel when one of the add-in's windows
+// closes, and what is typed then goes nowhere (Word for Mac 16.121). `has()`: whether the panel has it. Returns what it did, for Details.
+export async function backToText(has = () => false) {
+  const did = [`before ${has()}`];
+  await Word.run(async (context) => {
+    await deselect(context);
+    did.push(`after select ${has()}`);
+    // Not without need: it would bring Word in front of the program the person is in.
+    if (!has() || !Office.context.requirements.isSetSupported("WordApiDesktop", "1.4")) return;
+    context.document.activeWindow.activate();
+    context.document.activeWindow.setFocus();
+    await context.sync();
+    did.push(`after activate ${has()}`);
+  });
+  return did.join(", ");
+}
+// The same selection again. If that is a citation or a text marker, as after a click in the panel, the cursor goes behind it: the next
+// letter would replace it.
+async function deselect(context) {
+  const sel = context.document.getSelection();
+  sel.load("text");
+  await context.sync();
+  let field = null;
+  try {
+    if (sel.text) {
+      const near = await nearby(context, { sel, note: true });
+      field = (best(near, INSIDE, HOLDING) || await touched(context, sel, near) || {}).field;
+    }
+  } catch { /* in a text box, say */ }
+  if (field) field.select("End");
+  else if (sel.text && sel.text.replace(MARKERS, "") === "") sel.select("End");
+  else sel.select();
+  await context.sync();
 }
 export async function showMarker({ text, index = -1 }) {
   await Word.run(async (context) => {

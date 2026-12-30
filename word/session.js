@@ -11,9 +11,11 @@ import { addToList, fromMarker, onlyInList, planMarkers, takeFromList } from "./
 import { leaveOutYear } from "./shown.js?v=0.8.0";
 import { citesOf, signatureOf } from "./instant.js?v=0.8.0";
 import { markedIds, overviewOf } from "./overview.js?v=0.8.0";
+import { createWritten } from "./entries.js?v=0.8.0";
 
 const US = "en-US";
 const AT_EACH_CLICK = "at each click";
+const FRESH = 1000;                                    // ms for which what a look has read still counts
 const raised = (runs) => runs.every((r) => r.sup);
 const some = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 
@@ -40,6 +42,8 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
   const addresses = {};                                // what `extras.addresses` ever had: an Undo can bring a marker back later
   const formatters = new Map();
   const ours = createOurs();                           // the texts written so far
+  const written = createWritten();                     // the reference lists
+  let looked = null;                                   // what the last look has read
   let isProven = false;                                // Word took the text and the code of a citation as written
   let took = "";                                       // how long the parts of the last update took, for Details
   const untold = [];                                   // the markers taken out that nobody was told of yet: something failed after that
@@ -215,7 +219,7 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
 
   // ---------------------------------------------------------------- Refresh
   // `meanwhile`: the person goes on writing (document.js). `cites` in what it returns: what the document cites then (instant.js).
-  async function run(d, chosen, { answers, leaveBroken, restyle = false, meanwhile = false, keepLists = false }) {
+  async function run(d, chosen, { answers, leaveBroken, restyle = false, meanwhile = false, keepLists = false, thorough = false }) {
     const formatter = await formatterFor(chosen);
     let known = { items: {}, retracted: [] };
     if (base) {
@@ -224,7 +228,8 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
     const listed = (d.extras.listed || []).map((k) => ({ uris: k.uris, itemData: known.items[florilegiumId(k.uris)] || k.itemData }));
     onProgress("Working out the citations…");
     const plan = planRefresh({ citations: d.citations, lists: d.lists, formatter, library: known.items, answers, listed, ours });
-    if (keepLists) plan.lists = [];
+    const waits = keepLists && plan.lists.length > 0;
+    if (waits) plan.lists = [];
     const report = {
       total: d.citations.length, references: plan.references, inNotes: d.citations.filter((c) => c.story !== "text").length,
       onlyListed: plan.onlyListed, lists: d.lists.length, other: d.other, style: chosen.style, shared: Boolean(styleName(chosen.style.address)),
@@ -232,7 +237,7 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
       unprinted: plan.unprinted, twins: plan.twins, retracted: known.retracted, written: 0, listsWritten: 0, odd: [], stopped: false,
     };
     const codes = new Map(plan.citations.map((w) => [w.index, w.code]));
-    report.cites = citesOf(d.citations.map((c, i) => codes.get(i) || c.raw));
+    report.cites = waits ? null : citesOf(d.citations.map((c, i) => codes.get(i) || c.raw));       // null: it isn't done, so look again
     if (plan.broken.length && !leaveBroken) return { ...report, cites: citesOf(d.citations.map((c) => c.raw)), stopped: true };
     // Behind a name in a sentence: raised numbers have no space in front, others need one, and that is the person's text.
     const behindNames = !restyle ? [] : plan.citations.filter((w) => w.runs && raised(w.runs) !== raised(w.before) &&
@@ -244,8 +249,10 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
       (!(d.prefs && d.prefs.style.bibliographyStyleHasBeenSet) && plan.lists.some((l) => l.runs)));
     const prefs = await saveSettings(d, chosen, formatter, { restyle, listStyle, reread: plan.reread, listed });
     ours.learn(plan.citations);
+    const noteLists = written.plan(d.lists.map((l) => l.text), plan.lists.filter((l) => l.runs), { whole: listStyle, thorough, restyle });
     const { laidOut, inFront, ...done } = await doc.applyPlan(d, plan, { onProgress, listStyle, meanwhile, trial: !isProven,
       lookInFront: behindNames.map((w) => w.index) });
+    noteLists(done);
     if (done.odd.length) isProven = false; else if (plan.citations.some((w) => w.runs && w.code)) isProven = true;
     took = `writing ${some(done.written, "citation")} ${done.took.citations} ms, the list ${done.took.lists} ms`;
     report.spaces = behindNames.filter((w) => {
@@ -261,9 +268,13 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
 
   // `answers`: Map of a question's name -> "keep" or "replace"; `leaveBroken`: go on although some citations can't be read;
   // `typed`: text markers become citations too.
-  async function refresh({ answers = new Map(), leaveBroken = false, typed = true, meanwhile = false } = {}) {
+  // `meanwhile`: right after `look`, while the person writes, so what that has read still counts, unless Florilegium was slow to answer.
+  // Whatever is written looks again whether anything has changed. `thorough`: the person asked for it, so a list this session hasn't
+  // written yet is written as a whole: only then do the italics of an entry follow that has the same letters as before.
+  async function refresh({ answers = new Map(), leaveBroken = false, typed = true, meanwhile = false, thorough = false } = {}) {
     const start = Date.now();
-    let d = await open({ typed });
+    let d = (meanwhile && looked && start - looked.at < FRESH && looked.d) || await open({ typed });
+    looked = null;
     const isRead = Date.now();
     refuse(d);
     const markers = await readTyped(d, meanwhile);
@@ -296,7 +307,7 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
     if (work) d = await open();
     if (isEmpty()) return nothing(done);
     const keepLists = meanwhile && markers.inList.length > 0;            // or a marker typed there would be gone without a word
-    const report = await run(d, chosen, { answers, leaveBroken, meanwhile, keepLists });
+    const report = await run(d, chosen, { answers, leaveBroken, meanwhile, keepLists, thorough });
     took = `reading ${isRead - start} ms, text markers ${isTurned - isRead} ms, ${took}, all of it ${Date.now() - start} ms`;
     return { ...report, unfinished, markers: told(done, markers) };
   }
@@ -570,6 +581,7 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
   const look = async () => {
     const d = await open({ typed: true });
     if (d.markerProblem) throw new Error(d.markerProblem);
+    looked = { d, at: Date.now() };
     return signatureOf(d);
   };
 
@@ -577,6 +589,7 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
   // `again`: ask Florilegium about its papers also if they are the same as the last time.
   let asked = { ids: "", known: null };
   async function overview({ again = false } = {}) {
+    const start = Date.now();
     const d = await open({ typed: true, headings: true });
     const ids = [...new Set([...idsToFetch(d.citations, d.lists, d.extras.listed), ...markedIds(d.markers)])];
     if (!base) asked = { ids: "", known: null };
@@ -586,7 +599,7 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
         asked = { ids: ids.join(), known: { items, retracted: retractedIds } };
       } catch { asked = { ids: "", known: null }; }
     }
-    return overviewOf(d, asked.known);
+    return { ...overviewOf(d, asked.known, ours), took: Date.now() - start };
   }
 
   return { overview, connect: (address) => { base = address; }, times: () => took, open, styleNow, refresh, insert, unformat, changeStyle, addList,
