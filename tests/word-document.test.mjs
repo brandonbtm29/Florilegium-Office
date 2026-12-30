@@ -24,8 +24,8 @@ const asked = [];
 const library = {
   items: async (_b, ids) => { asked.push(ids); return { items: ids.filter((i) => PAPERS[i]).map((i) => PAPERS[i]), missing: ids.filter((i) => !PAPERS[i]), retracted: ids.filter((i) => i === "RB") }; },
   styles: async () => ({ default: "nature", styles: [] }),
-  style: async (_b, id) => { if (!STYLES[id]) throw new Error("Florilegium: The style isn't installed."); return { id, title: id, xml: STYLES[id], parent: "", default_locale: "" }; },
-  locale: async (_b, lang) => ({ lang, xml: await usEnglish() }),
+  style: async (_b, id) => { if (!STYLES[id]) throw new Error("Florilegium: The style isn't installed."); return { id, title: id, xml: STYLES[id], parent: "", default_locale: (/default-locale="([^"]+)"/.exec(STYLES[id]) || [])[1] || "" }; },
+  locale: async (_b, lang) => ({ lang, xml: (await usEnglish()).replace("“", "‘").replace("”", "’") }),
 };
 
 let word;
@@ -236,12 +236,57 @@ test("Zotero reads the whole document again after another style or newer details
   assert.notEqual(now(), ids[2], "newer details of a paper Zotero knows only from the document");
   await session.refresh();
   assert.equal(now(), ids[3]);
-  const british = { ...library, style: async (...x) => ({ ...await library.style(...x), default_locale: "en-GB" }) };
-  session = createSession({ doc, library: british, usEnglish });
-  session.connect("https://127.0.0.1:23121");
+  await session.changeStyle("nature"); now();
+  useStyle("nature", { locale: "en-GB", bibliographyStyleHasBeenSet: true });        // as 0.6.3 wrote it
+  word.properties.set("ZOTERO_PREF_1", word.properties.get("ZOTERO_PREF_1").replace(settings().sessionID, now()));
+  await session.refresh();
+  assert.notEqual(now(), ids[5], "another language in the settings");
+  assert.equal(settings().style.locale, "en-US");
+  await session.refresh();
+  assert.equal(now(), ids[7]);
+});
+
+test("the language: a style's own isn't passed on to the next style, one chosen for the document is", async (t) => {
+  PAPERS.RN = { id: "RN", type: "article-journal", title: "Water", "container-title": "Test Journal", issued: { "date-parts": [[2020]] } };
+  t.after(() => { delete PAPERS.RN; });
+  const begin = (...settingsNow) => {
+    word = new FakeWord().install();
+    word.paragraph(["A", zotero("AAAA1111", PAPERS.RN, "x"), "."]);
+    useStyle(...settingsNow);
+  };
+  const now = () => [shown(word.fields[0]), settings().style.locale];
+  const [US, GB] = [["(“Water,” 2020)", "en-US"], ["(‘Water,’ 2020)", "en-GB"]];
+  begin("apa");
   await session.changeStyle("apa");
-  assert.notEqual(now(), ids[4], "the same style in another language");
-  assert.equal(settings().style.locale, "en-GB");
+  assert.deepEqual(now(), US);
+  await session.changeStyle("nature");
+  assert.equal(settings().style.locale, "en-US", "or Zotero's Document Preferences would offer British English for the next style");
+  await session.refresh();
+  await session.changeStyle("apa");
+  assert.deepEqual(now(), US);
+
+  begin("nature", { locale: "en-GB" });          // from Florilegium's converter: British English, though nobody chose it
+  await session.changeStyle("apa");
+  assert.deepEqual(now(), US);
+  begin("nature", { locale: "" });               // from Zotero
+  await session.refresh();
+  await session.changeStyle("apa");
+  assert.deepEqual(now(), US);
+
+  begin("apa", { locale: "en-GB" });             // chosen in Zotero
+  await session.refresh();
+  assert.deepEqual(now(), GB);
+  await session.changeStyle("nature");
+  await session.refresh();
+  await session.changeStyle("apa");
+  assert.deepEqual(now(), GB);
+  useStyle("apa");                                     // and changed there
+  session.connect(null);
+  await session.refresh();
+  assert.equal(settings().style.locale, "en-US", "Florilegium isn't running: Zotero's choice stays for later");
+  session.connect("https://127.0.0.1:23121");
+  await session.refresh();
+  assert.deepEqual(now(), US);
 });
 
 test("a footnote style chosen before the first citation, then one for the text: Zotero cites in the text again", async () => {
@@ -326,6 +371,26 @@ test("a list from EndNote keeps its paragraph style, which gets the layout too; 
   word.body.nodes.forEach((n) => { if (n.style === "EndNote Bibliography") n.style = "Bibliography"; });
   await session.changeStyle("nature");
   assert.deepEqual([styles.Bibliography.leftIndent, styles["EndNote Bibliography"].leftIndent], [13.2, 36]);
+});
+
+test("EndNote's own indents on the entries of its list: they give way too, and only where they differ", async () => {
+  useStyle("nature");
+  const { styles } = word;
+  styles["EndNote Bibliography"] = {};
+  word.paragraph(["A", zotero("AAAA1111", PAPERS.RA, "1"), " B", zotero("BBBB1111", PAPERS.RB, "2"), " C", zotero("CCCC1111", PAPERS.RC, "3"), "."]);
+  word.paragraph([{ code: listCode(), text: "1.\tOld\r2.\tList\r3.\tHere\r" }, "Appendix"], "EndNote Bibliography");
+  const marks = () => word.body.nodes.filter((n) => n.c === "\r").map((n) => n.own || {});
+  word.body.nodes.forEach((n) => { if (n.c === "\r") n.own = { firstLineIndent: 0 }; });
+  await session.changeStyle("apa");
+  const own = (firstLineIndent) => [{ firstLineIndent: 0 }, ...Array(3).fill({ firstLineIndent }), { firstLineIndent: 0 }];
+  assert.deepEqual(marks(), own(-36), "the text before and after the list stays as it is");
+  assert.equal(styles["EndNote Bibliography"].firstLineIndent, -36);
+  await session.changeStyle("nature");
+  assert.deepEqual(marks(), own(-13.2));
+
+  word.body.nodes.forEach((n) => { if (n.c === "\r") delete n.own; });
+  await session.changeStyle("apa");
+  assert.deepEqual(marks(), Array(5).fill({}), "nothing of its own where the style does it, so changes to the style still work");
 });
 
 test("a citation changed by hand: asked about, then kept or replaced", async () => {

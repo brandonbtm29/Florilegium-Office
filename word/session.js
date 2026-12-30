@@ -65,11 +65,21 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {} }
     return { lang, xml };
   }
 
+  // The language chosen for the document, whose style is `style`. Nature and others have one of their own (British English). That
+  // isn't a choice for the next style: Zotero doesn't write it down, but Florilegium's converter and 0.6.3 did. So while such a
+  // style is in use, the language chosen before is kept in Florilegium's part.
+  const languageOf = (d, style) => (style.default_locale ? d.extras.language : d.prefs && d.prefs.style.locale) || US;
+
   // The document's style: the one it carries, if it is still the one its settings name, else from Florilegium.
   async function styleOf(d) {
     const address = d.prefs ? d.prefs.style.id : "";
     const kept = d.extras.style;
-    if (kept && kept.xml && (!address || kept.address === address)) return { style: kept, locale: d.extras.locale || null };
+    if (kept && kept.xml && (!address || kept.address === address)) {
+      const language = languageOf(d, kept);
+      const locale = d.extras.locale || null;
+      if (!base || kept.default_locale || language === (locale ? locale.lang : US)) return { style: kept, locale, language };
+      return { style: kept, locale: await fetchLocale(kept, language), language };       // Zotero has set another one since
+    }
     const name = styleName(address);
     if (address && !name) {
       throw new Error("This document's style isn't in Zotero's collection, and the document doesn't carry it. Choose a style " +
@@ -92,7 +102,8 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {} }
       throw new Error(`This document's style (${name}) isn't installed in Florilegium. Add it there under More styles…, or ` +
         "choose another style here.");
     }
-    return { style, locale: await fetchLocale(style, d.prefs ? d.prefs.style.locale : "") };
+    const language = languageOf(d, style);
+    return { style, locale: await fetchLocale(style, language), language };
   }
 
   async function formatterFor({ style, locale }) {
@@ -108,22 +119,21 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {} }
 
   // Zotero's settings and Florilegium's part, if they aren't in the document yet as they should be; returns the settings.
   // `restyle`: the person chose a style; `listStyle`: the reference list gets its layout next; `reread`: see planRefresh.
-  async function saveSettings(d, { style, locale }, formatter, { restyle = false, listStyle = false, reread = false } = {}) {
+  async function saveSettings(d, { style, locale, language }, formatter, { restyle = false, listStyle = false, reread = false } = {}) {
     const old = d.prefs || newPrefs();
-    const lang = locale ? locale.lang : style.default_locale || old.style.locale || US;
     // Zotero has to read the whole document again then (zotero.js says why).
     const laidOut = old.style.bibliographyStyleHasBeenSet;
-    const forget = reread || old.style.id !== style.address || old.style.locale !== lang || (listStyle && !laidOut);
+    const forget = reread || old.style.id !== style.address || old.style.locale !== language || (listStyle && !laidOut);
     const prefs = { ...old, sessionID: forget ? randomId() : old.sessionID, prefs: { ...old.prefs, fieldType: "Field" }, style: {
       id: style.address,
-      locale: lang,
+      locale: language,
       hasBibliography: formatter.hasList,
       bibliographyStyleHasBeenSet: laidOut && !restyle && !listStyle,
     } };
     // Where Zotero puts its next citation: 0 in the text, 1 in a footnote, 2 in an endnote.
     if (Boolean(Number(prefs.prefs.noteType)) !== formatter.notes) prefs.prefs.noteType = formatter.notes ? 1 : 0;
     const properties = prefsProperties(prefs);
-    const extras = { style, locale };
+    const extras = style.default_locale ? { style, locale, language } : { style, locale };
     const text = (list) => list.map((p) => `${p.key}=${p.value}`).sort().join("\n");
     const changes = {};
     if (text(properties) !== text(d.properties)) changes.properties = properties;
@@ -254,11 +264,14 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {} }
     const d = await open();
     refuse(d);
     const style = await fetchStyle(name);
-    const chosen = { style, locale: await fetchLocale(style, d.prefs ? d.prefs.style.locale : "") };
+    let old = null;
+    try { if (d.prefs && d.prefs.style.id) old = await styleOf(d); } catch { /* its old style isn't known */ }
+    const language = old ? old.language : languageOf(d, {});
+    const chosen = { style, locale: await fetchLocale(style, language), language };
     const { notes } = await formatterFor(chosen);
     if (d.citations.length) {
       let before = notes;
-      try { before = (await formatterFor(await styleOf(d))).notes; } catch { /* its old style isn't known */ }
+      try { if (old) before = (await formatterFor(old)).notes; } catch { /* its old style can't be read */ }
       if (before !== notes || (notes && d.citations.some((c) => c.story === "text"))) {
         throw new Error(`"${style.title}" puts citations ${notes ? "in footnotes" : "in the text"}, and this document has ` +
           `them ${notes ? "in the text" : "in footnotes"}. Florilegium can't move them yet; Zotero can (Document Preferences). ` +

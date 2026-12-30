@@ -115,7 +115,7 @@ class Story {
     }
     return this.range(this.nodes.findIndex((n) => n.t === "sep" && n.f === f) + 1, this.nodes.findIndex((n) => n.t === "end" && n.f === f));
   }
-  styleAt(i) { const mark = this.nodes.slice(i).find((n) => n.t === "ch" && n.c === "\r"); return mark ? mark.style : "Normal"; }
+  markAt(i) { return this.nodes.slice(i).find((n) => n.t === "ch" && n.c === "\r") || { style: "Normal" }; }
   marks(r) {                                           // the paragraph marks of the paragraphs a range touches
     const out = [];
     const b = this.at(r.b);
@@ -127,7 +127,8 @@ class Story {
   }
 }
 
-const chars = (text, fmt, style) => [...text].map((c) => (c === "\n" || c === "\r" ? { t: "ch", c: "\r", style, fmt } : { t: "ch", c, fmt: { ...fmt } }));
+// `own`: the indents and spacing a paragraph has itself, beside those of its style. A new paragraph takes both from the one it is in.
+const chars = (text, fmt, style, own = {}) => [...text].map((c) => (c === "\n" || c === "\r" ? { t: "ch", c: "\r", style, own: { ...own }, fmt } : { t: "ch", c, fmt: { ...fmt } }));
 const fromFlags = (r) => ({ ...(r.i ? { italic: true } : {}), ...(r.b ? { bold: true } : {}), ...(r.sup ? { superscript: true } : {}),
   ...(r.sub ? { subscript: true } : {}), ...(r.u ? { underline: "Single" } : {}) });
 
@@ -328,7 +329,7 @@ class RangeP extends P {
       const i = story.at(a);
       const j = story.at(b);
       const inside = story.nodes.slice(i, j).filter((n) => n.t === "ch");
-      const style = story.styleAt(j);
+      const mark = story.markAt(j);
       const stop = word.writeEnd(story, i, j);
       const kept = stop < j;
       const model = where === "Replace" ? inside[0] : inside[inside.length - 1];
@@ -340,7 +341,7 @@ class RangeP extends P {
         const next = story.nodes.findIndex((n, k) => k >= at && n.t !== "a");
         if (next >= 0 && story.nodes[next].t === "end") at = next + 1;
       }
-      const nodes = chars(word.changeText(text), model && model.fmt ? model.fmt : {}, style);
+      const nodes = chars(word.changeText(text), model && model.fmt ? model.fmt : {}, mark.style, mark.own);
       story.nodes.splice(at, 0, ...nodes);
       made = story.range(at, at + nodes.length);
     });
@@ -383,6 +384,7 @@ class RangeP extends P {
   }
 }
 
+const LAYOUT = { leftIndent: 0, firstLineIndent: 0, lineSpacing: 12, spaceAfter: 0 };
 class ParagraphP extends P {
   get style() { return this.loaded("style"); }
   set style(v) {
@@ -409,9 +411,17 @@ class ParagraphP extends P {
       const some = story.nodes.slice(i, j);
       return some.some((n) => n.t === "begin" && !some.some((m) => m.t === "end" && m.f === n.f)) ? "" : this.real.mark.style;
     }
+    if (name in LAYOUT) return { ...LAYOUT, ...this.context.word.styles[this.real.mark.style], ...this.real.mark.own }[name];
     return story.text(i, j - 1);
   }
   getRange() { return new RangeP(this.context, () => { const { story, i, j } = this.whole(); return story.range(i, j); }); }
+}
+
+for (const name of Object.keys(LAYOUT)) {
+  Object.defineProperty(ParagraphP.prototype, name, {
+    get() { return this.loaded(name); },
+    set(v) { this.values[name] = v; this.context.change(() => { this.real.mark.own = { ...this.real.mark.own, [name]: v }; }); },
+  });
 }
 
 // ------------------------------------------------------------------ looking at a document

@@ -57,6 +57,8 @@ New document. Type three paragraphs of a few sentences, an empty line, and a las
 | A26 | A document with a long reference list: change the style to APA, Nature, ACS and back | No red text in the pane; as many entries as references each time, each on its own line; no empty lines added at the end |
 | A27 | Edit Library Reference in a citation with one paper, and with two; Go to Florilegium | Florilegium comes to the front with the paper selected; for two papers a window asks which |
 | A28 | A document with a reference list: style APA, then ACS or Nature, then APA again. Then set the list's line spacing yourself (Modify Style > Bibliography) and cite one more paper | Line spacing and indents change with each style, the same as Zotero sets them (Document Preferences: another style, OK, then this one again, OK). Your own spacing stays until the next choice of a style, also after Zotero > Add/Edit Citation. With ten papers or more, note whether the entries of 1 to 9 start as far in as that of 10: a tab stop that Zotero set for another numbered style stays (Zotero > Document Preferences sets a new one) |
+| A29 | The same in a copy of a document converted from EndNote, whose list has the style "EndNote Bibliography" | Every entry has the new indents, **the first and the last one too**, and the paragraph after the list hasn't changed |
+| A30 | A cited article without an author. Style APA, then Nature, then APA again | The title is in “double quotes” again, and Zotero > Document Preferences says English (US) |
 
 ## B. With Zotero (Mac and Windows)
 

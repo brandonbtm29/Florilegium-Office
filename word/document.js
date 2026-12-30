@@ -368,29 +368,40 @@ export function wordError(err) {
 }
 
 // The indents and spacing of a reference list are those of its paragraph style: "Bibliography", or EndNote's own in a document
-// that was converted. Any other style may be in use elsewhere in the document, so it stays as it is. Returns why Word didn't
-// take them, or "".
+// that was converted. Any other style may be in use elsewhere in the document, so it stays as it is.
+// What a paragraph says itself wins over its style: EndNote writes "first line 0" on every entry of its list. So an entry that
+// still differs gets the value itself. The others don't, so that later changes to the style still reach them.
+// Returns why Word didn't take them, or "".
 const ENDNOTE_LIST = "EndNote Bibliography";
 async function setListLayout(context, lists, layout) {
-  try {
+  const wanted = { leftIndent: layout.indent, firstLineIndent: layout.firstLine, lineSpacing: layout.lineSpacing, spaceAfter: layout.spaceAfter };
+  const paragraphs = async (what) => {
     const inLists = lists.map(({ field }) => field.result.paragraphs);
-    inLists.forEach((p) => p.load("items/style"));
+    inLists.forEach((p) => p.load(what.map((name) => `items/${name}`).join(",")));
     await context.sync();
+    return inLists.map((p, i) => p.items.slice(0, entriesIn(lists[i].text)));
+  };
+  try {
     const names = ["Bibliography"];
-    if (inLists.some((p) => p.items.some((x) => x.style === ENDNOTE_LIST))) names.push(ENDNOTE_LIST);
+    if ((await paragraphs(["style"])).flat().some((p) => p.style === ENDNOTE_LIST)) names.push(ENDNOTE_LIST);
     const styles = names.map((name) => context.document.getStyles().getByNameOrNullObject(name));
     styles.forEach((style) => style.load("nameLocal"));
     await context.sync();
-    for (const { paragraphFormat } of styles.filter((style) => !style.isNullObject)) {
-      paragraphFormat.leftIndent = layout.indent;
-      paragraphFormat.firstLineIndent = layout.firstLine;
-      paragraphFormat.lineSpacing = layout.lineSpacing;
-      paragraphFormat.spaceAfter = layout.spaceAfter;
+    styles.filter((style) => !style.isNullObject).forEach((style) => Object.assign(style.paragraphFormat, wanted));
+    await context.sync();
+
+    for (const entries of await paragraphs(["style", ...Object.keys(wanted)])) {
+      if (!entries.some((p) => names.includes(p.style))) continue;
+      for (const p of entries.filter((x) => !x.style || names.includes(x.style))) {      // "": the first one (see writeList)
+        for (const [name, value] of Object.entries(wanted)) if (Math.abs(p[name] - value) > 0.1) p[name] = value;
+      }
     }
     await context.sync();
     return "";
   } catch (err) { return wordError(err); }
 }
+// How many paragraphs of a list's range are its own: Word also gives the one after them if the list ends in a paragraph mark.
+const entriesIn = (text) => text.replace(/[\r\n]+$/, "").split(/\r\n?|\n/).length;
 
 // ------------------------------------------------------------------ at the cursor
 const IN_NOTE = /^(Footnote|Endnote|NoteItem)$/;

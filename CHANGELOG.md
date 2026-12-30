@@ -17,6 +17,11 @@ Florilegium and Zotero in the same Word document.
   programs could be listed twice.
 - **The reference list takes the line spacing and indents of a new style.** It kept those of the first one. To put a list right
   that has the wrong ones: choose its style once more. Your own changes to the list's style stay until you choose a style again.
+  This also works in a document converted from EndNote, where each entry has indents of its own.
+- **American English again after Nature.** Nature and other British styles left the document in British English, so APA then had
+  ‘single quotes’ around titles, and Zotero offered English (UK). To put such a document right: Zotero tab > Document Preferences,
+  choose English (US), then Update Citations and Bibliography.
+- **A language you choose in Zotero's Document Preferences stays.** Florilegium's next Update changed it back.
 - **Edit Citation keeps "see" as you type it.** On a Mac it became "See".
 - After a style with footnotes and then one without, in a document that had no citations yet, Zotero put its first citation in a
   footnote.
