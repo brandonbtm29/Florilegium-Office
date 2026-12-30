@@ -125,6 +125,8 @@ export function createInstant({ look, update, peek = async () => null, quiet = 2
         return result;
       });
     },
+    // The same for what only reads: its turn comes when nothing else is at work.
+    wait: (job) => alone(job),
     // For Details.
     times: () => (took ? `the last look took ${took.look} ms${took.update === undefined ? "" : `, the update ${took.update} ms`}; it waits ` +
       `${pause} ms after a change` : ""),

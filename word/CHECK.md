@@ -121,6 +121,23 @@ D19, so do these four again.
 | D18 | Instant Formatting > Only When You Click Update. Insert Citation twice, also In a sentence | Text markers right away, in the place of the cursor. Update makes citations of them |
 | D19 | The cursor right behind an equation: Insert Citation, In a sentence; and in the setting of D18 a normal one | Both are refused with the steps of A31 and leave nothing behind, no name and no text marker in the equation. After the Right arrow and a space the marker goes in, and Update makes a citation of it |
 
+## E. The citations panel (Mac, then Windows)
+
+A long document with headings, as a copy.
+
+| | Do | Expected |
+|---|---|---|
+| E1 | Citations Panel on the tab, twice | It opens beside the text and closes again. Note on which side, and whether you can drag it to the other side |
+| E2 | Open it in the long document | Every citation in the order of the text, under its heading, footnotes included. Compare the number with Update's. Note what Preferences > Details says behind "Citations panel" |
+| E3 | Click citations far apart, one in a footnote, one in a table | Word goes there and selects it. The panel stays open |
+| E4 | Click in a citation in the text | The panel marks it and scrolls to it |
+| E5 | Edit, Open paper; By paper: the numbers of a paper cited several times, Cite again | The window for that citation; Florilegium with that paper; each number goes to its place; the citation lands where the cursor was |
+| E6 | Insert a citation, delete one, move a paragraph, change the style | The panel follows a few seconds later, and stays where it was scrolled to |
+| E7 | Type normally for some minutes with the panel open | Typing doesn't stutter |
+| E8 | Search for an author with an accent, without typing the accent; two words | The right ones are left |
+| E9 | Change the text of a citation by hand | "1 needs a look". A click shows only that one |
+| E10 | Close the panel with its own X, then type; then Citations Panel again | It opens with everything up to date |
+
 ## If something goes wrong
 
 - "Word didn't take the change of a citation": the add-in stopped after the first one. Undo, then note the two texts in

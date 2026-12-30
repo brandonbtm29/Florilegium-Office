@@ -24,6 +24,7 @@ export class FakeWord {
     this.hidesEdges = true;                            // Word for Mac 16.121: a cursor at the edge of a field counts as beside it
     this.refuseStyle = false;                          // hook: Word doesn't take a paragraph's style
     this.refuseLayout = false;                         // hook: Word doesn't take a style's indents and spacing
+    this.refuseOutline = false;                        // hook: Word doesn't tell which paragraphs are headings
     this.refuseSearch = false;                         // hook: Word doesn't search with wildcards
     this.refuseUnlink = null;                          // hook: a field stays one ("quietly", or an error's message)
     this.equation = "\u222b";                          // stands for an equation (Word for Mac 16.121): what is typed right behind it
@@ -308,6 +309,7 @@ class BodyP extends P {
     this.footnotes = new List(context, () => context.word.notes.Footnote, (c, f) => new NoteP(c, f));
     this.endnotes = new List(context, () => context.word.notes.Endnote, (c, f) => new NoteP(c, f));
   }
+  get paragraphs() { return new List(this.context, () => this.real.nodes.filter((n) => n.t === "ch" && n.c === "\r").map((mark) => ({ mark, story: this.real })), (c, f) => new ParagraphP(c, f)); }
   get type() { return this.loaded("type"); }
   read(name) { return this.real[name]; }
   search(pattern, options) { return searchIn(this.context, () => ({ story: this.real, i: 0, j: this.real.nodes.length }), pattern, options); }
@@ -495,6 +497,7 @@ class ParagraphP extends P {
   }
   set styleBuiltIn(v) { this.context.change(() => { this.real.mark.style = v; }); }
   get text() { return this.loaded("text"); }
+  get outlineLevel() { return this.loaded("outlineLevel"); }      // 10 is body text
   whole() {
     const { story, mark } = this.real;
     const j = story.at(mark);
@@ -508,11 +511,17 @@ class ParagraphP extends P {
       const some = story.nodes.slice(i, j);
       return some.some((n) => n.t === "begin" && !some.some((m) => m.t === "end" && m.f === n.f)) ? "" : this.real.mark.style;
     }
+    if (name === "outlineLevel") {
+      if (this.context.word.refuseOutline) throw new Error("GeneralException");
+      return Number((/^Heading ?(\d)$/.exec(this.real.mark.style) || [])[1]) || 10;
+    }
     if (name in LAYOUT) return { ...LAYOUT, ...this.context.word.styles[this.real.mark.style], ...this.real.mark.own }[name];
     return story.text(i, j - 1);
   }
   search(pattern, options) { return searchIn(this.context, () => this.whole(), pattern, options); }
-  getRange() { return new RangeP(this.context, () => { const { story, i, j } = this.whole(); return story.range(i, j); }); }
+  getRange(where = "Whole") {
+    return new RangeP(this.context, () => { const { story, i, j } = this.whole(); return story.range(i, where === "Start" ? i : j); });
+  }
 }
 
 for (const name of Object.keys(LAYOUT)) {

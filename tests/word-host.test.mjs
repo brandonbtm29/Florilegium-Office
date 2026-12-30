@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { installFlorilegium, installOffice } from "./fake-office.mjs";
 import { FakeWord, shown } from "./word-fake.mjs";
+import { installPage } from "./fake-dom.mjs";
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
 const paper = (id, family, year) => ({ id, type: "article-journal", title: `Paper ${id}`, author: [{ family, given: "A." }],
@@ -27,9 +28,9 @@ beforeEach(async () => {
 });
 const problemOf = (w) => w.data.lines.map((l) => l.text).join(" ");
 
-test("the page hides itself, and no button opens the panel", async () => {
+test("the page hides itself, and no button but its own opens the panel", async () => {
   assert.equal(office.hidden, 1);
-  for (const name of Object.keys(office.buttons)) await office.click(name);
+  for (const name of Object.keys(office.buttons).filter((b) => b !== "citationsPanel")) await office.click(name);
   assert.equal(office.opened, 0);
 });
 
@@ -287,4 +288,69 @@ test("a document that has it on is watched from the start; all to text stops it,
     await moment();
     assert.equal(word.fields.length, 2);
   });
+});
+
+test("Citations Panel: lists the citations, follows what the buttons and the person do, and closes with the same button", async () => {
+  const page = installPage("view");
+  await hurried(async () => {
+    flor.selected = [A];
+    await office.click("insertSelected");
+    assert.equal(await office.click("citationsPanel"), null);
+    await moment();
+    assert.equal(office.opened, 1);
+    assert.match(page.textContent, /1 citation of 1 paper/);
+    word.cursor("do too"); flor.selected = [B];
+    await office.click("insertSelected");
+    await moment();
+    assert.match(page.textContent, /2 citations of 2 papers/);
+    await page.querySelectorAll("button.entry")[1].tell("click");
+    await page.click("Open paper");
+    assert.deepEqual(flor.shown, [B]);
+    await page.click("Edit");
+    assert.deepEqual([office.window.view, office.window.data.model.items[0].title], ["edit", `Paper ${B}`]);
+    const { model } = office.window.data;
+    model.items[0].locator = "7";
+    await office.window.press("saveCitation", model);
+    await moment();
+    assert.equal(office.window, null);
+    await page.click("By paper");
+    await page.querySelectorAll("button.entry")[0].tell("click");
+    word.cursor("Gels");
+    await page.click("Cite again");
+    await moment();
+    assert.match(page.textContent, /3 citations of 2 papers/);
+    assert.equal(word.listeners.length, 2);            // changes of the text, and moves of the cursor
+    assert.match((await office.click("preferences")).data.details.join("\n"), /Citations panel: the last look took \d+ ms, for 3 places/);
+    office.window.closedByPerson();
+    await office.click("citationsPanel");
+    await moment();
+    assert.deepEqual([office.hidden, word.listeners.length], [2, 0]);
+  });
+});
+
+test("the panel is closed by the person, and opened from Office's list: the same as with the button", async () => {
+  const page = installPage("view");
+  await hurried(async () => {
+    office.seen("Taskpane");
+    await moment();
+    assert.match(page.textContent, /No citations in this document yet/);
+    assert.equal(word.listeners.length, 2);
+    office.seen("Hidden");
+    await moment();
+    assert.equal(word.listeners.length, 0);
+    await office.click("citationsPanel");
+    await moment();
+    assert.deepEqual([office.opened, word.listeners.length], [1, 2]);
+  });
+});
+
+test("Citations Panel in a Word that can't show it, and with Florilegium closed", async () => {
+  const page = installPage("view");
+  flor.running = false;
+  await office.click("citationsPanel");
+  await moment();
+  assert.match(page.textContent, /No citations in this document yet/);
+  delete globalThis.Office.addin.showAsTaskpane;
+  await office.click("citationsPanel");
+  assert.match(problemOf(office.window), /can't show the citations panel/);
 });

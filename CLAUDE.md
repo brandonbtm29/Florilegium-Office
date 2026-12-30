@@ -21,9 +21,10 @@ for everyone who has the add-in**.
 - `shared/` has no Office in it: `citations.js` (tags, markers, numbering, lines), `markers.js` (finding citations again
   after hand edits), `rich.js` (italics and bold as pieces of text), `cite.js` (citeproc), `library.js` and
   `connection.js` (Florilegium), `ribbon.js` (the tab's buttons, which run in the add-in's page: a shared runtime).
-- **No panel since 0.6.0.** `word/host.html` and `powerpoint/host.html` are the add-in's page, out of sight: `host.js` there says
-  what each button does. `shared/host.js`: a window only when there is something to choose, to read or to wait for.
-  `shared/dialog.js` opens the windows, `shared/window.*` is the page in them; an Office dialog can only send and receive
+- **The work needs no panel since 0.6.0.** `word/host.html` and `powerpoint/host.html` are the add-in's page, out of sight: `host.js` there
+  says what each button does. In Word it can be shown as the citations panel: `word/overview.js` (what it lists, no Office),
+  `word/panel.js` (its page; `tests/fake-dom.mjs` stands in for the browser). Word decides on which side it opens. `shared/host.js`: a window only when there is something to choose, to read or to wait for.
+  `shared/dialog.js` opens the windows, `shared/window.*` is the page in them, built with `shared/dom.js`; an Office dialog can only send and receive
   text, so it asks the host for everything that touches the document. `taskpane.*` is the old panel, for manifests from
   before 0.6.0: remove it once nobody has one.
 - `powerpoint/`: `deck.js` (the presentation), `session.js` (what the buttons do), `messages.js` (what is said afterwards).

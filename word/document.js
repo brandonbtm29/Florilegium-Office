@@ -47,11 +47,14 @@ export function mustWrite() {
 // and how many fields of other kinds matter here. A citation in a footnote counts where the footnote's number stands.
 // `typed`: the text markers too, in document order: [{text, story, noteIndex, range, before}], `before` how many citations stand in
 // front of it. `unfinished`: see fieldKind.
+// `headings`: also where the headings stand among them: `sections`, see `sectionsOf`.
 // `along`: more to load at the start; a function it returns runs after the first round trip.
 // Everything that can go in one round trip does: each takes a noticeable time in Word for Mac.
-async function collect(context, { typed = false, along = () => () => {} } = {}) {
+async function collect(context, { typed = false, headings = false, along = () => () => {} } = {}) {
   const { body } = context.document;
   body.fields.load("items/code");
+  const { paragraphs } = body;
+  if (headings) paragraphs.load("items/outlineLevel");
   const notes = [body.footnotes, body.endnotes];
   notes.forEach((n) => n.load("items/type"));
   const search = (where, story, noteIndex, at) => {
@@ -69,6 +72,9 @@ async function collect(context, { typed = false, along = () => () => {} } = {}) 
     if (typed) searches[k + 1].push(search(note.body, k ? "endnote" : "footnote", i + 1, note.reference));
     return { note, fields };
   }));
+
+  const heads = headings ? paragraphs.items.filter((p) => p.outlineLevel >= 1 && p.outlineLevel <= DEEPEST) : [];
+  heads.forEach((p) => p.load("text"));
 
   const other = { endnote: 0, temp: 0 };
   const unfinished = [];
@@ -90,11 +96,25 @@ async function collect(context, { typed = false, along = () => () => {} } = {}) 
   const citations = all.filter((r) => r.kind === "citation");
   const typedIn = searches.map((list) => list.flatMap(({ hits, ...where }) => hits.items.map((range) => (
     { ...where, at: where.at || range, range, text: range.text, isMarker: true }))));
-  const markers = typedIn.flat().length ? await among(context, citations, typedIn) : [];
-  return { citations, lists: all.filter((r) => r.kind === "bibliography"), other, unfinished, markers };
+  const { markers, placed } = typedIn.flat().length ? await among(context, citations, typedIn) : { markers: [], placed: citations };
+  const sections = heads.length ? await sectionsOf(context, placed, heads) : [];
+  return { citations, lists: all.filter((r) => r.kind === "bibliography"), other, unfinished, markers, sections };
+}
+const DEEPEST = 3;                                     // the headings to sort citations under: 1.2.3 yes, 1.2.3.4 no
+
+// The headings: [{text, level, citations, markers}], the last two being how many of each stand in front of it.
+async function sectionsOf(context, placed, heads) {
+  const marks = heads.map((p) => ({ isHeading: true, text: p.text, level: p.outlineLevel, at: p.getRange("Start") }));
+  const count = { citations: 0, markers: 0 };
+  const out = [];
+  for (const r of await merge(context, placed, marks)) {
+    if (r.isHeading) out.push({ text: r.text.trim(), level: r.level, ...count });
+    else count[r.isMarker ? "markers" : "citations"] += 1;
+  }
+  return out.filter((h) => h.text);
 }
 
-// The markers in document order, each with how many citations stand in front of it.
+// {markers: in document order, each with how many citations stand in front of it, placed: both, in document order}.
 async function among(context, citations, markers) {
   let all = citations;
   for (const list of markers) all = await merge(context, all, list);
@@ -107,7 +127,7 @@ async function among(context, citations, markers) {
     .map((c) => ({ m, where: m.range.compareLocationWith(c.field.result) })));
   if (sides.length) await context.sync();
   sides.forEach(({ m, where }) => { if (IN_FRONT.test(where.value)) m.before -= 1; });
-  return found;
+  return { markers: found, placed: all };
 }
 const IN_FRONT = /^(Before|AdjacentBefore|OverlapsBefore)$/;
 
@@ -170,17 +190,21 @@ export const readSettings = () => Word.run(async (context) => {
 // What the document holds: {citations, lists, other, properties, extras}, all plain data. `typed`: also its text `markers`,
 // [{text, story, noteIndex, before, twin}], and `markerProblem`: why Word couldn't look for them. An Undo that stopped halfway through
 // replaceMarkers leaves a marker with its citation right behind it (`twin`), or with a field that isn't one yet (`unfinished`).
-export async function readDocument({ typed = false } = {}) {
-  const read = (withMarkers) => Word.run(async (context) => {
+// `headings`: also its `sections` (sectionsOf); without them if Word can't tell.
+export async function readDocument({ typed = false, headings = false } = {}) {
+  if (headings) try { return await readParts({ typed, headings }); } catch { /* once more without what it may have refused */ }
+  if (!typed) return readParts({});
+  try { return await readParts({ typed }); } catch (err) { return { ...(await readParts({})), markerProblem: wordError(err) }; }
+}
+function readParts(what) {
+  return Word.run(async (context) => {
     let kept;
     const ask = () => { const next = askSettings(context); return () => { kept = next(); }; };
-    const { citations, lists, other, unfinished, markers } = await collect(context, { typed: withMarkers, along: ask });
+    const { citations, lists, other, unfinished, markers, sections } = await collect(context, { ...what, along: ask });
     await twins(context, markers, citations);
     return { citations: citations.map(plain), lists: lists.map(plain), other, unfinished: unfinished.length, ...kept(),
-      markers: markers.map(({ text, story, noteIndex, before, twin }) => ({ text, story, noteIndex, before, twin: Boolean(twin) })) };
+      markers: markers.map(({ text, story, noteIndex, before, twin }) => ({ text, story, noteIndex, before, twin: Boolean(twin) })), sections };
   });
-  if (!typed) return read(false);
-  try { return await read(true); } catch (err) { return { ...(await read(false)), markerProblem: wordError(err) }; }
 }
 
 // Whether nothing the person can see stands between a marker and the next citation, if that says the same.
@@ -555,6 +579,22 @@ export async function citationAtCursor() {
   const hit = await atCursor();
   return hit && hit.kind === "citation" ? { raw: hit.raw, text: hit.text } : null;
 }
+// The same for the panel, which asks at every move of the cursor: only the paragraph is read. Nothing there is no error.
+export async function citationHere() {
+  try {
+    return await Word.run(async (context) => {
+      const { sel } = await place(context);
+      const near = await nearby(context, { sel, note: true });
+      const hit = found(best(near, INSIDE, HOLDING) || await touched(context, sel, near));
+      return hit ? { raw: hit.raw, text: hit.text } : null;
+    });
+  } catch { return null; }
+}
+export function watchCursor(moved) {
+  const type = Office.EventType.DocumentSelectionChanged;
+  Office.context.document.addHandlerAsync(type, moved);
+  return () => Office.context.document.removeHandlerAsync(type, { handler: moved });
+}
 
 // A new field after the selection (or behind another range: `where` "After"). If Word doesn't take it as it was written,
 // it is removed again.
@@ -836,13 +876,23 @@ export async function replaceCode({ raw, text }, code) {
   });
 }
 
-// Selects a citation in the text, to show it.
-export async function showCitation({ raw, text }) {
+// Selects a citation in the text, to show it. `index`: which one it was, for copies that are still the same.
+export async function showCitation({ raw, text, index = -1 }) {
   await Word.run(async (context) => {
     const { citations } = await collect(context);
-    const hit = citations.find((r) => sameCode(r.raw, raw) && sameText(r.text, text));
+    const same = (r) => r && sameCode(r.raw, raw) && sameText(r.text, text);
+    const hit = same(citations[index]) ? citations[index] : citations.find(same);
     if (!hit) throw new Error("That citation isn't there anymore. Click Update Citations and Bibliography.");
     hit.field.result.select();
+    await context.sync();
+  });
+}
+export async function showMarker({ text, index = -1 }) {
+  await Word.run(async (context) => {
+    const { markers } = await collect(context, { typed: true });
+    const hit = markers[index] && markers[index].text === text ? markers[index] : markers.find((m) => m.text === text);
+    if (!hit) throw new Error("That text isn't there anymore.");
+    hit.range.select();
     await context.sync();
   });
 }

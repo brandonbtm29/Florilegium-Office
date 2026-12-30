@@ -10,6 +10,7 @@ import { markerFor, readMarker } from "./typed.js?v=0.7.0";
 import { addToList, fromMarker, onlyInList, planMarkers, takeFromList } from "./unformatted.js?v=0.7.0";
 import { leaveOutYear } from "./shown.js?v=0.7.0";
 import { signatureOf } from "./instant.js?v=0.7.0";
+import { markedIds, overviewOf } from "./overview.js?v=0.7.0";
 
 const US = "en-US";
 const AT_EACH_CLICK = "at each click";
@@ -39,9 +40,9 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
   const formatters = new Map();
 
   // ---------------------------------------------------------------- reading
-  // `typed`: with its text markers.
-  async function open({ typed = false } = {}) {
-    const d = await doc.readDocument({ typed });
+  // `what`: {typed: with its text markers, headings: with its headings}.
+  async function open(what = {}) {
+    const d = await doc.readDocument(what);
     d.prefs = parsePrefs(d.properties);
     return d;
   }
@@ -204,7 +205,7 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
       retracted.push(...(r.retracted || []));
       missing.push(...(r.missing || []));
     }
-    return { items, missing, retracted: retracted.map((id) => (items[id] || {}).title || id) };
+    return { items, missing, retractedIds: retracted, retracted: retracted.map((id) => (items[id] || {}).title || id) };
   }
 
   // ---------------------------------------------------------------- Refresh
@@ -492,7 +493,23 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
     return signatureOf(d);
   };
 
-  return { connect: (address) => { base = address; }, open, styleNow, refresh, insert, unformat, changeStyle, addList,
+  // ---------------------------------------------------------------- the citations panel (overview.js)
+  // `again`: ask Florilegium about its papers also if they are the same as the last time.
+  let asked = { ids: "", known: null };
+  async function overview({ again = false } = {}) {
+    const d = await open({ typed: true, headings: true });
+    const ids = [...new Set([...idsToFetch(d.citations, d.lists, d.extras.listed), ...markedIds(d.markers)])];
+    if (!base) asked = { ids: "", known: null };
+    else if (again || !asked.known || asked.ids !== ids.join()) {
+      try {
+        const { items, retractedIds } = await fetchItems(ids);
+        asked = { ids: ids.join(), known: { items, retracted: retractedIds } };
+      } catch { asked = { ids: "", known: null }; }
+    }
+    return overviewOf(d, asked.known);
+  }
+
+  return { overview, connect: (address) => { base = address; }, open, styleNow, refresh, insert, unformat, changeStyle, addList,
     openCitation, openAtCursor, saveCitation, takeFromTheList, instantNow, setInstant, look };
 }
 

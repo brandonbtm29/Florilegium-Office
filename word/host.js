@@ -1,5 +1,6 @@
-// The add-in's own page in Word since 0.6.0. It stays out of sight: the tab's buttons start here, the work is done here
-// (session.js), and what the person has to see comes in a small window (shared/window.js).
+// The add-in's own page in Word since 0.6.0. The tab's buttons start here, the work is done here (session.js), and what the person has
+// to see comes in a small window (shared/window.js). The page itself is out of sight, unless the person opens the citations panel
+// (panel.js), which is drawn in it.
 import { forget, howLate, later } from "../shared/clock.js?v=0.7.0";
 import { findFlorilegium } from "../shared/connection.js?v=0.7.0";
 import { createWindows } from "../shared/dialog.js?v=0.7.0";
@@ -9,7 +10,8 @@ import { connectRibbon } from "../shared/ribbon.js?v=0.7.0";
 import { ADDIN_VERSION } from "../shared/version.js?v=0.7.0";
 import * as doc from "./document.js?v=0.7.0";
 import { createInstant } from "./instant.js?v=0.7.0";
-import { LOCATORS } from "./plan.js?v=0.7.0";
+import { createPanel } from "./panel.js?v=0.7.0";
+import { LOCATORS, editModel } from "./plan.js?v=0.7.0";
 import { createSession, describe } from "./session.js?v=0.7.0";
 import { florilegiumId, parseCitation } from "./zotero.js?v=0.7.0";
 
@@ -70,13 +72,16 @@ const instant = createInstant({ look: () => session.look(), peek: doc.peek, late
   update: async () => { await connect(); return session.refresh({ answers }); } });
 let unwatch = null;
 let watchProblem = "";
-// Watches the document while Instant Formatting is on. Office starts the add-in with the document then, if it can; otherwise it
-// starts with the first click on the tab.
+// Watches the document while Instant Formatting is on or the citations panel is open. With Instant Formatting, Office starts the
+// add-in with the document, if it can; otherwise it starts with the first click on the tab.
 async function follow(value) {
-  const on = value === "on";
-  instant.set(on).catch(() => {});
+  instant.set(value === "on").catch(() => {});
+  await watch();
+}
+async function watch() {
+  const on = instant.isOn() || Boolean(panel && panel.isOpen);
   try {
-    if (on && !unwatch) unwatch = doc.watch((paragraphs) => instant.touched(paragraphs));
+    if (on && !unwatch) unwatch = doc.watch((paragraphs) => { instant.touched(paragraphs); if (panel) panel.changed(); });
     else if (!on && unwatch) { const was = unwatch; unwatch = null; await (await was)(); }     // taken away once
     if (on) await unwatch;
     watchProblem = "";
@@ -91,7 +96,9 @@ async function changeInstant(value) {
   try { await doc.startWithDocument(value === "on"); } catch (err) { watchProblem = `Office doesn't start the add-in with the document: ${doc.wordError(err)}`; }
 }
 // What a button does to the document: never at the same time as an update of Instant Formatting.
-const alone = (job) => () => instant.during(job);
+const alone = (job) => async () => {
+  try { return await instant.during(job); } finally { if (panel) panel.changed(); }
+};
 const setInstant = (value) => alone(() => changeInstant(value));
 
 const FORMS = [
@@ -120,7 +127,8 @@ async function preferences() {
     details: [`Add-in: ${ADDIN_VERSION}`, `Office: ${app} | ${platform} | ${version}`, `Page: ${location.origin}`,
       `Citations: read ${can.read ? "yes" : "no"}, write ${can.write ? "yes" : "no"}${can.why ? ` (${can.why})` : ""}`,
       ...tried.map((t) => `${t.base}: ${t.ok ? "OK" : t.error} (${t.ms} ms)`), ...(lastError ? [`Word's last error: ${lastError}`] : []),
-      ...(watched ? [`Instant Formatting watches ${watched}`, `Instant Formatting: ${[instant.times(), howLate() && `its clock rang ${howLate()}`]
+      ...(panel && panel.times() ? [`Citations panel: ${panel.times()}`] : []),
+      ...(watched && instant.isOn() ? [`Instant Formatting watches ${watched}`, `Instant Formatting: ${[instant.times(), howLate() && `its clock rang ${howLate()}`]
         .filter(Boolean).join("; ")}`] : []), ...(watchProblem ? [`Instant Formatting: ${watchProblem}`] : []),
       ...(doc.lastLook() ? [`At the cursor, last time: ${doc.lastLook()}`] : [])],
   };
@@ -171,6 +179,52 @@ async function editReference() {
   return { keep: true };
 }
 
+// ------------------------------------------------------------------ the citations panel (panel.js)
+let panel = null;
+let uncursor = null;
+let cursorTimer = null;
+// The panel marks the citation the cursor is in.
+function cursorMoved() {
+  forget(cursorTimer);
+  cursorTimer = later(async () => { if (panel.isOpen && !host.busy) panel.at(await doc.citationHere()); }, 300);
+}
+// Office shows or hides the page: the button did it, or the person closed the panel.
+async function panelIs(isOpen) {
+  if (!isOpen && !panel) return;
+  panel = panel || createPanel({
+    root: document.getElementById("view"), can: doc.support, later, forget,
+    load: async ({ again }) => { if (again) await connect(); return instant.wait(() => session.overview({ again })); },
+    actions: {
+      show: async (row) => {
+        try { await (row.kind === "marker" ? doc.showMarker({ text: row.marker, index: row.index }) : doc.showCitation(row)); } catch (err) { throw new Error(messageOf(err)); }
+      },
+      edit: (row) => host.open("edit", async () => { doc.mustWrite(); await connect(); return { view: "edit", model: editModel(row.raw, row.text), locators: LOCATORS }; }),
+      openPaper: (id) => host.run(async () => { await connect(); return show(id); }),
+      cite: (id) => host.run(insert([id]), "Inserting the citation…"),
+    },
+  });
+  if (isOpen === panel.isOpen) return;
+  if (isOpen) {
+    uncursor = doc.watchCursor(cursorMoved);
+    const read = panel.open();
+    await watch();
+    await read;
+  } else {
+    panel.close();
+    uncursor();
+    await watch();
+  }
+}
+let hiddenAtStart = Promise.resolve();
+async function togglePanel() {
+  const { addin } = Office;
+  if (!addin || !addin.showAsTaskpane) throw new Error("This Word can't show the citations panel. It needs Microsoft 365 or Word 2021 or later.");
+  await hiddenAtStart;
+  const isOpen = !(panel && panel.isOpen);
+  await (isOpen ? addin.showAsTaskpane() : addin.hide());
+  panelIs(isOpen).catch((err) => console.error(err));  // it says itself what goes wrong; the button is done
+}
+
 const style = (id) => () => host.run(changeStyle(id), "Changing the citation style…");
 connectRibbon({
   insertCitation: () => host.open("cite", async () => { doc.mustWrite(); await connect(); return citeData(); }),
@@ -203,11 +257,17 @@ connectRibbon({
   unformatAll: () => host.run(unformat(false), "Turning citations into text…"),
   unformatOne: () => host.run(unformat(true), "Turning the citation into text…"),
   preferences: () => host.open("preferences", preferences),
+  citationsPanel: () => host.run(togglePanel),
   help: () => { Office.context.ui.openBrowserWindow(README); },
 }, Promise.resolve(), { pane: false });
 
-// Started from Office's list of add-ins, this page opens as a panel. The tab has everything, so the panel closes itself.
+// Started from Office's list of add-ins, this page opens as a panel. It closes itself: the tab has everything, also the button that
+// opens the citations panel.
 Office.onReady(async () => {
-  if (Office.addin && Office.addin.hide) Office.addin.hide().catch(() => {});
+  const { addin } = Office;
+  if (addin && addin.hide) hiddenAtStart = addin.hide().catch(() => {});
+  if (addin && addin.onVisibilityModeChanged) {
+    hiddenAtStart = hiddenAtStart.then(() => addin.onVisibilityModeChanged(({ visibilityMode }) => panelIs(visibilityMode === "Taskpane"))).catch(() => {});
+  }
   try { if (doc.support().write && await session.instantNow() === "on") await follow("on"); } catch (err) { watchProblem = doc.wordError(err); }
 });

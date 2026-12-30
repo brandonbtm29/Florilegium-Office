@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 export function installOffice({ platform = "Mac" } = {}) {
-  const fake = { buttons: {}, windows: [], opened: 0, hidden: 0, links: [], refuse: 0, closedLate: false, startup: "none" };
+  const fake = { buttons: {}, windows: [], opened: 0, hidden: 0, links: [], refuse: 0, closedLate: false, startup: "none",
+    seen: () => {} };                                  // tells who listens that the page is shown or hidden; the person can do both
   // One list of listeners for all windows, as in Office's own script (word-mac-16.00.debug.js, December 2026): what comes while
   // nobody listens waits, and a "closed" event takes the listeners away once they have heard it.
   const listeners = { message: [], event: [] };
@@ -24,7 +25,8 @@ export function installOffice({ platform = "Mac" } = {}) {
     EventType: { ...(old.EventType || {}), DialogMessageReceived: "message", DialogEventReceived: "event", DialogParentMessageReceived: "parent" },
     onReady: (f) => { if (f) f({}); return Promise.resolve({}); },
     actions: { associate: (name, run) => { fake.buttons[name] = run; } },
-    addin: { hide: async () => { fake.hidden += 1; }, showAsTaskpane: async () => { fake.opened += 1; },
+    addin: { hide: async () => { fake.hidden += 1; fake.seen("Hidden"); }, showAsTaskpane: async () => { fake.opened += 1; fake.seen("Taskpane"); },
+      onVisibilityModeChanged: async (f) => { fake.seen = (visibilityMode) => f({ visibilityMode }); return async () => {}; },
       setStartupBehavior: async (how) => { fake.startup = how; } },
     context: { ...(old.context || {}), diagnostics: { host: "Test", platform, version: "1" }, ui: {
       openBrowserWindow: (url) => fake.links.push(url),

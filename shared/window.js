@@ -1,5 +1,6 @@
 // Florilegium's small windows: one page with several views, opened from the tab (dialog.js on the other side). It searches
 // the library itself; whatever touches the document is asked for with call().
+import { button, make } from "./dom.js?v=0.7.0";
 import { library, describe } from "./library.js?v=0.7.0";
 
 /* global Office */
@@ -43,15 +44,6 @@ document.addEventListener("keydown", (e) => {
 });
 
 // ------------------------------------------------------------------ little helpers
-function make(tag, props = {}, ...children) {
-  const { attrs = {}, on = {}, ...rest } = props;
-  const el = Object.assign(document.createElement(tag), rest);
-  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
-  for (const [k, f] of Object.entries(on)) el.addEventListener(k, f);
-  el.append(...children.filter((c) => c !== null && c !== undefined));
-  return el;
-}
-const button = (text, run, more = {}) => make("button", { type: "button", textContent: text, on: { click: run }, ...more });
 const hint = (text, more = {}) => make("p", { className: "hint", textContent: text, ...more });
 const closing = (...left) => make("div", { className: "buttons" }, ...left, make("span", { className: "space" }), button("Close", close));
 

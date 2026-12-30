@@ -269,6 +269,26 @@
                     <FunctionName>insertBibliography</FunctionName>
                   </Action>
                 </Control>
+                <Control xsi:type="Button" id="Florilegium.Panel">
+                  <Label resid="Panel.Label"/>
+                  <Supertip>
+                    <Title resid="Panel.Label"/>
+                    <Description resid="Panel.Tip"/>
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="Panel.16"/>
+                    <bt:Image size="20" resid="Panel.20"/>
+                    <bt:Image size="24" resid="Panel.24"/>
+                    <bt:Image size="32" resid="Panel.32"/>
+                    <bt:Image size="40" resid="Panel.40"/>
+                    <bt:Image size="48" resid="Panel.48"/>
+                    <bt:Image size="64" resid="Panel.64"/>
+                    <bt:Image size="80" resid="Panel.80"/>
+                  </Icon>
+                  <Action xsi:type="ExecuteFunction">
+                    <FunctionName>citationsPanel</FunctionName>
+                  </Action>
+                </Control>
                 <Control xsi:type="Button" id="Florilegium.Preferences">
                   <Label resid="Preferences.Label"/>
                   <Supertip>
@@ -514,6 +534,14 @@
         <bt:Image id="Preferences.48" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/preferences-48.png"/>
         <bt:Image id="Preferences.64" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/preferences-64.png"/>
         <bt:Image id="Preferences.80" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/preferences-80.png"/>
+        <bt:Image id="Panel.16" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/panel-16.png"/>
+        <bt:Image id="Panel.20" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/panel-20.png"/>
+        <bt:Image id="Panel.24" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/panel-24.png"/>
+        <bt:Image id="Panel.32" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/panel-32.png"/>
+        <bt:Image id="Panel.40" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/panel-40.png"/>
+        <bt:Image id="Panel.48" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/panel-48.png"/>
+        <bt:Image id="Panel.64" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/panel-64.png"/>
+        <bt:Image id="Panel.80" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/panel-80.png"/>
         <bt:Image id="Help.16" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/help-16.png"/>
         <bt:Image id="Help.20" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/help-20.png"/>
         <bt:Image id="Help.24" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/help-24.png"/>
@@ -571,6 +599,7 @@
         <bt:String id="UnformatOne.Label" DefaultValue="This One to an Unformatted Citation"/>
         <bt:String id="FormatAgain.Label" DefaultValue="Back to Citations"/>
         <bt:String id="Group.Help" DefaultValue="Help"/>
+        <bt:String id="Panel.Label" DefaultValue="Citations Panel"/>
         <bt:String id="Help.Label" DefaultValue="Help"/>
       </bt:ShortStrings>
       <bt:LongStrings>
@@ -596,6 +625,7 @@
         <bt:String id="UnformatAll.Tip" DefaultValue="Every citation of this document becomes text that Update makes a citation again."/>
         <bt:String id="UnformatOne.Tip" DefaultValue="Click in a citation first. The others stay as they are."/>
         <bt:String id="FormatAgain.Tip" DefaultValue="The same as Update Citations and Bibliography: text markers become citations."/>
+        <bt:String id="Panel.Tip" DefaultValue="Shows or hides a list of all citations beside the text. Click one to go to it."/>
         <bt:String id="Help.Tip" DefaultValue="How to use Florilegium in Office."/>
       </bt:LongStrings>
     </Resources>

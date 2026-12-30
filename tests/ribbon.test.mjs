@@ -10,7 +10,7 @@ const names = {
   powerpoint: ["Insert Citation", "Insert Selected Citation(s)", "Go to Florilegium", "Update Citations and References", "Citation Style",
     "Citations in the Text", "Add References Slide", "Preferences", "Help"],
   word: ["Insert Citation", "Insert Selected Citation(s)", "Go to Florilegium", "Edit Citation", "Edit Library Reference", "Citation Style",
-    "Update Citations and Bibliography", "Insert Bibliography", "Preferences", "Instant Formatting", "Convert Citations", "Help"],
+    "Update Citations and Bibliography", "Insert Bibliography", "Citations Panel", "Preferences", "Instant Formatting", "Convert Citations", "Help"],
 };
 const styles = ["ACS", "APA", "Nature", "More Styles…"];
 
