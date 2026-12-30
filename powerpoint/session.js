@@ -1,10 +1,10 @@
 // What PowerPoint's buttons do: cite, refresh, change the style. The presentation (deck.js), Florilegium and the add-in's own
 // files come in from outside. The panel (taskpane.js) and the tab without one (host.js) both work with this.
 
-import { makeFormatter, withSuffixes } from "../shared/cite.js?v=0.7.0";
-import { styleInfo, markersOf } from "../shared/citations.js?v=0.7.0";
-import { itemForDocument } from "../shared/private.js?v=0.7.0";
-import { repairLines, statusLine } from "./messages.js?v=0.7.0";
+import { makeFormatter, withSuffixes } from "../shared/cite.js?v=0.8.0";
+import { styleInfo, markersOf } from "../shared/citations.js?v=0.8.0";
+import { itemForDocument } from "../shared/private.js?v=0.8.0";
+import { repairLines, statusLine } from "./messages.js?v=0.8.0";
 
 const SAMPLE = { type: "article-journal", title: "Sample", issued: { "date-parts": [[2020]] },
   author: [{ family: "Kim", given: "J." }, { family: "Lee", given: "M." }, { family: "Park", given: "S." }] };
@@ -24,7 +24,7 @@ export function createDeckSession({ deck, library, fetchText, links = () => true
     if (!files.has(path)) files.set(path, fetchText(path).catch((err) => { files.delete(path); throw err; }));
     return files.get(path);
   };
-  const localesFor = async (locale) => ({ "en-US": await file("../vendor/locales-en-US.xml?v=0.7.0"),
+  const localesFor = async (locale) => ({ "en-US": await file("../vendor/locales-en-US.xml?v=0.8.0"),
     ...(locale && locale.lang && locale.xml ? { [locale.lang]: locale.xml } : {}) });
   async function formatter(key, xml, locale) {
     const k = `${key}|${locale ? locale.lang : ""}|${xml.length}`;
@@ -48,7 +48,7 @@ export function createDeckSession({ deck, library, fetchText, links = () => true
   async function refresh(data) {
     data = data || await deck.readDeckData();
     const { items } = data;
-    const short = await formatter("slide-short", await file("../styles/slide-short.csl?v=0.7.0"), null);
+    const short = await formatter("slide-short", await file("../styles/slide-short.csl?v=0.8.0"), null);
     const list = data.style ? await formatter(data.style.id, data.style.xml, data.locale) : short;
     const byName = markersIn(data) === "author-year";
     let r;

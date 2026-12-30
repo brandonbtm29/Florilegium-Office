@@ -1,12 +1,12 @@
 // What the citations panel shows of a document: every citation in the order of the text, and every paper with the places it is
 // cited in. It only reads. No Office here, so it can be tested.
 
-import { ITEM_URI, namesOf } from "./zotero.js?v=0.7.0";
-import { sameText } from "./richtext.js?v=0.7.0";
-import { leavesOutYear } from "./shown.js?v=0.7.0";
-import { inWords, readReferences } from "./plan.js?v=0.7.0";
-import { readMarker } from "./typed.js?v=0.7.0";
-import { onlyInList } from "./unformatted.js?v=0.7.0";
+import { ITEM_URI, namesOf } from "./zotero.js?v=0.8.0";
+import { sameText } from "./richtext.js?v=0.8.0";
+import { leavesOutYear } from "./shown.js?v=0.8.0";
+import { inWords, readReferences } from "./plan.js?v=0.8.0";
+import { readMarker } from "./typed.js?v=0.8.0";
+import { onlyInList } from "./unformatted.js?v=0.8.0";
 
 const PLACES = { page: "p.", chapter: "ch.", section: "sec.", figure: "fig.", table: "table", equation: "eq." };
 const placeOf = (it) => (it.locator ? `${PLACES[it.label || "page"] || it.label} ${it.locator}` : "");

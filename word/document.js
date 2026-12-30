@@ -10,10 +10,10 @@
 // - Track Changes is paused while it writes: with it on, a field shows its old and new text together, and Zotero then
 //   takes every citation for one changed by hand.
 
-import { EXTRAS_NS, PREF_KEY, citationCode, extrasXml, fieldKind, listCode, parseExtras } from "./zotero.js?v=0.7.0";
-import { FLAGS, breaksFirst, sameText } from "./richtext.js?v=0.7.0";
-import { MARKERS, WILDCARDS } from "./typed.js?v=0.7.0";
-import { saysTheSame } from "./unformatted.js?v=0.7.0";
+import { EXTRAS_NS, PREF_KEY, citationCode, extrasXml, fieldKind, listCode, parseExtras } from "./zotero.js?v=0.8.0";
+import { FLAGS, breaksFirst, sameText } from "./richtext.js?v=0.8.0";
+import { MARKERS, WILDCARDS } from "./typed.js?v=0.8.0";
+import { saysTheSame } from "./unformatted.js?v=0.8.0";
 
 /* global Office, Word */
 
@@ -300,7 +300,7 @@ const breaksAfter = (s) => /[\r\n\v]*$/.exec(String(s || ""))[0].replace(/\r\n/g
 const sameCode = (a, b) => String(a || "").trim() === String(b || "").trim();
 const unchanged = (now, then) => now.length === then.length &&
   now.every((r, i) => sameCode(r.raw, then[i].raw) && r.text === then[i].text);
-const MOVED = "The document changed while Florilegium was working on it, so it stopped. Click Update Citations and Bibliography again.";
+const MOVED = "The document changed while Florilegium was working on it, so it stopped. Click Update again.";
 
 // Writes a plan (planRefresh in plan.js) made from `seen` (readDocument). Returns {written, listsWritten, odd: [{text,
 // wanted}], unstyled, laidOut}: `odd` is where Word shows something else than it was given, `unstyled` why the reference list
@@ -704,7 +704,7 @@ export async function insertList() {
     fields.load("items/code");
     await context.sync();
     if (fields.items.some((f) => fieldKind(f.code) === "bibliography")) {
-      throw new Error("This document already has a reference list. Update Citations and Bibliography brings it up to date.");
+      throw new Error("This document already has a reference list. Update brings it up to date.");
     }
     if (note || paragraph.text.trim()) {
       throw new Error("Click in an empty line of the text where the reference list should start, then try again.");
@@ -869,7 +869,7 @@ export async function replaceCode({ raw, text }, code) {
       throw new Error("This citation changed or was deleted meanwhile. Click in it and choose Edit Citation again.");
     }
     if (same.length > 1) {
-      throw new Error("This citation was copied, and the copies are still linked. Click Update Citations and Bibliography first, then edit it.");
+      throw new Error("This citation was copied, and the copies are still linked. Click Update first, then edit it.");
     }
     if (same[0].text !== text) throw new Error("This citation's text changed meanwhile. Choose Edit Citation again.");
     await untracked(context, async () => { same[0].field.code = code; await context.sync(); });
@@ -882,7 +882,7 @@ export async function showCitation({ raw, text, index = -1 }) {
     const { citations } = await collect(context);
     const same = (r) => r && sameCode(r.raw, raw) && sameText(r.text, text);
     const hit = same(citations[index]) ? citations[index] : citations.find(same);
-    if (!hit) throw new Error("That citation isn't there anymore. Click Update Citations and Bibliography.");
+    if (!hit) throw new Error("That citation isn't there anymore. Click Update.");
     hit.field.result.select();
     await context.sync();
   });

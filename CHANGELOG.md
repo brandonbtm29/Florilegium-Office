@@ -3,6 +3,39 @@
 All notable changes to the Florilegium add-ins are listed here, newest first. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 0.8.0 - 2026-12-30
+
+A new Florilegium tab in Word, and a panel that lists the citations of the document. Both need the new `manifest/word.xml`: put it in
+the place of the old one and restart Word. With the old one everything still works, but messages use the names of the new buttons.
+
+### Added
+
+- **Citations Panel**: a list of all citations beside the text, footnotes included, under the headings of your document. Click
+  one and Word goes to it; click in a citation in the text and the panel marks it. From the list you can edit a citation or open its paper.
+  - *By paper* shows each cited paper once, with every place where it is cited, and can cite it again at the cursor.
+  - Search by author, title, year or your own text. Accents don't matter.
+  - *Need a look* shows only what may be wrong: a citation you changed by hand, one that can't be read, a retracted paper, a text marker
+    whose paper isn't in your library.
+  - It follows what you write a moment after you stop. Word opens it on the right.
+- **Open Paper** opens the paper of the citation you are in. Anywhere else it brings your library to the front.
+
+### Changed
+
+- **The tab has eight big buttons in three groups**, with new icons: *Cite* (Cite, Cite Selected, Edit Citation), *This Document*
+  (Citations Panel, Update, Style) and *Florilegium* (Open Paper, More).
+
+  | Until now | Now |
+  |---|---|
+  | Insert Citation, Insert Selected Citation(s) | Cite, Cite Selected |
+  | Update Citations and Bibliography | Update |
+  | Go to Florilegium, Edit Library Reference | Open Paper |
+  | Insert Bibliography | More > Insert Reference List |
+  | Convert Citations | More > Turn All Citations into Text, Turn This Citation into Text, Turn Text Back into Citations |
+  | Instant Formatting | More > Settings, "When citations are updated in this document" |
+  | Preferences, Help | More > Settings, More > Help |
+
+- PowerPoint's tab is the same as before.
+
 ## 0.7.0 - 2026-12-30
 
 More ways to cite in Word, and citations as plain text for heavy editing. The two new menus on the tab need the new

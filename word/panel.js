@@ -2,8 +2,8 @@
 // click on a citation goes there. What it shows comes from overview.js; this file only draws it and keeps it up to date.
 //
 // It is the add-in's own page (host.html), which is out of sight otherwise. While it is out of sight nothing is read for it.
-import { button, make } from "../shared/dom.js?v=0.7.0";
-import { rowOf, sift } from "./overview.js?v=0.7.0";
+import { button, make } from "../shared/dom.js?v=0.8.0";
+import { rowOf, sift } from "./overview.js?v=0.8.0";
 
 const QUIET = 1500;                                    // ms without a change before the document is read again
 const LONGEST = 30000;
@@ -127,7 +127,7 @@ export function createPanel({ root, load, can, actions, later = (f, ms) => setTi
     const entries = view === "text" ? inOrder(found.rows) : found.papers.map(paper);
     if (!entries.length) {
       entries.push(make("li", { className: "empty", textContent: seen.rows.length || seen.papers.length ? "Nothing found."
-        : "No citations in this document yet. The Florilegium tab puts them in." }));
+        : "No citations in this document yet. Cite on the Florilegium tab puts the first one in." }));
     }
     const at = list.scrollTop;
     list.replaceChildren(...entries);

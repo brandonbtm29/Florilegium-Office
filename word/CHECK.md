@@ -1,7 +1,7 @@
 # Checking the Word add-in by hand
 
-Since 0.6.0 there is no pane: "the pane" below is the Florilegium tab and its small windows. *Refresh* is Update Citations and
-Bibliography, *Add reference list* is Insert Bibliography.
+Since 0.6.0 there is no pane: "the pane" below is the Florilegium tab and its small windows. *Refresh* is Update, *Add reference
+list* is More > Insert Reference List. The buttons have their names of 0.8.0 here.
 
 The tests (`node --test 'tests/*.test.mjs'`) run the add-in against a stand-in for Word. They can't show what real Word and
 real Zotero do. This list does. **Use new documents or copies, never the only copy of something you need.**
@@ -51,15 +51,15 @@ New document. Type three paragraphs of a few sentences, an empty line, and a las
 | A20 | Press Undo until the last insert is gone, then Refresh | The document is whole. Note how many Undos one insert takes |
 | A21 | Quit Florilegium. Save, close and reopen the document, open the pane, delete a citation, Refresh | Orange dot, and Refresh still works |
 | A22 | Your longest real document with citations, **as a copy**: Refresh | Note the time and the number of citations. Check the list and ten citations against the original |
-| A23 | Every button of the Florilegium tab, one after the other, with no window open | No panel on the right. Insert Citation, Edit Citation, More Styles and Preferences open a small window; the others just do it. The cursor is behind the citation after an insert |
+| A23 | Every button of the Florilegium tab, one after the other, with no window open | Only Citations Panel opens a panel. Cite, Edit Citation, More Styles and Settings open a small window; the others just do it. The cursor is behind the citation after an insert |
 | A24 | A document with EndNote citations: Library > Convert a Word document… in Florilegium, open the copy, Refresh | The same numbers as before; the list in the style you chose; the text around them unchanged |
 | A25 | Type `[[flor: x #ID]]` with the ID of a paper of yours (Florilegium: Copy as text marker), and one with a made-up ID. Refresh | The first becomes a citation with the right number. The second stays, and the pane says why. `{ }`, `[1]` and `[[note]]` elsewhere stay |
 | A26 | A document with a long reference list: change the style to APA, Nature, ACS and back | No red text in the pane; as many entries as references each time, each on its own line; no empty lines added at the end |
-| A27 | Edit Library Reference in a citation with one paper, and with two; Go to Florilegium | Florilegium comes to the front with the paper selected; for two papers a window asks which |
+| A27 | Open Paper in a citation with one paper, in one with two, in normal text and in a header | Florilegium comes to the front with the paper selected; for two papers a window asks which; in normal text and in a header your library comes to the front |
 | A28 | A document with a reference list: style APA, then ACS or Nature, then APA again. Then set the list's line spacing yourself (Modify Style > Bibliography) and cite one more paper | Line spacing and indents change with each style, the same as Zotero sets them (Document Preferences: another style, OK, then this one again, OK). Your own spacing stays until the next choice of a style, also after Zotero > Add/Edit Citation. With ten papers or more, note whether the entries of 1 to 9 start as far in as that of 10: a tab stop that Zotero set for another numbered style stays (Zotero > Document Preferences sets a new one) |
 | A29 | The same in a copy of a document converted from EndNote, whose list has the style "EndNote Bibliography" | Every entry has the new indents, **the first and the last one too**, and the paragraph after the list hasn't changed |
 | A30 | A cited article without an author. Style APA, then Nature, then APA again | The title is in “double quotes” again, and Zotero > Document Preferences says English (US) |
-| A31 | The cursor right behind an equation in a line of text, Insert Citation. Then press the Right arrow once, type a space and insert it again. Delete the space, Update Citations and Bibliography | The message says these steps, and nothing changed. The second time the citation is there, the equation is as it was, and the citation stays whole without the space |
+| A31 | The cursor right behind an equation in a line of text, Cite. Then press the Right arrow once, type a space and insert it again. Delete the space, Update | The message says these steps, and nothing changed. The second time the citation is there, the equation is as it was, and the citation stays whole without the space |
 
 ## B. With Zotero (Mac and Windows)
 
@@ -80,7 +80,7 @@ Needs Zotero running and its tab in Word (Zotero > Settings > Cite > Word Proces
 | B11 | Word File > Info (Mac: File > Properties > Custom) | `ZOTERO_PREF_1`, `_2`, …; no private notes of yours in the field codes (search for a word from one) |
 | B12 | Zotero > Refresh. Choose another style on the Florilegium tab, and **without a Refresh** Zotero > Add/Edit Citation: add a paper. The same again after going back to the first style | No "experienced an error updating your document", no `{Citation}` left in the text; the new citation is in the style you chose |
 | B13 | Zotero > Refresh. Edit Citation (Florilegium) on a citation with two papers: Remove one, Save. Then, without a Refresh, Zotero > Add/Edit Citation somewhere else | The paper you removed doesn't come back, in the text or in the list |
-| B14 | Zotero > Refresh. In Florilegium, correct the title of a cited paper that isn't in your Zotero library, Update Citations and Bibliography, then Zotero > Refresh | The list keeps the corrected title. (A paper that is in your Zotero library gets the title it has there) |
+| B14 | Zotero > Refresh. In Florilegium, correct the title of a cited paper that isn't in your Zotero library, Update, then Zotero > Refresh | The list keeps the corrected title. (A paper that is in your Zotero library gets the title it has there) |
 
 ## C. Word for the web
 
@@ -95,31 +95,31 @@ The pane reads there and refuses to write. That is on purpose: setting the text 
 
 ## D. New in 0.7.0 (Mac, then Windows)
 
-Take the new `manifest/word.xml` first (see Install) and restart Word: the tab has two more menus, **Instant Formatting** and **Convert
-Citations**. Use the document from A, with a list, in APA. On a Mac all but D12 ran on 2026-12-30, with a version from before the fixes to D2, D13, D14 and
+Take the new `manifest/word.xml` first (see Install) and restart Word: **More** has *Turn All Citations into Text*,
+and **Settings** says when citations are updated. Use the document from A, with a list, in APA. On a Mac all but D12 ran on 2026-12-30, with a version from before the fixes to D2, D13, D14 and
 D19, so do these four again.
 
 | Step | Do | Look for |
 |---|---|---|
-| D1 | The Florilegium tab | Both menus with an icon and their items. No button is missing or folded away at your usual window size |
-| D2 | Insert Citation, Show as: In a sentence, one paper. Then two papers at once | "Kim et al. (2020)", then "Kim et al. (2020) and Brown (2019)", each year behind its own name. The name is normal text, the cursor is behind the last citation. Note how many Undos take it back |
+| D1 | More on the Florilegium tab, and More > Settings | The items of the menu, and "When citations are updated in this document" with three choices |
+| D2 | Cite, Show as: In a sentence, one paper. Then two papers at once | "Kim et al. (2020)", then "Kim et al. (2020) and Brown (2019)", each year behind its own name. The name is normal text, the cursor is behind the last citation. Note how many Undos take it back |
 | D3 | The same in Nature or ACS | "Kim et al." with the number behind it; the name isn't raised |
 | D4 | Show as: Without the year, Without the author. Then style ACS, then APA | "(Kim et al.)" and "(2020)"; numbers; the same as before. Zotero > Refresh asks nothing and leaves both |
-| D5 | Show as: Only in the reference list. Then Zotero > Refresh, then Update Citations and Bibliography | The paper is in the list; Zotero takes it out if it isn't in your Zotero library; Update puts it back |
+| D5 | Show as: Only in the reference list. Then Zotero > Refresh, then Update | The paper is in the list; Zotero takes it out if it isn't in your Zotero library; Update puts it back |
 | D6 | Click in the list > Edit Citation > Take out | A window names the papers that are only there; the paper goes from the list |
-| D7 | First insert one citation with five papers, and give two of them pages. Then Convert Citations > All to Unformatted Citations | Every citation is `[[flor: …]]`, not raised, not gray when clicked, also in footnotes, tables and captions. Alt+F9 (Mac: Option+Fn+F9) shows no code for them. The list is still there |
-| D8 | Move a paragraph, delete one marker, then Update Citations and Bibliography | Citations again, in the new order, pages and words before them included. The list follows |
+| D7 | First insert one citation with five papers, and give two of them pages. Then More > Turn All Citations into Text | Every citation is `[[flor: …]]`, not raised, not gray when clicked, also in footnotes, tables and captions. Alt+F9 (Mac: Option+Fn+F9) shows no code for them. The list is still there |
+| D8 | Move a paragraph, delete one marker, then Update | Citations again, in the new order, pages and words before them included. The list follows |
 | D9 | D7 again with Track Changes on | Track Changes is on afterwards, and Word shows no changes for the citations |
-| D10 | Click in one citation > Convert Citations > This One. Then Undo until it is back, and Update | Only that one is text. After Undo the citation is whole and Update is content |
+| D10 | Click in one citation > More > Turn This Citation into Text. Then Undo until it is back, and Update | Only that one is text. After Undo the citation is whole and Update is content |
 | D11 | D7 in your longest document, **as a copy** | Note the number of citations and the time, there and back. Compare ten citations with the original |
 | D12 | D7, save, open the file in Google Docs, change some words, download it as .docx, open that in Word, Update | Citations again. Note whether the list is a list still or plain text now |
-| D13 | Instant Formatting > While You Write. Type `[[flor: x #ID]]` with the ID of a paper of yours and stop. Go on typing when it changes | Two to four seconds later it is a citation; the cursor is behind it and what you type goes there. Note the time, and what Preferences > Details says behind "Instant Formatting": how long it looked, and how late its clock rang |
+| D13 | More > Settings: While you write. Type `[[flor: x #ID]]` with the ID of a paper of yours and stop. Go on typing when it changes | Two to four seconds later it is a citation; the cursor is behind it and what you type goes there. Note the time, and what the details in Settings say behind "Updating while you write": how long it looked, and how late its clock rang |
 | D14 | Then Undo, one at a time, and wait ten seconds after each. Then the same again, but stop with the marker and its citation side by side and click Update | Nothing changes by itself between two Undos. The marker is back after about four (more with a reference list) and stays text. Update in between leaves one citation and no marker |
 | D15 | Delete a citation; cut a paragraph with one and paste it further up | The numbers follow by themselves each time |
 | D16 | Type normally for some minutes in a long document with it on | Typing doesn't stutter; nothing flashes |
 | D17 | Save, close and open the document, and type a marker **before any click on the tab** | Note whether it becomes a citation. If not: does it after the first click on the tab? |
-| D18 | Instant Formatting > Only When You Click Update. Insert Citation twice, also In a sentence | Text markers right away, in the place of the cursor. Update makes citations of them |
-| D19 | The cursor right behind an equation: Insert Citation, In a sentence; and in the setting of D18 a normal one | Both are refused with the steps of A31 and leave nothing behind, no name and no text marker in the equation. After the Right arrow and a space the marker goes in, and Update makes a citation of it |
+| D18 | More > Settings: Only when you click Update. Cite twice, also In a sentence | Text markers right away, in the place of the cursor. Update makes citations of them |
+| D19 | The cursor right behind an equation: Cite, In a sentence; and in the setting of D18 a normal one | Both are refused with the steps of A31 and leave nothing behind, no name and no text marker in the equation. After the Right arrow and a space the marker goes in, and Update makes a citation of it |
 
 ## E. The citations panel (Mac, then Windows)
 
@@ -128,7 +128,7 @@ A long document with headings, as a copy.
 | | Do | Expected |
 |---|---|---|
 | E1 | Citations Panel on the tab, twice | It opens beside the text and closes again. Note on which side, and whether you can drag it to the other side |
-| E2 | Open it in the long document | Every citation in the order of the text, under its heading, footnotes included. Compare the number with Update's. Note what Preferences > Details says behind "Citations panel" |
+| E2 | Open it in the long document | Every citation in the order of the text, under its heading, footnotes included. Compare the number with Update's. Note what the details in Settings say behind "Citations panel" |
 | E3 | Click citations far apart, one in a footnote, one in a table | Word goes there and selects it. The panel stays open |
 | E4 | Click in a citation in the text | The panel marks it and scrolls to it |
 | E5 | Edit, Open paper; By paper: the numbers of a paper cited several times, Cite again | The window for that citation; Florilegium with that paper; each number goes to its place; the citation lands where the cursor was |
@@ -137,6 +137,17 @@ A long document with headings, as a copy.
 | E8 | Search for an author with an accent, without typing the accent; two words | The right ones are left |
 | E9 | Change the text of a citation by hand | "1 needs a look". A click shows only that one |
 | E10 | Close the panel with its own X, then type; then Citations Panel again | It opens with everything up to date |
+
+## F. The new tab, new in 0.8.0 (Mac, then Windows)
+
+Take the new `manifest/word.xml` first (see Install) and restart Word.
+
+| | Do | Expected |
+|---|---|---|
+| F1 | The Florilegium tab, with the window at its usual size, then narrow | Eight big buttons in three groups: Cite, This Document, Florilegium. All with their icon, a golden dot behind it, sharp and not cut off, in light and in dark. Note which fold away first when it is narrow |
+| F2 | Point at each button and each item of Style and More | A title and one or two sentences that fit what it does |
+| F3 | Every item of More, one after the other | Each does what it says; Settings and Help open; nothing else changes |
+| F4 | Before you replace the manifest, if you can: a button of the old tab, such as Go to Florilegium and Instant Formatting | They still work with the new version |
 
 ## If something goes wrong
 

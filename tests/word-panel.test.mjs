@@ -2,10 +2,10 @@
 // (word/document.js).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import * as doc from "../word/document.js?v=0.7.0";
-import { overviewOf, rowOf, sift } from "../word/overview.js?v=0.7.0";
-import { createPanel } from "../word/panel.js?v=0.7.0";
-import { EMPTY_LIST, ITEM_URI, citationCode, listCode } from "../word/zotero.js?v=0.7.0";
+import * as doc from "../word/document.js?v=0.8.0";
+import { overviewOf, rowOf, sift } from "../word/overview.js?v=0.8.0";
+import { createPanel } from "../word/panel.js?v=0.8.0";
+import { EMPTY_LIST, ITEM_URI, citationCode, listCode } from "../word/zotero.js?v=0.8.0";
 import { FakeWord } from "./word-fake.mjs";
 import { installPage } from "./fake-dom.mjs";
 

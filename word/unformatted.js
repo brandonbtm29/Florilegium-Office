@@ -6,11 +6,11 @@
 // is called in Zotero (its addresses) can't stand in a marker: the document keeps that beside the text, so that a
 // citation that comes back is still the same paper for Zotero.
 
-import { ITEM_URI, florilegiumId, listCode, namesOf, parseCitation, parseList } from "./zotero.js?v=0.7.0";
-import { rtfRuns, sameText } from "./richtext.js?v=0.7.0";
-import { citationOf, readReferences } from "./plan.js?v=0.7.0";
-import { citedTheSame, markerFor, readMarker } from "./typed.js?v=0.7.0";
-import { leavesOutYear } from "./shown.js?v=0.7.0";
+import { ITEM_URI, florilegiumId, listCode, namesOf, parseCitation, parseList } from "./zotero.js?v=0.8.0";
+import { rtfRuns, sameText } from "./richtext.js?v=0.8.0";
+import { citationOf, readReferences } from "./plan.js?v=0.8.0";
+import { citedTheSame, markerFor, readMarker } from "./typed.js?v=0.8.0";
+import { leavesOutYear } from "./shown.js?v=0.8.0";
 
 // `citations`: [{raw, text}] in document order; `known`: the Florilegium IDs that are in the library (a Set); `only`: the
 // index of the one to convert, or null for all. Returns {jobs: [{index, text, before: the formats its text had}], left: [{index,

@@ -12,7 +12,7 @@
 // - Undo stays undone: when the document is back at what an update started from, it isn't made again. Word takes an update back
 //   in several steps; on the way it is left alone.
 
-import { parseCitation } from "./zotero.js?v=0.7.0";
+import { parseCitation } from "./zotero.js?v=0.8.0";
 
 // What decides whether there is something to do: {cites: what is cited, in order, markers: [the text of each], halfway: an Undo stopped
 // between a marker and its citation}. null while Zotero is at work (it leaves fields of its own in the text meanwhile).

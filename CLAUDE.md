@@ -24,6 +24,8 @@ for everyone who has the add-in**.
 - **The work needs no panel since 0.6.0.** `word/host.html` and `powerpoint/host.html` are the add-in's page, out of sight: `host.js` there
   says what each button does. In Word it can be shown as the citations panel: `word/overview.js` (what it lists, no Office),
   `word/panel.js` (its page; `tests/fake-dom.mjs` stands in for the browser). Word decides on which side it opens. `shared/host.js`: a window only when there is something to choose, to read or to wait for.
+  The Word tab has eight big buttons since 0.8.0 (icons in `assets/tab/`); a new icon gets a new file name, because Office keeps
+  old ones by their address. The names of the old buttons stay in `host.js` for old manifests.
   `shared/dialog.js` opens the windows, `shared/window.*` is the page in them, built with `shared/dom.js`; an Office dialog can only send and receive
   text, so it asks the host for everything that touches the document. `taskpane.*` is the old panel, for manifests from
   before 0.6.0: remove it once nobody has one.

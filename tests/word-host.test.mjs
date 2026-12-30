@@ -105,27 +105,28 @@ test("Edit Citation: click in one first; the change is written", async () => {
   assert.equal(shown(word.fields[0]), "(see Adams, 2020, p. 12)");
 });
 
-test("Edit Library Reference and Go to Florilegium bring it forward, with the paper", async () => {
-  assert.equal(await office.click("goToFlorilegium"), null);
-  await office.click("editReference");
-  assert.match(problemOf(office.window), /Click in a citation in the text first/);
+test("Open Paper: the paper of the citation at the cursor, or else the library", async () => {
+  assert.equal(await office.click("openPaper"), null);
   flor.selected = [A];
   await office.click("insertSelected");
   word.cursorIn(word.fields[0]);
-  assert.equal(await office.click("editReference"), null);
+  assert.equal(await office.click("openPaper"), null);
   assert.deepEqual(flor.shown, ["", A]);
 
   word.cursor("do too");
   flor.selected = [A, B];
   await office.click("insertSelected");
   word.cursorIn(word.fields[1]);
-  const w = await office.click("editReference");
+  let w = await office.click("openPaper");
   assert.deepEqual([w.view, w.data.papers.map((p) => p.line)], ["pick", ["Adams · Test Journal", "Brown · Test Journal"]]);
   await w.press("showReference", B);
   assert.deepEqual(flor.shown, ["", A, B]);
   assert.equal(office.window, null);
+  w = await office.click("goToFlorilegium");           // the tab from before 0.8.0: the library, also in a citation
+  assert.deepEqual([w, flor.shown.at(-1)], [null, ""]);
+  word.cursor("Carbon");
   flor.api = 1;
-  await office.click("goToFlorilegium");
+  await office.click("openPaper");
   assert.match(problemOf(office.window), /needs Florilegium 0\.13\.0/);
 });
 
@@ -202,7 +203,7 @@ test("Edit Citation in the reference list: the papers that are only there, to ta
   assert.doesNotMatch(shown(list), /Brown/);
 });
 
-test("Convert Citations: all to text with a word about it, one without, and Update makes them back", async () => {
+test("Turn citations into text: all with a word about it, one without, and Update makes them back", async () => {
   await office.click("unformatOne");
   assert.match(problemOf(office.window), /Click in a citation in the text first/);
   flor.selected = [A];
@@ -211,7 +212,7 @@ test("Convert Citations: all to text with a word about it, one without, and Upda
   await office.click("insertSelected");
   const before = word.text();
   let w = await office.click("unformatAll");
-  assert.match(problemOf(w), /2 citations are plain text now: \[\[flor: …\]\].*Until then, Insert Citation puts in such text too/);
+  assert.match(problemOf(w), /2 citations are plain text now: \[\[flor: …\]\].*Until then, Cite puts in such text too/);
   assert.equal(word.fields.length, 0);
   assert.equal(await office.click("insertSelected"), null);          // a text marker, no window
   assert.equal(word.text().match(/flor:/g).length, 3);
@@ -240,13 +241,13 @@ test("Instant Formatting on: a typed marker becomes a citation without a click, 
     assert.equal(office.window, null);
     let w = await office.click("preferences");
     assert.deepEqual([w.data.instant.value, w.data.instant.can, w.data.instant.choices.map((c) => c.value)], ["on", true, ["on", "", "off"]]);
-    assert.match(w.data.details.join("\n"), /Instant Formatting watches changed paragraphs/);
+    assert.match(w.data.details.join("\n"), /Updating while you write watches changed paragraphs/);
     await w.press("setInstant", "off");
     assert.equal(office.startup, "None");
     assert.equal(word.listeners.length, 0);
     w.closedByPerson();
     w = await office.click("preferences");
-    assert.doesNotMatch(w.data.details.join("\n"), /Instant Formatting/);              // no error, and nobody watches
+    assert.doesNotMatch(w.data.details.join("\n"), /Updating while you write|Watching the text/);              // no error, and nobody watches
     w.closedByPerson();
     await typed(` [[flor: Brown #${B}]]`);
     await moment();

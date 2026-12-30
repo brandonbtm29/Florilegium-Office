@@ -714,8 +714,8 @@ test("a style chosen before the first citation is kept for it", async () => {
 test("citations without a style setting: Florilegium doesn't pick one for the whole document", async () => {
   word.paragraph(["A", zotero("AAAA1111", PAPERS.RA, "(Adams 2020)"), "."]);
   word.cursor("A");
-  await assert.rejects(session.refresh(), /Choose one under This document/);
-  await assert.rejects(session.insert(["RB"]), /Choose one under This document/);
+  await assert.rejects(session.refresh(), /Choose one with Style on the Florilegium tab/);
+  await assert.rejects(session.insert(["RB"]), /Choose one with Style on the Florilegium tab/);
   assert.equal(word.log.writes, 0);
   await session.changeStyle("nature");
   assert.equal(word.text(), "A1.\r");

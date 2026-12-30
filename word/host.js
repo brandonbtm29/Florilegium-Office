@@ -1,19 +1,19 @@
 // The add-in's own page in Word since 0.6.0. The tab's buttons start here, the work is done here (session.js), and what the person has
 // to see comes in a small window (shared/window.js). The page itself is out of sight, unless the person opens the citations panel
 // (panel.js), which is drawn in it.
-import { forget, howLate, later } from "../shared/clock.js?v=0.7.0";
-import { findFlorilegium } from "../shared/connection.js?v=0.7.0";
-import { createWindows } from "../shared/dialog.js?v=0.7.0";
-import { createHost, goToFlorilegium } from "../shared/host.js?v=0.7.0";
-import { library } from "../shared/library.js?v=0.7.0";
-import { connectRibbon } from "../shared/ribbon.js?v=0.7.0";
-import { ADDIN_VERSION } from "../shared/version.js?v=0.7.0";
-import * as doc from "./document.js?v=0.7.0";
-import { createInstant } from "./instant.js?v=0.7.0";
-import { createPanel } from "./panel.js?v=0.7.0";
-import { LOCATORS, editModel } from "./plan.js?v=0.7.0";
-import { createSession, describe } from "./session.js?v=0.7.0";
-import { florilegiumId, parseCitation } from "./zotero.js?v=0.7.0";
+import { forget, howLate, later } from "../shared/clock.js?v=0.8.0";
+import { findFlorilegium } from "../shared/connection.js?v=0.8.0";
+import { createWindows } from "../shared/dialog.js?v=0.8.0";
+import { createHost, goToFlorilegium } from "../shared/host.js?v=0.8.0";
+import { library } from "../shared/library.js?v=0.8.0";
+import { connectRibbon } from "../shared/ribbon.js?v=0.8.0";
+import { ADDIN_VERSION } from "../shared/version.js?v=0.8.0";
+import * as doc from "./document.js?v=0.8.0";
+import { createInstant } from "./instant.js?v=0.8.0";
+import { createPanel } from "./panel.js?v=0.8.0";
+import { LOCATORS, editModel } from "./plan.js?v=0.8.0";
+import { createSession, describe } from "./session.js?v=0.8.0";
+import { florilegiumId, parseCitation } from "./zotero.js?v=0.8.0";
 
 /* global Office */
 
@@ -25,7 +25,7 @@ let lastError = "";
 
 async function usEnglish() {
   if (!localeText) {
-    const r = await fetch(new URL("../vendor/locales-en-US.xml?v=0.7.0", import.meta.url));
+    const r = await fetch(new URL("../vendor/locales-en-US.xml?v=0.8.0", import.meta.url));
     if (!r.ok) throw new Error(`Couldn't load the add-in's language file (HTTP ${r.status}).`);
     localeText = await r.text();
   }
@@ -50,7 +50,7 @@ const advice = () => {
 function messageOf(err) {
   if (!err || !err.debugInfo) return (err && err.message) || String(err);
   lastError = `${doc.wordError(err)}: ${err.message}`;
-  return `Word stopped with an error (${doc.wordError(err)}). Click Update Citations and Bibliography to see whether everything is in ` +
+  return `Word stopped with an error (${doc.wordError(err)}). Click Update to see whether everything is in ` +
     "place; Undo in Word takes the last changes back.";
 }
 function told(r) {
@@ -64,9 +64,9 @@ const CHOICES = [
   { value: "on", text: "While you write", about: "Text markers you type and citations you move or delete are updated a moment after you stop typing. " +
     "Nothing is asked then; a citation you changed by hand waits for Update." },
   { value: "", text: "At each click", about: "Every citation you insert or edit updates the whole document. After typing, moving or deleting, click " +
-    "Update Citations and Bibliography." },
-  { value: "off", text: "Only when you click Update", about: "Insert Citation puts in a text marker, [[flor: …]], which is quick in a long document. " +
-    "Update Citations and Bibliography makes the citations." },
+    "Update." },
+  { value: "off", text: "Only when you click Update", about: "Cite puts in a text marker, [[flor: …]], which is quick in a long document. " +
+    "Update makes the citations." },
 ];
 const instant = createInstant({ look: () => session.look(), peek: doc.peek, later, forget,
   update: async () => { await connect(); return session.refresh({ answers }); } });
@@ -91,7 +91,7 @@ async function changeInstant(value) {
   await session.setInstant(value);
   await follow(value);
   if (value === "on" && !unwatch) {
-    throw new Error(`Word doesn't say when the text changes (${watchProblem}). What you type or move waits for Update Citations and Bibliography.`);
+    throw new Error(`Word doesn't say when the text changes (${watchProblem}). What you type or move waits for Update.`);
   }
   try { await doc.startWithDocument(value === "on"); } catch (err) { watchProblem = `Office doesn't start the add-in with the document: ${doc.wordError(err)}`; }
 }
@@ -108,7 +108,7 @@ const FORMS = [
   { value: "no-year", text: "Without the year: (Kim et al.)" },
   { value: "list", text: "Only in the reference list" },
 ];
-const citeData = () => ({ app: "Word", base: connection.base, hint: advice(), forms: FORMS,
+const citeData = () => ({ app: "Word", title: "Cite", base: connection.base, hint: advice(), forms: FORMS,
   where: "The citation goes where the cursor is in the text. Arrow keys choose a paper, Enter inserts it." });
 
 async function preferences() {
@@ -120,6 +120,7 @@ async function preferences() {
   try { value = await session.instantNow(); } catch { /* an old Word: there is nothing to choose */ }
   const watched = doc.howWatched();
   return {
+    title: "Florilegium Settings",
     instant: { value, can: can.write, choices: CHOICES },
     connected: Boolean(base),
     status: base ? `Connected to Florilegium ${status.version || ""}.` : "Florilegium isn't running on this computer, or it can't be reached.",
@@ -128,8 +129,8 @@ async function preferences() {
       `Citations: read ${can.read ? "yes" : "no"}, write ${can.write ? "yes" : "no"}${can.why ? ` (${can.why})` : ""}`,
       ...tried.map((t) => `${t.base}: ${t.ok ? "OK" : t.error} (${t.ms} ms)`), ...(lastError ? [`Word's last error: ${lastError}`] : []),
       ...(panel && panel.times() ? [`Citations panel: ${panel.times()}`] : []),
-      ...(watched && instant.isOn() ? [`Instant Formatting watches ${watched}`, `Instant Formatting: ${[instant.times(), howLate() && `its clock rang ${howLate()}`]
-        .filter(Boolean).join("; ")}`] : []), ...(watchProblem ? [`Instant Formatting: ${watchProblem}`] : []),
+      ...(watched && instant.isOn() ? [`Updating while you write watches ${watched}`, `Updating while you write: ${[instant.times(), howLate() && `its clock rang ${howLate()}`]
+        .filter(Boolean).join("; ")}`] : []), ...(watchProblem ? [`Watching the text: ${watchProblem}`] : []),
       ...(doc.lastLook() ? [`At the cursor, last time: ${doc.lastLook()}`] : [])],
   };
 }
@@ -162,11 +163,12 @@ const windows = createWindows({
 });
 const host = createHost({ windows, messageOf });
 
-// "Edit Library Reference": the paper of the citation at the cursor, in Florilegium.
-async function editReference() {
+// "Open Paper": the paper of the citation at the cursor, in Florilegium. Anywhere else, the library.
+async function openPaper() {
   await connect();
-  const at = await doc.citationAtCursor();
-  if (!at) throw new Error("Click in a citation in the text first, then Edit Library Reference.");
+  let at = null;
+  try { at = await doc.citationAtCursor(); } catch { /* in a header, or a text box */ }
+  if (!at) return show("");
   const { data, problem } = parseCitation(at.raw);
   if (problem) throw new Error(`This citation can't be read: ${problem}.`);
   const papers = data.citationItems.map((it) => ({ id: florilegiumId(it.uris || []), title: (it.itemData || {}).title || "(no title)" }))
@@ -235,9 +237,8 @@ connectRibbon({
     if (!picked.length) throw new Error("Nothing is selected in Florilegium. Select one or more papers in its list, then click here again.");
     return insert(picked.map((r) => r.id))();
   }, "Inserting the citation…"),
-  goToFlorilegium: () => host.run(async () => { await connect(); return show(""); }),
   editCitation: () => host.open(({ view }) => view, async () => { await connect(); return { ...(await session.openAtCursor()), locators: LOCATORS }; }),
-  editReference: () => host.run(editReference),
+  openPaper: () => host.run(openPaper),
   styleAcs: style("american-chemical-society"),
   styleApa: style("apa"),
   styleNature: style("nature"),
@@ -251,14 +252,19 @@ connectRibbon({
   }),
   updateCitations: () => host.run(update(), "Working out the citations…"),
   insertBibliography: () => host.run(alone(async () => { await connect(); return told(await session.addList()); }), "Writing the reference list…"),
-  instantOn: () => host.run(setInstant("on")),
-  instantClick: () => host.run(setInstant("")),
-  instantOff: () => host.run(setInstant("off")),
   unformatAll: () => host.run(unformat(false), "Turning citations into text…"),
   unformatOne: () => host.run(unformat(true), "Turning the citation into text…"),
   preferences: () => host.open("preferences", preferences),
   citationsPanel: () => host.run(togglePanel),
   help: () => { Office.context.ui.openBrowserWindow(README); },
+  // Buttons of the tab before 0.8.0, for a computer that still has the old manifest.
+  ...{
+    goToFlorilegium: () => host.run(async () => { await connect(); return show(""); }),
+    editReference: () => host.run(openPaper),
+    instantOn: () => host.run(setInstant("on")),
+    instantClick: () => host.run(setInstant("")),
+    instantOff: () => host.run(setInstant("off")),
+  },
 }, Promise.resolve(), { pane: false });
 
 // Started from Office's list of add-ins, this page opens as a panel. It closes itself: the tab has everything, also the button that

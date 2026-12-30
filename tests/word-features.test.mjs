@@ -123,7 +123,7 @@ test("without the author and without the year, through a style with numbers and 
 // ------------------------------------------------------------------ only in the reference list
 test("only in the reference list: there with Florilegium closed too, until it is taken out", async () => {
   word.paragraph("One.").paragraph("");
-  await assert.rejects(session.insert([B], "list"), /no reference list yet.*Insert Bibliography/);
+  await assert.rejects(session.insert([B], "list"), /no reference list yet.*More > Insert Reference List/);
   word.cursor("One"); await session.insert([A]);
   lastLine(); await session.addList();
   word.cursor("One");

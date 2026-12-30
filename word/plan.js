@@ -12,9 +12,9 @@
 import {
   ITEM_URI, citationCode, florilegiumId, itemForDocument, listCode, namesOf, newCitation, onlyInDocument, parseCitation,
   parseList, randomId, sameWork,
-} from "./zotero.js?v=0.7.0";
-import { FLAGS, htmlRuns, mergeRuns, plainText, rtfRuns, runsRtf, sameRuns, sameText } from "./richtext.js?v=0.7.0";
-import { inSentence, leaveOutYear, leavesOutYear, yearless } from "./shown.js?v=0.7.0";
+} from "./zotero.js?v=0.8.0";
+import { FLAGS, htmlRuns, mergeRuns, plainText, rtfRuns, runsRtf, sameRuns, sameText } from "./richtext.js?v=0.8.0";
+import { inSentence, leaveOutYear, leavesOutYear, yearless } from "./shown.js?v=0.8.0";
 
 // A citation as the person knows it, to find it again after they answered a question about it.
 export const nameOfCitation = (c) => `${c.raw}\n${c.text}`;

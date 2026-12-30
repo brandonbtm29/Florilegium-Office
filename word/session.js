@@ -3,14 +3,14 @@
 
 import {
   citationCode, florilegiumId, itemForDocument, newPrefs, parsePrefs, prefsProperties, randomId, styleAddress, styleName, unescapeXml,
-} from "./zotero.js?v=0.7.0";
-import { makeDocumentFormatter } from "./cite.js?v=0.7.0";
-import { applyEdit, citationOf, editModel, idsToFetch, inWords, planRefresh, sentenceOf } from "./plan.js?v=0.7.0";
-import { markerFor, readMarker } from "./typed.js?v=0.7.0";
-import { addToList, fromMarker, onlyInList, planMarkers, takeFromList } from "./unformatted.js?v=0.7.0";
-import { leaveOutYear } from "./shown.js?v=0.7.0";
-import { signatureOf } from "./instant.js?v=0.7.0";
-import { markedIds, overviewOf } from "./overview.js?v=0.7.0";
+} from "./zotero.js?v=0.8.0";
+import { makeDocumentFormatter } from "./cite.js?v=0.8.0";
+import { applyEdit, citationOf, editModel, idsToFetch, inWords, planRefresh, sentenceOf } from "./plan.js?v=0.8.0";
+import { markerFor, readMarker } from "./typed.js?v=0.8.0";
+import { addToList, fromMarker, onlyInList, planMarkers, takeFromList } from "./unformatted.js?v=0.8.0";
+import { leaveOutYear } from "./shown.js?v=0.8.0";
+import { signatureOf } from "./instant.js?v=0.8.0";
+import { markedIds, overviewOf } from "./overview.js?v=0.8.0";
 
 const US = "en-US";
 const AT_EACH_CLICK = "at each click";
@@ -133,11 +133,11 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
     }
     const name = styleName(address);
     if (address && !name) {
-      throw new Error("This document's style isn't in Zotero's collection, and the document doesn't carry it. Choose a style " +
-        "under This document.");
+      throw new Error("This document's style isn't in Zotero's collection, and the document doesn't carry it. Choose one " +
+        "with Style on the Florilegium tab.");
     }
     if (!address && d.citations.length) {
-      throw new Error("This document has citations but doesn't say in which style. Choose one under This document.");
+      throw new Error("This document has citations but doesn't say in which style. Choose one with Style on the Florilegium tab.");
     }
     if (!base) {
       throw new Error(address
@@ -333,7 +333,7 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
     if (one) {
       const same = d.citations.flatMap((c, i) => (c.raw === at.raw ? [i] : []));
       if (same.length !== 1) {
-        throw new Error("This citation was copied, and the copies are still linked. Click Update Citations and Bibliography first, then try again.");
+        throw new Error("This citation was copied, and the copies are still linked. Click Update first, then try again.");
       }
       [only] = same;
     }
@@ -378,7 +378,7 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
     const formatter = await formatterFor(chosen);
     if (formatter.notes && !(await doc.whereIsCursor()).note) {
       throw new Error("This style puts citations in footnotes. In Word choose References > Insert Footnote, click in the new " +
-        "footnote, then Insert Citation.");
+        "footnote, then Cite.");
     }
     let pieces;
     if (how === "sentence") {
@@ -403,7 +403,7 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
 
   async function listOnly(d, papers) {
     if (!d.lists.length) {
-      throw new Error("This document has no reference list yet. Click in an empty line where it should start and choose Insert Bibliography, " +
+      throw new Error("This document has no reference list yet. Click in an empty line where it should start and choose More > Insert Reference List, " +
         "then try again.");
     }
     const only = onlyInList(d.lists[0].raw, addToList([], papers, d.citations), d.citations);
@@ -528,8 +528,8 @@ export function describe(r) {
     const { done, left, one, emptyList } = r.unformatted;
     if (done) {
       say(`${one ? "The citation is" : `${some(done, "citation")} ${done === 1 ? "is" : "are"}`} plain text now: [[flor: …]]. You can ` +
-        "move, copy and edit the text around it. Update Citations and Bibliography makes citations of it again.", "ok");
-      say("Until then, Insert Citation puts in such text too.");
+        "move, copy and edit the text around it. Update makes citations of it again.", "ok");
+      say("Until then, Cite puts in such text too.");
     } else if (!left.length) say("No citations in this document yet.");
     if (emptyList) say("Don't click Refresh on the Zotero tab meanwhile: Zotero 11 removes the reference list of a document without citations.");
     for (const c of left.slice(0, 5)) say(`"${c.text.slice(0, 80)}" stays a citation: ${c.why}.`, "problem");

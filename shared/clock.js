@@ -7,7 +7,7 @@ let last = 0;
 let late = null;                                       // how late the last one rang, and who rang it, for Details
 let worker = null;
 try {
-  worker = new Worker(new URL("./clock-worker.js?v=0.7.0", import.meta.url));
+  worker = new Worker(new URL("./clock-worker.js?v=0.8.0", import.meta.url));
   worker.onmessage = ({ data }) => ring(data, "worker");
   worker.onerror = () => { worker = null; };
 } catch { /* only the page's timers then */ }

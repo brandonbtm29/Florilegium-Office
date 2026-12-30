@@ -1,7 +1,7 @@
 // Florilegium's small windows: one page with several views, opened from the tab (dialog.js on the other side). It searches
 // the library itself; whatever touches the document is asked for with call().
-import { button, make } from "./dom.js?v=0.7.0";
-import { library, describe } from "./library.js?v=0.7.0";
+import { button, make } from "./dom.js?v=0.8.0";
+import { library, describe } from "./library.js?v=0.8.0";
 
 /* global Office */
 
@@ -64,14 +64,14 @@ function working(note) {
   };
 }
 
-// ------------------------------------------------------------------ Insert Citation
+// ------------------------------------------------------------------ Cite
 // `forms`: [{value, text}], the ways a citation can be put in the text (Word); the first one is the usual one.
-function cite({ base, where = "", hint: advice = "", forms = [] }) {
+function cite({ title: name = "Insert Citation", base, where = "", hint: advice = "", forms = [] }) {
   const chosen = new Map();                            // id -> search result
   let shown = [];
   let active = -1;                                     // the row the arrow keys are on
   let searches = 0;
-  const title = make("h1", { textContent: "Insert Citation" });
+  const title = make("h1", { textContent: name });
   if (!base) {
     const note = hint("");
     const work = working(note);
@@ -204,12 +204,12 @@ function listed({ papers = [] }) {
   const work = working(note);
   view.append(make("h1", { textContent: "Only in the reference list" }), hint(papers.length
     ? "These papers aren't cited in the text."
-    : "Every paper in this list is cited in the text. To add one that isn't, choose Insert Citation, and Show as: Only in the reference list."));
+    : "Every paper in this list is cited in the text. To add one that isn't, choose Cite, and Show as: Only in the reference list."));
   if (papers.length) {
     view.append(make("ul", { className: "list" }, ...papers.map((p) => make("li", {}, make("div", { className: "title", textContent: p.title }),
       make("div", { className: "row buttons" }, make("span", { className: "meta", textContent: p.line }), make("span", { className: "space" }),
         button("Take out", () => work(() => call("takeFromList", [p.uris])), { className: "small" }))))),
-    hint("Zotero's Refresh takes out papers it doesn't know. Update Citations and Bibliography puts them back."));
+    hint("Zotero's Refresh takes out papers it doesn't know. Update puts them back."));
   }
   view.append(note, closing());
 }
@@ -244,10 +244,10 @@ function style({ base, styles = [], current = "", markers = null, what = "docume
 }
 
 // ------------------------------------------------------------------ Preferences
-function preferences({ connected, status, advice = "", links = null, instant = null, details = [] }) {
+function preferences({ title = "Florilegium Preferences", connected, status, advice = "", links = null, instant = null, details = [] }) {
   const note = hint("");
   const work = working(note);
-  view.append(make("h1", { textContent: "Florilegium Preferences" }), make("p", { className: connected ? "ok" : "problem", textContent: status }));
+  view.append(make("h1", { textContent: title }), make("p", { className: connected ? "ok" : "problem", textContent: status }));
   if (advice) view.append(hint(advice));
   if (links !== null) {
     const box = make("input", { type: "checkbox", checked: links, on: { change: () => call("setLinks", box.checked) } });
@@ -260,7 +260,7 @@ function preferences({ connected, status, advice = "", links = null, instant = n
       ...instant.choices.map((c) => make("option", { value: c.value, textContent: c.text })));
     select.value = instant.value;
     say();
-    view.append(make("label", {}, "Instant Formatting in this document", select), about);
+    view.append(make("label", {}, "When citations are updated in this document", select), about);
   }
   view.append(make("div", { className: "list" }, make("pre", { textContent: details.join("\n") })), note,
     closing(button("Connect again", () => work(async () => { const d = await call("preferences"); view.replaceChildren(); preferences(d); }))));
