@@ -804,8 +804,9 @@ test("markers that can't be converted stay as text, with the reason", async () =
 test("a marker stays when Word doesn't take its citation", async () => {
   word.paragraph("A [[flor: Kim 2020 #RKMARKER00001]].");
   word.changeText = () => "other";
-  await assert.rejects(session.refresh(), /didn't store the citation.* Nothing else changed\.$/);
-  assert.equal(word.text(), "A [[flor: Kim 2020 #RKMARKER00001]].\r");
+  const r = await session.refresh();
+  assert.match(r.markers.left[0].why, /Word can't put a citation there/);
+  assert.deepEqual([r.markers.done, word.text(), word.fields.length], [0, "A [[flor: Kim 2020 #RKMARKER00001]].\r", 0]);
 });
 
 test("a style with footnotes: a marker in the text stays, one in a footnote is converted", async () => {

@@ -51,12 +51,12 @@ export function createHost({ windows, messageOf = (err) => (err && err.message) 
     return null;
   }
 
-  // Opens a window; `data` may take a moment, and may fail.
+  // Opens a window; `data` may take a moment, and may fail. `view` may depend on it.
   async function open(view, data) {
     if (busy) return;
     let d;
     try { d = await data(); } catch (err) { console.error(err); await windows.show("report", problem(messageOf(err))); return; }
-    await windows.show(view, d);
+    await windows.show(typeof view === "function" ? view(d) : view, d);
   }
 
   return { run, runFromWindow, open, tell: (text) => { progress = text; windows.tell(text); }, get busy() { return busy; } };

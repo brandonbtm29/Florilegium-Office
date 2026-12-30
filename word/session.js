@@ -2,17 +2,27 @@
 // say what happened. The document, Florilegium and the style files come in from outside, so it can be tested.
 
 import {
-  itemForDocument, newPrefs, parsePrefs, prefsProperties, randomId, styleAddress, styleName, unescapeXml,
-} from "./zotero.js?v=0.6.4";
-import { makeDocumentFormatter } from "./cite.js?v=0.6.4";
-import { applyEdit, citationOf, editModel, idsToFetch, planRefresh } from "./plan.js?v=0.6.4";
-import { parseMarker } from "./typed.js?v=0.6.4";
+  florilegiumId, itemForDocument, newPrefs, parsePrefs, prefsProperties, randomId, styleAddress, styleName, unescapeXml,
+} from "./zotero.js?v=0.7.0";
+import { makeDocumentFormatter } from "./cite.js?v=0.7.0";
+import { applyEdit, citationOf, editModel, idsToFetch, inWords, planRefresh, sentenceOf } from "./plan.js?v=0.7.0";
+import { markerFor, readMarker } from "./typed.js?v=0.7.0";
+import { addToList, fromMarker, onlyInList, planMarkers, takeFromList } from "./unformatted.js?v=0.7.0";
+import { leaveOutYear } from "./shown.js?v=0.7.0";
+import { signatureOf } from "./instant.js?v=0.7.0";
 
 const US = "en-US";
+const AT_EACH_CLICK = "at each click";
 const some = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 
-// `doc`: document.js; `library`: shared/library.js; `usEnglish()`: the en-US locale's XML; `onProgress(text)`.
-export function createSession({ doc, library, usEnglish, onProgress = () => {} }) {
+// Beside the style, Florilegium's part of the document (`extras`) holds:
+//   instant    Instant Formatting: "on" also while the person writes, "off" only when they click Update; without it, at each click
+//   before     what `instant` was before the citations were made into text, to go back to (AT_EACH_CLICK for nothing)
+//   addresses  what the papers of such citations are called in Zotero (unformatted.js)
+//   listed     the papers Florilegium put only in the reference list
+// `doc`: document.js; `library`: shared/library.js; `usEnglish()`: the en-US locale's XML; `onProgress(text)`;
+// `onInstant(value)`: the document's Instant Formatting was changed.
+export function createSession({ doc, library, usEnglish, onProgress = () => {}, onInstant = () => {} }) {
   let base = null;                                     // Florilegium's address while it is connected
   const formatters = new Map();
 
@@ -22,6 +32,27 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {} }
     d.prefs = parsePrefs(d.properties);
     return d;
   }
+
+  // The document without its citations: enough to put a text marker in, and quick in a long document.
+  async function openSettings() {
+    const d = { ...(await doc.readSettings()), citations: [], lists: [], other: {} };
+    d.prefs = parsePrefs(d.properties);
+    return d;
+  }
+
+  // Changes Florilegium's part of the document; what is undefined or empty goes.
+  async function keep(d, changes) {
+    const extras = { ...d.extras, ...changes };
+    for (const [key, v] of Object.entries(extras)) {
+      if (v === undefined || v === "" || (v && typeof v === "object" && !Object.keys(v).length)) delete extras[key];
+    }
+    if (JSON.stringify(extras) === JSON.stringify(d.extras)) return;
+    await doc.writeSettings({ extras });
+    const changed = (extras.instant || "") !== (d.extras.instant || "");
+    d.extras = extras;
+    if (changed) onInstant(extras.instant || "");
+  }
+  const isOff = (d) => d.extras.instant === "off";
 
   // The document's style: {id, title} (its ID in Florilegium), or null when it has none yet.
   async function styleNow() {
@@ -125,7 +156,7 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {} }
 
   // Zotero's settings and Florilegium's part, if they aren't in the document yet as they should be; returns the settings.
   // `restyle`: the person chose a style; `listStyle`: the reference list gets its layout next; `reread`: see planRefresh.
-  async function saveSettings(d, { style, locale, language }, formatter, { restyle = false, listStyle = false, reread = false } = {}) {
+  async function saveSettings(d, { style, locale, language }, formatter, { restyle = false, listStyle = false, reread = false, listed = [] } = {}) {
     const old = d.prefs || newPrefs();
     // Zotero has to read the whole document again then (zotero.js says why).
     const laidOut = old.style.bibliographyStyleHasBeenSet;
@@ -139,7 +170,8 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {} }
     // Where Zotero puts its next citation: 0 in the text, 1 in a footnote, 2 in an endnote.
     if (Boolean(Number(prefs.prefs.noteType)) !== formatter.notes) prefs.prefs.noteType = formatter.notes ? 1 : 0;
     const properties = prefsProperties(prefs);
-    const extras = style.default_locale ? { style, locale, language } : { style, locale };
+    const { style: _style, locale: _locale, language: _language, ...rest } = d.extras;
+    const extras = { style, locale, ...(style.default_locale ? { language } : {}), ...rest, ...(listed.length ? { listed } : {}) };
     const text = (list) => list.map((p) => `${p.key}=${p.value}`).sort().join("\n");
     const changes = {};
     if (text(properties) !== text(d.properties)) changes.properties = properties;
@@ -167,13 +199,14 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {} }
     const formatter = await formatterFor(chosen);
     let known = { items: {}, retracted: [] };
     if (base) {
-      try { known = await fetchItems(idsToFetch(d.citations, d.lists)); } catch { /* go by what the document carries */ }
+      try { known = await fetchItems(idsToFetch(d.citations, d.lists, d.extras.listed)); } catch { /* go by what the document carries */ }
     }
+    const listed = (d.extras.listed || []).map((k) => ({ uris: k.uris, itemData: known.items[florilegiumId(k.uris)] || k.itemData }));
     onProgress("Working out the citations…");
-    const plan = planRefresh({ citations: d.citations, lists: d.lists, formatter, library: known.items, answers });
+    const plan = planRefresh({ citations: d.citations, lists: d.lists, formatter, library: known.items, answers, listed });
     const report = {
       total: d.citations.length, references: plan.references, inNotes: d.citations.filter((c) => c.story !== "text").length,
-      lists: d.lists.length, other: d.other, style: chosen.style, shared: Boolean(styleName(chosen.style.address)),
+      onlyListed: plan.onlyListed, lists: d.lists.length, other: d.other, style: chosen.style, shared: Boolean(styleName(chosen.style.address)),
       questions: plan.questions, kept: plan.kept, broken: plan.broken, listProblems: plan.listProblems,
       unprinted: plan.unprinted, twins: plan.twins, retracted: known.retracted, written: 0, listsWritten: 0, odd: [], stopped: false,
     };
@@ -183,7 +216,7 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {} }
     const filled = Boolean(plan.layout && plan.layout.entries.length) && d.lists.length > plan.listProblems.length;
     const listStyle = filled && (restyle ||
       (!(d.prefs && d.prefs.style.bibliographyStyleHasBeenSet) && plan.lists.some((l) => l.runs)));
-    const prefs = await saveSettings(d, chosen, formatter, { restyle, listStyle, reread: plan.reread });
+    const prefs = await saveSettings(d, chosen, formatter, { restyle, listStyle, reread: plan.reread, listed });
     const { laidOut, ...done } = await doc.applyPlan(d, plan, { onProgress, listStyle });
     if (laidOut) {
       prefs.style.bibliographyStyleHasBeenSet = true;
@@ -192,40 +225,53 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {} }
     return { ...report, ...done };
   }
 
-  // `answers`: Map of a question's name -> "keep" or "replace"; `leaveBroken`: go on although some citations can't be read.
-  async function refresh({ answers = new Map(), leaveBroken = false } = {}) {
+  // `answers`: Map of a question's name -> "keep" or "replace"; `leaveBroken`: go on although some citations can't be read;
+  // `typed`: text markers become citations too.
+  async function refresh({ answers = new Map(), leaveBroken = false, typed = true } = {}) {
     let d = await open();
     refuse(d);
-    const markers = await readTyped();
-    if (!d.citations.length && !markers.ready.length) {
+    const markers = typed ? await readTyped() : { ready: [], left: [] };
+    // Nothing to do without citations, unless the list has papers of its own.
+    const isEmpty = () => !d.citations.length && !(d.lists.length && (d.extras.listed || []).length);
+    // Once no text marker is left, the document needs nothing more for the way back.
+    const settle = async (done) => {
+      const { before, addresses } = d.extras;
+      if (!typed || markers.problem || markers.left.length || !(done || before || addresses)) return;
+      await keep(d, { addresses: undefined, before: undefined, ...(before ? { instant: before === AT_EACH_CLICK ? "" : before } : {}) });
+    };
+    if (isEmpty() && !markers.ready.length) {
+      await settle(0);
       return { total: 0, lists: d.lists.length, other: d.other, markers: told(0, markers) };
     }
     const chosen = await styleOf(d);
     const done = markers.ready.length ? await convertTyped(d, markers, chosen) : 0;
+    await settle(done);
     if (done) d = await open();
-    if (!d.citations.length) return { total: 0, lists: d.lists.length, other: d.other, markers: told(done, markers) };
+    if (isEmpty()) return { total: 0, lists: d.lists.length, other: d.other, markers: told(done, markers) };
     return { ...(await run(d, chosen, { answers, leaveBroken })), markers: told(done, markers) };
   }
+  // After a change to one citation or the list. Text markers wait for Update while Instant Formatting is off.
+  const refreshAfter = async (d) => ({ ...(await refresh({ typed: !isOff(d) })), edited: true });
 
   // ---------------------------------------------------------------- citations typed as text
-  // {seen, ready: [{index, papers}], left: [{text, why}], items}: those whose papers Florilegium has, and the others.
+  // {seen, ready: [{index, marker}], left: [{text, why}], items}: those whose papers Florilegium has, and the others.
   // `problem`: Word didn't search for them; the citations are refreshed all the same.
   const told = (done, { left, problem = "" }) => ({ done, left, ...(problem ? { problem } : {}) });
   async function readTyped() {
     let seen;
     try { seen = await doc.readMarkers(); } catch (err) { return { seen: [], ready: [], left: [], items: {}, problem: doc.wordError(err) }; }
     const left = [];
-    const papers = seen.map((m) => parseMarker(m.text));
-    papers.forEach((p, i) => { if (!p) left.push({ text: seen[i].text, why: "a paper in it has no ID" }); });
+    const markers = seen.map((m) => readMarker(m.text));
+    markers.forEach((m, i) => { if (!m) left.push({ text: seen[i].text, why: "a paper in it has no ID" }); });
     let items = {};
-    if (papers.some(Boolean) && base) ({ items } = await fetchItems([...new Set(papers.flatMap((p) => (p || []).map((x) => x.id)))]));
+    if (markers.some(Boolean) && base) ({ items } = await fetchItems([...new Set(markers.flatMap((m) => (m ? m.papers.map((x) => x.id) : [])))]));
     const ready = [];
-    papers.forEach((p, index) => {
-      if (!p) return;
-      const unknown = p.filter((x) => !items[x.id]);
+    markers.forEach((marker, index) => {
+      if (!marker) return;
+      const unknown = marker.papers.filter((x) => !items[x.id]);
       if (!base) left.push({ text: seen[index].text, why: "Florilegium isn't running" });
       else if (unknown.length) left.push({ text: seen[index].text, why: `not in your library: ${unknown.map((x) => x.id).join(", ")}` });
-      else ready.push({ index, papers: p });
+      else ready.push({ index, marker });
     });
     return { seen, ready, left, items };
   }
@@ -233,37 +279,110 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {} }
   async function convertTyped(d, { seen, ready, left, items }, chosen) {
     const { notes } = await formatterFor(chosen);
     const jobs = [];
-    for (const { index, papers } of ready) {
+    for (const { index, marker } of ready) {
       if (notes && seen[index].story === "text") {
         left.push({ text: seen[index].text, why: "this style puts citations in footnotes" });
         continue;
       }
-      const data = citationOf(papers.map((p) => items[p.id]), d.citations);
-      data.citationItems.forEach((it, k) => { const { id, ...how } = papers[k]; Object.assign(it, how); });
-      jobs.push({ index, data });
+      jobs.push({ index, data: fromMarker(marker, items, d.citations, d.extras.addresses) });
     }
+    if (!jobs.length) return 0;
+    onProgress(`Turning ${some(jobs.length, "text marker")} into ${jobs.length === 1 ? "a citation" : "citations"}…`);
+    const refused = await doc.replaceMarkers(seen, jobs);
+    left.push(...refused.map((index) => ({ text: seen[index].text, why: "Word can't put a citation there. Right behind an equation it needs " +
+      "a space in between" })));
+    return jobs.length - refused.length;
+  }
+
+  // ---------------------------------------------------------------- citations made into text, for heavy editing, and Update makes them back
+  // `one`: only the citation at the cursor.
+  async function unformat({ one = false } = {}) {
+    doc.mustUnlink();
+    const at = one ? await doc.citationAtCursor() : null;
+    if (one && !at) throw new Error("Click in a citation in the text first.");
+    const d = await open();
+    refuse(d);
+    let only = null;
+    if (one) {
+      const same = d.citations.flatMap((c, i) => (c.raw === at.raw ? [i] : []));
+      if (same.length !== 1) {
+        throw new Error("This citation was copied, and the copies are still linked. Click Update Citations and Bibliography first, then try again.");
+      }
+      [only] = same;
+    }
+    if (!d.citations.length) return { unformatted: { done: 0, left: [] } };
+    if (!base) throw new Error("Start Florilegium first. It has to know the papers, or the text can't become citations again.");
+    const { items } = await fetchItems(idsToFetch(d.citations));
+    const { jobs, left, addresses } = planMarkers(d.citations, new Set(Object.keys(items)), only);
+    const turnsOff = !isOff(d) && jobs.length > 0;
     if (jobs.length) {
-      onProgress(`Turning ${some(jobs.length, "text marker")} into ${jobs.length === 1 ? "a citation" : "citations"}…`);
-      await doc.replaceMarkers(seen, jobs);
+      onProgress(`Turning ${some(jobs.length, "citation")} into text…`);
+      // First what the way back needs. Instant Formatting would make them citations again right away, so it waits for Update.
+      const { addresses: had, instant, before } = d.extras;
+      await keep(d, { addresses: { ...had, ...addresses }, ...(turnsOff ? { instant: "off", before: instant || AT_EACH_CLICK } : {}) });
+      try { await doc.writeMarkers(d, jobs, { onProgress }); } catch (err) {
+        if (err.nothingChanged) await keep(d, { addresses: had, instant, before });
+        throw err;
+      }
     }
-    return jobs.length;
+    return { unformatted: { done: jobs.length, left, one, turnsOff, emptyList: d.lists.length > 0 && jobs.length === d.citations.length } };
   }
 
   // ---------------------------------------------------------------- the other buttons
-  async function insert(ids) {
-    const d = await open();
+  const AT_CURSOR = { "no-author": { "suppress-author": true }, "no-year": { "author-only": false } };
+
+  // `how`: "" as the style has it, "sentence" for Kim et al. (2020), "no-author", "no-year", or "list" for a paper that is only
+  // in the reference list.
+  async function insert(ids, how = "") {
+    let d = await openSettings();
+    refuse(d);
+    const asText = isOff(d) && how !== "list";
+    if (!asText) d = await open();
     refuse(d);
     const { items, missing } = await fetchItems(ids);
     if (missing.length) throw new Error("Florilegium couldn't find some of these references.");
+    if (how === "list") return listOnly(d, ids.map((id) => items[id]));
+    if (asText && how !== "sentence") {
+      const text = markerFor(ids.map((id) => ({ id, itemData: items[id], ...AT_CURSOR[how] })));
+      await doc.insertPieces([{ text }]);
+      return { quiet: true };
+    }
     const chosen = await styleOf(d);
     const formatter = await formatterFor(chosen);
     if (formatter.notes && !(await doc.whereIsCursor()).note) {
       throw new Error("This style puts citations in footnotes. In Word choose References > Insert Footnote, click in the new " +
         "footnote, then Insert Citation.");
     }
-    await doc.insertCitation(citationOf(ids.map((id) => items[id]), d.citations));
+    let pieces;
+    if (how === "sentence") {
+      pieces = sentenceOf(ids.map((id) => citationOf([items[id]], d.citations)), { citations: d.citations, lists: d.lists, formatter,
+        library: items, listed: d.extras.listed, and: formatter.and });
+      if (asText) {
+        const text = pieces.map((p) => (p.text !== undefined ? p.text
+          : markerFor(p.data.citationItems.map(({ id, itemData }) => ({ id, itemData, "suppress-author": true }))))).join("");
+        await doc.insertPieces([{ text }]);
+        return { quiet: true };
+      }
+    } else {
+      const data = citationOf(ids.map((id) => items[id]), d.citations);
+      if (how === "no-author") data.citationItems.forEach((it) => { it["suppress-author"] = true; });
+      if (how === "no-year") leaveOutYear(data);
+      pieces = [{ data }];
+    }
+    await doc.insertPieces(pieces);
     await saveSettings(d, chosen, formatter);
-    return { ...(await refresh()), edited: true };
+    return refreshAfter(d);
+  }
+
+  async function listOnly(d, papers) {
+    if (!d.lists.length) {
+      throw new Error("This document has no reference list yet. Click in an empty line where it should start and choose Insert Bibliography, " +
+        "then try again.");
+    }
+    const only = onlyInList(d.lists[0].raw, addToList([], papers, d.citations), d.citations);
+    const cited = papers.filter((p) => !only.some((x) => x.id === p.id));
+    await keep(d, { listed: addToList(d.extras.listed, papers.filter((p) => !cited.includes(p)), d.citations) });
+    return { ...(await refreshAfter(d)), alreadyCited: cited.map((p) => p.title || p.id) };
   }
 
   async function changeStyle(name) {
@@ -295,7 +414,7 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {} }
     if (!formatter.hasList) throw new Error(`"${chosen.style.title}" has no reference list.`);
     await doc.insertList();
     await saveSettings(d, chosen, formatter);
-    return refresh();
+    return refresh({ typed: !isOff(d) });
   }
 
   async function openCitation() {
@@ -305,13 +424,46 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {} }
   }
 
   async function saveCitation(model) {
-    refuse(await open());
+    const d = await openSettings();
+    refuse(d);
     await doc.replaceCode(model, applyEdit(model));
-    return { ...(await refresh()), edited: true };
+    return refreshAfter(d);
   }
 
-  return { connect: (address) => { base = address; }, open, styleNow, refresh, insert, changeStyle, addList,
-    openCitation, saveCitation };
+  // What Edit Citation opens: {view: "edit", model}, or {view: "listed", papers} with the cursor in the reference list.
+  async function openAtCursor() {
+    const at = await doc.atCursor();
+    if (!at || at.kind !== "bibliography") return { view: "edit", model: await openCitation() };
+    const d = await open();
+    const papers = onlyInList(at.raw, d.extras.listed, d.citations);
+    const ids = papers.filter((p) => !p.itemData && p.id).map((p) => p.id);
+    let items = {};
+    if (ids.length && base) try { ({ items } = await fetchItems(ids)); } catch { /* shown without its title */ }
+    return { view: "listed", papers: papers.map(({ uris, id, itemData }) => ({ uris, ...inWords(itemData || items[id]) })) };
+  }
+
+  // Takes papers out of the reference list that are only there. `gone`: their addresses, as openAtCursor gave them.
+  async function takeFromTheList(gone) {
+    const d = await open();
+    refuse(d);
+    if (!d.lists.length) throw new Error("The reference list isn't there anymore.");
+    const { code, listed } = takeFromList(d.lists[0].raw, d.extras.listed, gone);
+    await keep(d, { listed });
+    if (code) await doc.replaceListCode(d.lists[0], code);
+    return refreshAfter(d);
+  }
+
+  // ---------------------------------------------------------------- Instant Formatting (instant.js)
+  const instantNow = async () => (await doc.readSettings()).extras.instant || "";
+  async function setInstant(value) {
+    const d = await openSettings();
+    refuse(d);
+    await keep(d, { instant: value, before: undefined });
+  }
+  const look = async () => signatureOf(await open(), await doc.readMarkers());
+
+  return { connect: (address) => { base = address; }, open, styleNow, refresh, insert, unformat, changeStyle, addList,
+    openCitation, openAtCursor, saveCitation, takeFromTheList, instantNow, setInstant, look };
 }
 
 // The conversion is in the app: it makes a copy, and reads what EndNote keeps beside its codes, which Word doesn't show here.
@@ -324,13 +476,28 @@ export function describe(r) {
   const say = (text, kind = "") => out.push({ text, kind });
   const quote = (list) => list.slice(0, 3).map((x) => `"${String(x.text || x).slice(0, 80)}"`).join(", ") +
     (list.length > 3 ? ` and ${list.length - 3} more` : "");
+  if (r.quiet) return out;
+  if (r.unformatted) {
+    const { done, left, one, emptyList } = r.unformatted;
+    if (done) {
+      say(`${one ? "The citation is" : `${some(done, "citation")} ${done === 1 ? "is" : "are"}`} plain text now: [[flor: …]]. You can ` +
+        "move, copy and edit the text around it. Update Citations and Bibliography makes citations of it again.", "ok");
+      say("Until then, Insert Citation puts in such text too.");
+    } else if (!left.length) say("No citations in this document yet.");
+    if (emptyList) say("Don't click Refresh on the Zotero tab meanwhile: Zotero 11 removes the reference list of a document without citations.");
+    for (const c of left.slice(0, 5)) say(`"${c.text.slice(0, 80)}" stays a citation: ${c.why}.`, "problem");
+    if (left.length > 5) say(`${left.length - 5} more stay citations.`, "problem");
+    return out;
+  }
   const other = r.other || {};
   const { done = 0, left = [], problem = "" } = r.markers || {};
   if (problem) say(`Word couldn't look for text markers ([[flor: …]]) this time. (${problem})`);
   if (done) say(`Turned ${some(done, "text marker")} into ${done === 1 ? "a citation" : "citations"}.`, "ok");
   for (const m of left.slice(0, 5)) say(`Left as text, ${m.why}: ${m.text.slice(0, 80)}`, "problem");
   if (left.length > 5) say(`Left as text: ${left.length - 5} more markers.`, "problem");
-  if (!r.total) {
+  if (!r.total && r.onlyListed) {
+    say(`No citations in the text, and ${some(r.onlyListed, "paper")} only in the reference list.`, "ok");
+  } else if (!r.total) {
     say(r.lists ? "No citations yet. The reference list fills in with your first one." : "No citations in this document yet.");
   } else if (r.stopped) {
     say(`Nothing was changed: ${some(r.broken.length, "citation")} can't be read, so the numbers could come out wrong. ` +
@@ -340,7 +507,11 @@ export function describe(r) {
   } else {
     const changed = r.written || r.listsWritten || r.edited ? "" : " Everything was already up to date.";
     say(`${some(r.total, "citation")} of ${some(r.references, "reference")}` +
-      `${r.inNotes ? `, ${r.inNotes} in footnotes or endnotes` : ""}.${changed}`, "ok");
+      `${r.inNotes ? `, ${r.inNotes} in footnotes or endnotes` : ""}${r.onlyListed ? `, and ${r.onlyListed} only in the reference list` : ""}` +
+      `.${changed}`, "ok");
+  }
+  if (r.alreadyCited && r.alreadyCited.length) {
+    say(`Cited in the text already, so ${r.alreadyCited.length === 1 ? "it is" : "they are"} in the reference list: ${quote(r.alreadyCited)}.`, "problem");
   }
   if (r.odd && r.odd.length) {
     say(`Word shows something else than Florilegium wrote in ${some(r.odd.length, "place")}: ${quote(r.odd)}. Undo in Word ` +

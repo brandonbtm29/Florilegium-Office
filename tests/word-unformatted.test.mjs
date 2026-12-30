@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { addToList, fromMarker, planMarkers, restoreToList, takeFromList } from "../word/unformatted.js";
+import { addToList, fromMarker, planMarkers, onlyInList, takeFromList } from "../word/unformatted.js";
 import { ITEM_URI, citationCode, listCode, newCitation, parseList } from "../word/zotero.js";
 import { planRefresh } from "../word/plan.js";
 import { plainText } from "../word/richtext.js";
@@ -55,7 +55,7 @@ test("there and back, the document is the same", () => {
 test("only the citation at the cursor", () => {
   const all = [cite([{ id: A }], "1"), cite([{ id: B }], "2")];
   const { jobs, addresses } = planMarkers(all, known, 1);
-  assert.deepEqual([jobs, addresses], [[{ index: 1, text: `[[flor: Brown 2019 #${B}]]` }], {}]);
+  assert.deepEqual([jobs.map((j) => [j.index, j.text, plainText(j.before)]), addresses], [[[1, `[[flor: Brown 2019 #${B}]]`, "2"]], {}]);
 });
 
 test("a paper known by one address in one citation and by another in the next", () => {
@@ -75,37 +75,40 @@ test("what stays a citation, and why", () => {
   assert.deepEqual(left.map((l) => [l.index, l.why]), [[0, "it keeps your own text"], [1, "it keeps your own text"],
     [2, "its text was changed by hand"], [3, 'not in your library: "A paper of a coauthor"'],
     [4, "a text marker can't say how it is cited"], [5, "its data can't be read"]]);
-  assert.deepEqual(jobs, [{ index: 6, text: `[[flor: Adams -2020 #${A}]]` }]);
+  assert.deepEqual(jobs.map((j) => [j.index, j.text]), [[6, `[[flor: Adams -2020 #${A}]]`]]);
   assert.equal(planMarkers([cite([{ id: A }], "1")], new Set()).left[0].why, 'not in your library: "Paper of Adams"');
 });
 
 // ------------------------------------------------------------------ only in the reference list
 test("papers that are only in the reference list, also after Zotero took them out", () => {
-  const empty = listCode();
-  const { settings, kept } = addToList(empty, undefined, [{ ...library[B], note: "my remark" }]);
-  assert.deepEqual(settings.uncited, [uris[B]]);
-  assert.deepEqual(kept, [{ uris: uris[B], itemData: library[B] }]);               // never the person's remarks
+  const listed = addToList(undefined, [{ ...library[B], note: "my remark" }]);
+  assert.deepEqual(listed, [{ uris: uris[B], itemData: library[B] }]);              // never the person's remarks
   const formatter = styled("apa");
   const citations = [cite([{ id: A }], "[?]")];
-  const { lists } = planRefresh({ citations, lists: [{ raw: listCode(settings), text: "" }], formatter, library: { [B]: kept[0].itemData } });
-  assert.match(plainText(lists[0].runs), /Adams.*\nBrown, Q\. \(2019\)/);
+  const planned = (raw, more = {}) => planRefresh({ citations, lists: [{ raw, text: "" }], formatter, listed, ...more }).lists[0];
+  const first = planned(listCode(), { library: { [A]: library[A] } });              // B's data comes from the document
+  assert.match(plainText(first.runs), /Adams.*\nBrown, Q\. \(2019\)/);
+  assert.deepEqual(parseList(first.code).data.uncited, [uris[B]]);
+  assert.equal(planned(first.code).code, undefined);                                // still there: nothing to write
+  const left = listCode({ uncited: [], omitted: [["x"], uris[B]], custom: [] });    // left out once, in Zotero
+  assert.deepEqual(parseList(planned(left).code).data, { uncited: [uris[B]], omitted: [["x"]], custom: [] });
+  // cited in the text by now: it isn't "only" there, and Zotero may take it out
+  const both = planRefresh({ citations: [cite([{ id: B }], "[?]")], lists: [{ raw: listCode(), text: "" }], formatter, listed });
+  assert.deepEqual([both.lists[0].code, both.onlyListed, plainText(both.lists[0].runs).match(/Brown, Q/g).length], [undefined, 0, 1]);
 
-  assert.equal(restoreToList(listCode(settings), kept), null);                    // still there
-  assert.deepEqual(restoreToList(empty, kept).uncited, [uris[B]]);                // Zotero took it out
-  assert.equal(restoreToList(empty, undefined), null);
-  assert.equal(restoreToList("ADDIN ZOTERO_BIBL {oops", kept), null);
-
-  const again = addToList(listCode(settings), kept, [library[B], library[C]]);    // once each
-  assert.deepEqual(again.settings.uncited, [uris[B], [ITEM_URI + C]]);
-  assert.equal(again.kept.length, 2);
-  const rest = takeFromList(listCode(again.settings), again.kept, [B]);
-  assert.deepEqual([rest.settings.uncited, rest.kept.map((k) => k.itemData.id)], [[[ITEM_URI + C]], [C]]);
+  const again = addToList(listed, [library[B], library[C]]);                        // once each
+  assert.deepEqual(again.map((k) => k.uris[0]), [ITEM_URI + B, ITEM_URI + C]);
+  assert.deepEqual(onlyInList(first.code, again, citations).map((p) => p.id), [B, C]);
+  assert.deepEqual(onlyInList(first.code, again, [cite([{ id: B }], "1")]).map((p) => p.id), [C]);
+  const rest = takeFromList(first.code, again, [uris[B]]);
+  assert.deepEqual([parseList(rest.code).data.uncited, rest.listed.map((k) => k.itemData.id)], [[], [C]]);
+  assert.equal(takeFromList(first.code, again, [[ITEM_URI + C]]).code, null);
 });
 
 test("a list keeps what Zotero noted in it", () => {
-  const raw = listCode({ uncited: [["http://zotero.org/users/1/items/CCCC4444"]], omitted: [["x"]], custom: [[["y"], "typed"]] });
-  const { settings, kept } = addToList(raw, [], [library[B]]);
-  assert.deepEqual(settings, { ...parseList(raw).data, uncited: [["http://zotero.org/users/1/items/CCCC4444"], uris[B]] });
-  assert.deepEqual(takeFromList(listCode(settings), kept, [B]).settings, parseList(raw).data);
-  assert.throws(() => addToList("ADDIN ZOTERO_BIBL {oops", [], [library[B]]), /can't be changed: its settings can't be read/);
+  const theirs = ["http://zotero.org/users/1/items/CCCC4444"];
+  const raw = listCode({ uncited: [theirs, uris[B]], omitted: [["x"]], custom: [[["y"], "typed"]] });
+  assert.deepEqual(onlyInList(raw, []).map((p) => [p.id, p.itemData]), [["RZCCCC4444", null], [B, null]]);
+  assert.deepEqual(parseList(takeFromList(raw, [], [uris[B]]).code).data, { ...parseList(raw).data, uncited: [theirs] });
+  assert.throws(() => onlyInList("ADDIN ZOTERO_BIBL {oops", []), /can't be changed: its settings can't be read/);
 });

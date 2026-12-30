@@ -28,6 +28,8 @@ for everyone who has the add-in**.
   before 0.6.0: remove it once nobody has one.
 - `powerpoint/`: `deck.js` (the presentation), `session.js` (what the buttons do), `messages.js` (what is said afterwards).
 - `word/`: `zotero.js` (Zotero's field format), `typed.js` (text markers, `[[flor: Kim 2020 #ID]]`), `richtext.js`, `cite.js` (citeproc), `plan.js` (what a Refresh writes),
+  `shown.js` (in a sentence, without the year), `unformatted.js` (citations as text and back, papers only in the list), `instant.js`
+  (updates while the person writes),
   `document.js` (the only file with Word API calls), `session.js` (what the buttons do). Hand test:
   `word/CHECK.md`. Tests use `tests/word-fake.mjs`; `tests/fake-office.mjs` stands in for the tab, the windows and Florilegium.
 - Seen in Word for Mac 16.121, and in the stand-in since 0.5.0: text added at the end of a range goes in front of a

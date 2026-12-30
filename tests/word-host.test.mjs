@@ -156,3 +156,135 @@ test("Word for the web only reads: Insert Citation explains it", async () => {
   await office.click("insertCitation");
   assert.match(problemOf(office.window), /Word for the web can't change citations safely yet/);
 });
+
+// ------------------------------------------------------------------ since 0.7.0
+const quick = setTimeout;
+// Instant Formatting waits two seconds; here it is a moment.
+async function hurried(job) {
+  globalThis.setTimeout = (f, ms) => quick(f, ms >= 1000 ? 1 : ms);
+  try { await job(); } finally { globalThis.setTimeout = quick; }
+}
+const moment = () => new Promise((r) => { quick(r, 60); });
+const typed = (text) => {
+  const { story, b } = word.selection;
+  story.nodes.splice(story.at(b), 0, ...[...text].map((c) => ({ t: "ch", c, fmt: {} })));
+  return word.touch();
+};
+
+test("Insert Citation shows a paper in other ways too", async () => {
+  await office.click("styleApa");
+  const w = await office.click("insertCitation");
+  assert.deepEqual(w.data.forms.map((f) => f.value), ["", "sentence", "no-author", "no-year", "list"]);
+  await w.press("insert", [A], "sentence");
+  assert.equal(word.text(), "Carbon sorbs itAdams (2020). Gels do too.\r\r");
+  await office.click("insertCitation");
+  await office.window.press("insert", [B], "list");
+  assert.match(office.window.answer.error, /no reference list yet/);
+});
+
+test("Edit Citation in the reference list: the papers that are only there, to take out", async () => {
+  flor.selected = [A];
+  await office.click("insertSelected");
+  const { nodes } = word.body;
+  word.selection = word.body.range(nodes.length - 1, nodes.length - 1);
+  await office.click("insertBibliography");
+  await office.click("insertCitation");
+  await office.window.press("insert", [B], "list");
+  assert.equal(office.window, null);
+  const list = word.fields[1];
+  assert.match(shown(list), /Brown/);
+  word.cursorIn(list);
+  const w = await office.click("editCitation");
+  assert.deepEqual([w.view, w.data.papers.map((p) => p.title)], ["listed", ["Paper RBROWN22222"]]);
+  await w.press("takeFromList", w.data.papers.map((p) => p.uris));
+  assert.equal(office.window, null);
+  assert.doesNotMatch(shown(list), /Brown/);
+});
+
+test("Convert Citations: all to text with a word about it, one without, and Update makes them back", async () => {
+  await office.click("unformatOne");
+  assert.match(problemOf(office.window), /Click in a citation in the text first/);
+  flor.selected = [A];
+  await office.click("insertSelected");
+  word.cursor("do too"); flor.selected = [B];
+  await office.click("insertSelected");
+  const before = word.text();
+  let w = await office.click("unformatAll");
+  assert.match(problemOf(w), /2 citations are plain text now: \[\[flor: …\]\].*Until then, Insert Citation puts in such text too/);
+  assert.equal(word.fields.length, 0);
+  assert.equal(await office.click("insertSelected"), null);          // a text marker, no window
+  assert.equal(word.text().match(/flor:/g).length, 3);
+  assert.equal(await office.click("updateCitations"), null);
+  assert.equal(word.fields.length, 3);
+  assert.ok(word.text().length > before.length);
+  word.cursorIn(word.fields[0]);
+  w = await office.click("unformatOne");
+  assert.equal(word.fields.length, 2);
+  assert.match(problemOf(w), /The citation is plain text now/);
+});
+
+test("Instant Formatting on: a typed marker becomes a citation without a click, off again it waits", async () => {
+  await hurried(async () => {
+    await office.click("styleNature");
+    assert.equal(await office.click("instantOn"), null);
+    assert.equal(office.startup, "Load");
+    await typed(` [[flor: Adams #${A}]]`);
+    await moment();
+    assert.equal(word.text(), "Carbon sorbs it 1. Gels do too.\r\r");
+    assert.equal(office.window, null);
+    word.cursor("do too");
+    await typed(` [[flor: Nobody #RNOTTHERE22]]`);     // it stays, and nothing is said until Update
+    await moment();
+    assert.match(word.text(), /do too \[\[flor: Nobody/);
+    assert.equal(office.window, null);
+    let w = await office.click("preferences");
+    assert.deepEqual([w.data.instant.value, w.data.instant.can, w.data.instant.choices.map((c) => c.value)], ["on", true, ["on", "", "off"]]);
+    assert.match(w.data.details.join("\n"), /Instant Formatting watches changed paragraphs/);
+    await w.press("setInstant", "off");
+    assert.equal(office.startup, "None");
+    assert.equal(word.listeners.length, 0);
+    w.closedByPerson();
+    w = await office.click("preferences");
+    assert.doesNotMatch(w.data.details.join("\n"), /Instant Formatting/);              // no error, and nobody watches
+    w.closedByPerson();
+    await typed(` [[flor: Brown #${B}]]`);
+    await moment();
+    assert.equal(word.fields.length, 1);
+    w = await office.click("updateCitations");
+    assert.equal(word.fields.length, 2);
+    w.closedByPerson();
+    await office.click("instantClick");
+    assert.equal((await office.click("preferences")).data.instant.value, "");
+  });
+});
+
+test("Word doesn't say when the text changes: turning it on says so", async () => {
+  word.can.WordApi = 1.5;
+  globalThis.Office.context.document = { addHandlerAsync: () => { throw new Error("not here"); } };
+  await office.click("instantOn");
+  assert.match(problemOf(office.window), /Word doesn't say when the text changes.*waits for Update/);
+  assert.equal(office.startup, "none");
+});
+
+test("a document that has it on is watched from the start; all to text stops it, and Update starts it again", async () => {
+  await hurried(async () => {
+    flor.selected = [A];
+    await office.click("insertSelected");
+    await office.click("instantOn");
+    word.listeners = [];                               // Word was closed and opened again
+    office = installOffice();
+    await import(`../word/host.js?test=${round++}`);
+    await moment();
+    assert.equal(word.listeners.length, 1);
+    (await office.click("unformatAll")).closedByPerson();
+    await moment();
+    assert.deepEqual([word.listeners.length, word.fields.length], [0, 0]);
+    assert.equal(await office.click("updateCitations"), null);
+    await moment();
+    assert.deepEqual([word.listeners.length, word.fields.length], [1, 1]);
+    word.cursor("do too");
+    await typed(` [[flor: Brown #${B}]]`);
+    await moment();
+    assert.equal(word.fields.length, 2);
+  });
+});

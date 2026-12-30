@@ -3,7 +3,7 @@
 Office add-ins for Florilegium, a free citation manager:
 citations in PowerPoint, and a first version for Word.
 
-**Status: early.** Version 0.6.4 cites in PowerPoint: search your library, insert citations at the
+**Status: early.** Version 0.7.0 cites in PowerPoint: search your library, insert citations at the
 cursor (numbers, or author and year), get a short reference line at the bottom of each slide and a References slide in
 the style you pick. The Word add-in is new and still being tested: use it on copies of your documents
 ([`word/CHECK.md`](word/CHECK.md) lists what to try).
@@ -30,9 +30,17 @@ the add-in, even without Florilegium.
 
 Word citations are stored in Zotero's own format, so coauthors can refresh the document in Zotero, and Florilegium
 refreshes theirs. Cite as in PowerPoint; **Insert Bibliography** puts the reference list at the cursor. **Edit Citation** adds a
-page, words before or after, or leaves out the author; **Edit Library Reference** opens the paper of the citation at the
+page, words before or after, or leaves out the author or the year; **Edit Library Reference** opens the paper of the citation at the
 cursor in Florilegium. **Update Citations and Bibliography** never overwrites a citation you changed by hand without asking. In
 Word for the web the add-in only reads for now.
+
+**Insert Citation** can show a paper in other ways too, under *Show as*: in a sentence ("Kim et al. (2020)"), without the author,
+without the year, or only in the reference list. To take a paper out that is only in the list, click in the list and choose
+**Edit Citation**.
+
+**Convert Citations** makes text markers of all citations, or of one, for heavy editing, Track Changes or Google Docs; **Update
+Citations and Bibliography** makes them citations again. **Instant Formatting** sets for each document when that happens: while you
+write, at each click (the usual way), or only when you click Update.
 
 A document with EndNote citations: choose **Library > Convert a Word document…** in Florilegium. It makes a copy with the
 same text whose citations Florilegium and Zotero can refresh.
@@ -84,7 +92,7 @@ node --test 'tests/*.test.mjs'
   CPAL 1.0 or AGPL 3.0 (`vendor/LICENSE-citeproc-js.txt`); used here under the AGPL. The same version Florilegium
   bundles, with its last line changed from `module.exports = CSL` to `export default CSL;`.
 - `assets/cite-*.png`, `edit-*`, `help-*`, `library-*`, `preferences-*`, `refresh-*`, `references-*`, `selected-*`, `style-*`,
-  `text-*`: icons from Lucide (https://lucide.dev), ISC
+  `text-*`, `instant-*`, `unformat-*`: icons from Lucide (https://lucide.dev), ISC
   license (`assets/LICENSE-lucide.txt`), colored for this project.
 - `vendor/locales-en-US.xml`: the CSL US English locale (https://github.com/citation-style-language/locales),
   CC BY-SA 3.0.

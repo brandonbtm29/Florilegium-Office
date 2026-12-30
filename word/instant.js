@@ -8,6 +8,7 @@
 //   with it: at most a tenth of the time goes into looking.
 // - Nothing happens while a button is at work, and nothing while Zotero is in the middle of something.
 // - It asks nothing. A citation changed by hand waits for the next click on Update.
+// - Undo stays undone: when the document is back at what an update started from, it isn't made again.
 
 // What decides whether there is something to do: {cites: which citations stand where, markers: [the text of each]}. null while
 // Zotero is at work (it leaves fields of its own in the text meanwhile). `d`: document.js's readDocument; `markers`: its
@@ -30,6 +31,7 @@ export function createInstant({ look, update, quiet = 2000, longest = 60000, clo
   later = (f, ms) => setTimeout(f, ms), forget = clearTimeout }) {
   let on = false;
   let known = null;                                    // the signature after the last look
+  let started = null;                                  // the one its last update started from
   let pause = quiet;
   let timer = null;
   let last = Promise.resolve();
@@ -59,8 +61,9 @@ export function createInstant({ look, update, quiet = 2000, longest = 60000, clo
     try {
       const now = await measured();
       if (now === null) { plan(); return; }
-      if (known === null || same(now, known)) { known = now; return; }
+      if (known === null || same(now, known) || (started && same(now, started))) { known = now; return; }
       await remember(await update());
+      started = now;
     } catch {                                          // Florilegium is closed, or Word is busy: the next change tries again
       pause = Math.min(longest, 2 * pause);
     }
@@ -71,6 +74,7 @@ export function createInstant({ look, update, quiet = 2000, longest = 60000, clo
     set(value) {
       on = Boolean(value);
       known = null;
+      started = null;
       plan();
       return on ? alone(check) : last;
     },

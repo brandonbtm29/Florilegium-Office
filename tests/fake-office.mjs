@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 export function installOffice({ platform = "Mac" } = {}) {
-  const fake = { buttons: {}, windows: [], opened: 0, hidden: 0, links: [], refuse: 0, closedLate: false };
+  const fake = { buttons: {}, windows: [], opened: 0, hidden: 0, links: [], refuse: 0, closedLate: false, startup: "none" };
   // One list of listeners for all windows, as in Office's own script (word-mac-16.00.debug.js, December 2026): what comes while
   // nobody listens waits, and a "closed" event takes the listeners away once they have heard it.
   const listeners = { message: [], event: [] };
@@ -20,10 +20,12 @@ export function installOffice({ platform = "Mac" } = {}) {
   globalThis.location = { origin: "https://addin.test" };
   globalThis.Office = {
     ...old,
-    EventType: { DialogMessageReceived: "message", DialogEventReceived: "event", DialogParentMessageReceived: "parent" },
+    StartupBehavior: { load: "Load", none: "None" },
+    EventType: { ...(old.EventType || {}), DialogMessageReceived: "message", DialogEventReceived: "event", DialogParentMessageReceived: "parent" },
     onReady: (f) => { if (f) f({}); return Promise.resolve({}); },
     actions: { associate: (name, run) => { fake.buttons[name] = run; } },
-    addin: { hide: async () => { fake.hidden += 1; }, showAsTaskpane: async () => { fake.opened += 1; } },
+    addin: { hide: async () => { fake.hidden += 1; }, showAsTaskpane: async () => { fake.opened += 1; },
+      setStartupBehavior: async (how) => { fake.startup = how; } },
     context: { ...(old.context || {}), diagnostics: { host: "Test", platform, version: "1" }, ui: {
       openBrowserWindow: (url) => fake.links.push(url),
       displayDialogAsync: (url, options, done) => {

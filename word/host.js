@@ -1,15 +1,16 @@
 // The add-in's own page in Word since 0.6.0. It stays out of sight: the tab's buttons start here, the work is done here
 // (session.js), and what the person has to see comes in a small window (shared/window.js).
-import { findFlorilegium } from "../shared/connection.js?v=0.6.4";
-import { createWindows } from "../shared/dialog.js?v=0.6.4";
-import { createHost, goToFlorilegium } from "../shared/host.js?v=0.6.4";
-import { library } from "../shared/library.js?v=0.6.4";
-import { connectRibbon } from "../shared/ribbon.js?v=0.6.4";
-import { ADDIN_VERSION } from "../shared/version.js?v=0.6.4";
-import * as doc from "./document.js?v=0.6.4";
-import { LOCATORS } from "./plan.js?v=0.6.4";
-import { createSession, describe } from "./session.js?v=0.6.4";
-import { florilegiumId, parseCitation } from "./zotero.js?v=0.6.4";
+import { findFlorilegium } from "../shared/connection.js?v=0.7.0";
+import { createWindows } from "../shared/dialog.js?v=0.7.0";
+import { createHost, goToFlorilegium } from "../shared/host.js?v=0.7.0";
+import { library } from "../shared/library.js?v=0.7.0";
+import { connectRibbon } from "../shared/ribbon.js?v=0.7.0";
+import { ADDIN_VERSION } from "../shared/version.js?v=0.7.0";
+import * as doc from "./document.js?v=0.7.0";
+import { createInstant } from "./instant.js?v=0.7.0";
+import { LOCATORS } from "./plan.js?v=0.7.0";
+import { createSession, describe } from "./session.js?v=0.7.0";
+import { florilegiumId, parseCitation } from "./zotero.js?v=0.7.0";
 
 /* global Office */
 
@@ -21,13 +22,13 @@ let lastError = "";
 
 async function usEnglish() {
   if (!localeText) {
-    const r = await fetch(new URL("../vendor/locales-en-US.xml?v=0.6.4", import.meta.url));
+    const r = await fetch(new URL("../vendor/locales-en-US.xml?v=0.7.0", import.meta.url));
     if (!r.ok) throw new Error(`Couldn't load the add-in's language file (HTTP ${r.status}).`);
     localeText = await r.text();
   }
   return localeText;
 }
-const session = createSession({ doc, library, usEnglish, onProgress: (text) => host.tell(text) });
+const session = createSession({ doc, library, usEnglish, onProgress: (text) => host.tell(text), onInstant: (value) => { follow(value); } });
 
 // Florilegium may have started or stopped since the last click, so every button looks again (some milliseconds).
 async function connect() {
@@ -49,9 +50,56 @@ function messageOf(err) {
   return `Word stopped with an error (${doc.wordError(err)}). Click Update Citations and Bibliography to see whether everything is in ` +
     "place; Undo in Word takes the last changes back.";
 }
-const told = (r) => ({ lines: describe(r), questions: r.questions || [], stopped: Boolean(r.stopped), always: !r.total });
+function told(r) {
+  const { unformatted } = r;
+  const always = unformatted ? !unformatted.one || unformatted.turnsOff : !r.quiet && !r.total && !r.onlyListed;
+  return { lines: describe(r), questions: r.questions || [], stopped: Boolean(r.stopped), always };
+}
 
-const citeData = () => ({ app: "Word", base: connection.base, hint: advice(),
+// ------------------------------------------------------------------ Instant Formatting (instant.js)
+const CHOICES = [
+  { value: "on", text: "While you write", about: "Text markers you type and citations you move or delete are updated a moment after you stop typing. " +
+    "Nothing is asked then; a citation you changed by hand waits for Update." },
+  { value: "", text: "At each click", about: "Every citation you insert or edit updates the whole document. After typing, moving or deleting, click " +
+    "Update Citations and Bibliography." },
+  { value: "off", text: "Only when you click Update", about: "Insert Citation puts in a text marker, [[flor: …]], which is quick in a long document. " +
+    "Update Citations and Bibliography makes the citations." },
+];
+const instant = createInstant({ look: () => session.look(), update: async () => { await connect(); return session.refresh({ answers }); } });
+let unwatch = null;
+let watchProblem = "";
+// Watches the document while Instant Formatting is on. Office starts the add-in with the document then, if it can; otherwise it
+// starts with the first click on the tab.
+async function follow(value) {
+  const on = value === "on";
+  instant.set(on).catch(() => {});
+  try {
+    if (on && !unwatch) unwatch = doc.watch(() => instant.touched());
+    else if (!on && unwatch) { const was = unwatch; unwatch = null; await (await was)(); }     // taken away once
+    if (on) await unwatch;
+    watchProblem = "";
+  } catch (err) { unwatch = null; watchProblem = doc.wordError(err); }
+}
+async function changeInstant(value) {
+  await session.setInstant(value);
+  await follow(value);
+  if (value === "on" && !unwatch) {
+    throw new Error(`Word doesn't say when the text changes (${watchProblem}). What you type or move waits for Update Citations and Bibliography.`);
+  }
+  try { await doc.startWithDocument(value === "on"); } catch (err) { watchProblem = `Office doesn't start the add-in with the document: ${doc.wordError(err)}`; }
+}
+// What a button does to the document: never at the same time as an update of Instant Formatting.
+const alone = (job) => () => instant.during(job);
+const setInstant = (value) => alone(() => changeInstant(value));
+
+const FORMS = [
+  { value: "", text: "The style's way: (Kim et al., 2020) or a number" },
+  { value: "sentence", text: "In a sentence: Kim et al. (2020)" },
+  { value: "no-author", text: "Without the author: (2020)" },
+  { value: "no-year", text: "Without the year: (Kim et al.)" },
+  { value: "list", text: "Only in the reference list" },
+];
+const citeData = () => ({ app: "Word", base: connection.base, hint: advice(), forms: FORMS,
   where: "The citation goes where the cursor is in the text. Arrow keys choose a paper, Enter inserts it." });
 
 async function preferences() {
@@ -59,31 +107,40 @@ async function preferences() {
   const { host: app = "?", platform = "?", version = "?" } = Office.context.diagnostics || {};
   const can = doc.support();
   const { status, base, tried } = connection;
+  let value = "";
+  try { value = await session.instantNow(); } catch { /* an old Word: there is nothing to choose */ }
+  const watched = doc.howWatched();
   return {
+    instant: { value, can: can.write, choices: CHOICES },
     connected: Boolean(base),
     status: base ? `Connected to Florilegium ${status.version || ""}.` : "Florilegium isn't running on this computer, or it can't be reached.",
     advice: base ? "" : advice(),
     details: [`Add-in: ${ADDIN_VERSION}`, `Office: ${app} | ${platform} | ${version}`, `Page: ${location.origin}`,
       `Citations: read ${can.read ? "yes" : "no"}, write ${can.write ? "yes" : "no"}${can.why ? ` (${can.why})` : ""}`,
       ...tried.map((t) => `${t.base}: ${t.ok ? "OK" : t.error} (${t.ms} ms)`), ...(lastError ? [`Word's last error: ${lastError}`] : []),
+      ...(watched ? [`Instant Formatting watches ${watched}`] : []), ...(watchProblem ? [`Instant Formatting: ${watchProblem}`] : []),
       ...(doc.lastLook() ? [`At the cursor, last time: ${doc.lastLook()}`] : [])],
   };
 }
 
-const update = (options = {}) => async () => { await connect(); return { ...told(await session.refresh({ answers, ...options })), asked: true }; };
-const changeStyle = (id) => async () => {
+const update = (options = {}) => alone(async () => { await connect(); return { ...told(await session.refresh({ answers, ...options })), asked: true }; });
+const changeStyle = (id) => alone(async () => {
   await connect();
   if (!connection.base) throw new Error("Start Florilegium to choose another style: it has the styles.");
   return told(await session.changeStyle(id));
-};
+});
+const insert = (ids, how) => alone(async () => { await connect(); return told(await session.insert(ids, how)); });
+const unformat = (one) => alone(async () => { await connect(); return { ...told(await session.unformat({ one })), asked: true }; });
 const show = (id) => goToFlorilegium({ connection, library, id });
 
 const windows = createWindows({
   address: new URL("../shared/window.html", import.meta.url).href,
   calls: {
     connect: async () => { await connect(); return citeData(); },
-    insert: (ids) => host.runFromWindow(async () => { await connect(); return told(await session.insert(ids)); }),
-    saveCitation: (model) => host.runFromWindow(async () => { await connect(); return told(await session.saveCitation(model)); }),
+    insert: (ids, how) => host.runFromWindow(insert(ids, how)),
+    saveCitation: (model) => host.runFromWindow(alone(async () => { await connect(); return told(await session.saveCitation(model)); })),
+    takeFromList: (gone) => host.runFromWindow(alone(async () => { await connect(); return told(await session.takeFromTheList(gone)); })),
+    setInstant: (value) => setInstant(value)(),
     changeStyle: (id) => host.runFromWindow(changeStyle(id)),
     answer: (name, choice) => { answers.set(name, choice); return host.runFromWindow(update()); },
     updateRest: () => host.runFromWindow(update({ leaveBroken: true })),
@@ -119,10 +176,10 @@ connectRibbon({
     if (!connection.base) throw new Error("Florilegium isn't running on this computer. Start it, then try again.");
     const picked = await library.selection(connection.base);
     if (!picked.length) throw new Error("Nothing is selected in Florilegium. Select one or more papers in its list, then click here again.");
-    return told(await session.insert(picked.map((r) => r.id)));
+    return insert(picked.map((r) => r.id))();
   }, "Inserting the citation…"),
   goToFlorilegium: () => host.run(async () => { await connect(); return show(""); }),
-  editCitation: () => host.open("edit", async () => ({ model: await session.openCitation(), locators: LOCATORS })),
+  editCitation: () => host.open(({ view }) => view, async () => { await connect(); return { ...(await session.openAtCursor()), locators: LOCATORS }; }),
   editReference: () => host.run(editReference),
   styleAcs: style("american-chemical-society"),
   styleApa: style("apa"),
@@ -136,10 +193,18 @@ connectRibbon({
     return { base, styles, current: own ? own.id : "", what: "document" };
   }),
   updateCitations: () => host.run(update(), "Working out the citations…"),
-  insertBibliography: () => host.run(async () => { await connect(); return told(await session.addList()); }, "Writing the reference list…"),
+  insertBibliography: () => host.run(alone(async () => { await connect(); return told(await session.addList()); }), "Writing the reference list…"),
+  instantOn: () => host.run(setInstant("on")),
+  instantClick: () => host.run(setInstant("")),
+  instantOff: () => host.run(setInstant("off")),
+  unformatAll: () => host.run(unformat(false), "Turning citations into text…"),
+  unformatOne: () => host.run(unformat(true), "Turning the citation into text…"),
   preferences: () => host.open("preferences", preferences),
   help: () => { Office.context.ui.openBrowserWindow(README); },
 }, Promise.resolve(), { pane: false });
 
 // Started from Office's list of add-ins, this page opens as a panel. The tab has everything, so the panel closes itself.
-Office.onReady(() => { if (Office.addin && Office.addin.hide) Office.addin.hide().catch(() => {}); });
+Office.onReady(async () => {
+  if (Office.addin && Office.addin.hide) Office.addin.hide().catch(() => {});
+  try { if (doc.support().write && await session.instantNow() === "on") await follow("on"); } catch (err) { watchProblem = doc.wordError(err); }
+});

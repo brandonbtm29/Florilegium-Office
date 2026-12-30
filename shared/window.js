@@ -1,6 +1,6 @@
 // Florilegium's small windows: one page with several views, opened from the tab (dialog.js on the other side). It searches
 // the library itself; whatever touches the document is asked for with call().
-import { library, describe } from "./library.js?v=0.6.4";
+import { library, describe } from "./library.js?v=0.7.0";
 
 /* global Office */
 
@@ -73,7 +73,8 @@ function working(note) {
 }
 
 // ------------------------------------------------------------------ Insert Citation
-function cite({ base, where = "", hint: advice = "" }) {
+// `forms`: [{value, text}], the ways a citation can be put in the text (Word); the first one is the usual one.
+function cite({ base, where = "", hint: advice = "", forms = [] }) {
   const chosen = new Map();                            // id -> search result
   let shown = [];
   let active = -1;                                     // the row the arrow keys are on
@@ -96,10 +97,11 @@ function cite({ base, where = "", hint: advice = "" }) {
   const note = hint("");
   const work = working(note);
   const go = button("Insert", () => insert(), { className: "primary", disabled: true });
+  const form = forms.length ? make("select", {}, ...forms.map((f) => make("option", { value: f.value, textContent: f.text }))) : null;
 
   const insert = () => {
     if (!chosen.size && shown[active]) toggle(shown[active], true);
-    if (chosen.size) work(() => call("insert", [...chosen.keys()]));
+    if (chosen.size) work(() => call("insert", [...chosen.keys()], ...(form ? [form.value] : [])));
   };
   function toggle(r, on = !chosen.has(r.id)) {
     if (on) chosen.set(r.id, r); else chosen.delete(r.id);
@@ -147,7 +149,7 @@ function cite({ base, where = "", hint: advice = "" }) {
     if (e.key === " " && (e.metaKey || e.ctrlKey) && shown[active]) { e.preventDefault(); toggle(shown[active]); }
   });
   onEnter = insert;
-  view.append(title, field, list, chips, note, make("div", { className: "buttons" },
+  view.append(title, field, list, chips, ...(form ? [make("label", { className: "beside" }, "Show as", form)] : []), note, make("div", { className: "buttons" },
     button("Use what's selected in Florilegium", () => work(async () => {
       const picked = await library.selection(base);
       if (!picked.length) throw new Error("Nothing is selected in Florilegium's list.");
@@ -173,6 +175,8 @@ function edit({ model, locators }) {
   const note = hint("");
   const work = working(note);
   const order = make("input", { type: "checkbox", checked: Boolean(model.unsorted), on: { change: () => { model.unsorted = order.checked; } } });
+  const leaveOut = (label, key, item) => make("label", { className: "check" }, make("input", { type: "checkbox", checked: Boolean(item[key]),
+    on: { change: (e) => { item[key] = e.target.checked; } } }), label);
   function draw() {
     order.checked = Boolean(model.unsorted);
     list.replaceChildren(...items.map((item, i) => {
@@ -186,8 +190,7 @@ function edit({ model, locators }) {
         make("div", { className: "row" }, make("label", {}, "Place", make("select", { on: { change: (e) => { item.label = e.target.value; } } },
           ...kinds.map((k) => make("option", { value: k, textContent: k, selected: k === item.label })))), text("Number", "locator", "3, 12–14")),
         make("div", { className: "row" }, text("Text before", "prefix", "see "), text("Text after", "suffix")),
-        make("div", { className: "row buttons" }, make("label", { className: "check" }, make("input", { type: "checkbox", checked: Boolean(item.suppressAuthor),
-          on: { change: (e) => { item.suppressAuthor = e.target.checked; } } }), "Leave out the author"),
+        make("div", { className: "row buttons" }, leaveOut("Leave out the author", "suppressAuthor", item), leaveOut("Leave out the year", "leaveOutYear", item),
         change("Up", i === 0, move(-1)), change("Down", i === items.length - 1, move(1)),
         change("Remove", items.length === 1, () => items.splice(i, 1))));
     }));
@@ -198,8 +201,25 @@ function edit({ model, locators }) {
   view.append(make("h1", { textContent: "Edit Citation" }),
     ...(model.byHand ? [make("p", { className: "problem", textContent: "This citation's text was changed by hand. Saving replaces that text." })] : []),
     list, make("label", { className: "check" }, order, "Keep this order (otherwise the style sorts them)"),
-    hint("Some numbered styles, such as ACS, don't print page numbers. They are kept for other styles."), note,
+    hint("Styles with numbers have no author or year to leave out, and some, such as ACS, don't print page numbers. What you choose is kept " +
+      "for other styles."), note,
     make("div", { className: "buttons" }, make("span", { className: "space" }), button("Cancel", close), button("Save", save, { className: "primary" })));
+}
+
+// ------------------------------------------------------------------ Edit Citation in the reference list (Word)
+function listed({ papers = [] }) {
+  const note = hint("");
+  const work = working(note);
+  view.append(make("h1", { textContent: "Only in the reference list" }), hint(papers.length
+    ? "These papers aren't cited in the text."
+    : "Every paper in this list is cited in the text. To add one that isn't, choose Insert Citation, and Show as: Only in the reference list."));
+  if (papers.length) {
+    view.append(make("ul", { className: "list" }, ...papers.map((p) => make("li", {}, make("div", { className: "title", textContent: p.title }),
+      make("div", { className: "row buttons" }, make("span", { className: "meta", textContent: p.line }), make("span", { className: "space" }),
+        button("Take out", () => work(() => call("takeFromList", [p.uris])), { className: "small" }))))),
+    hint("Zotero's Refresh takes out papers it doesn't know. Update Citations and Bibliography puts them back."));
+  }
+  view.append(note, closing());
 }
 
 // ------------------------------------------------------------------ Style > More styles…
@@ -232,7 +252,7 @@ function style({ base, styles = [], current = "", markers = null, what = "docume
 }
 
 // ------------------------------------------------------------------ Preferences
-function preferences({ connected, status, advice = "", links = null, details = [] }) {
+function preferences({ connected, status, advice = "", links = null, instant = null, details = [] }) {
   const note = hint("");
   const work = working(note);
   view.append(make("h1", { textContent: "Florilegium Preferences" }), make("p", { className: connected ? "ok" : "problem", textContent: status }));
@@ -240,6 +260,15 @@ function preferences({ connected, status, advice = "", links = null, details = [
   if (links !== null) {
     const box = make("input", { type: "checkbox", checked: links, on: { change: () => call("setLinks", box.checked) } });
     view.append(make("label", { className: "check" }, box, "Link citations to the papers (DOI)"));
+  }
+  if (instant) {
+    const about = hint("");
+    const say = () => { about.textContent = (instant.choices.find((c) => c.value === select.value) || {}).about || ""; };
+    const select = make("select", { disabled: !instant.can, on: { change: () => { say(); work(() => call("setInstant", select.value)); } } },
+      ...instant.choices.map((c) => make("option", { value: c.value, textContent: c.text })));
+    select.value = instant.value;
+    say();
+    view.append(make("label", {}, "Instant Formatting in this document", select), about);
   }
   view.append(make("div", { className: "list" }, make("pre", { textContent: details.join("\n") })), note,
     closing(button("Connect again", () => work(async () => { const d = await call("preferences"); view.replaceChildren(); preferences(d); }))));
@@ -278,7 +307,7 @@ function pick({ papers }) {
 const progress = ({ text }) => view.append(make("h1", { textContent: "Florilegium" }), make("p", { id: "progress", textContent: text }),
   make("div", { className: "bar" }));
 
-const VIEWS = { cite, edit, style, preferences, report, pick, progress };
+const VIEWS = { cite, edit, listed, style, preferences, report, pick, progress };
 
 // Last, when everything above is there: Office may answer at once.
 Office.onReady(() => {

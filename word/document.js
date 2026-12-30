@@ -10,9 +10,9 @@
 // - Track Changes is paused while it writes: with it on, a field shows its old and new text together, and Zotero then
 //   takes every citation for one changed by hand.
 
-import { EXTRAS_NS, PREF_KEY, citationCode, extrasXml, fieldKind, listCode, parseExtras } from "./zotero.js?v=0.6.4";
-import { FLAGS, breaksFirst, sameText } from "./richtext.js?v=0.6.4";
-import { WILDCARDS } from "./typed.js?v=0.6.4";
+import { EXTRAS_NS, PREF_KEY, citationCode, extrasXml, fieldKind, listCode, parseExtras } from "./zotero.js?v=0.7.0";
+import { FLAGS, breaksFirst, sameText } from "./richtext.js?v=0.7.0";
+import { WILDCARDS } from "./typed.js?v=0.7.0";
 
 /* global Office, Word */
 
@@ -469,13 +469,17 @@ export async function whereIsCursor() {
   return Word.run(async (context) => ({ note: (await place(context)).note }));
 }
 
-export async function citationAtCursor() {
+// The citation or the reference list the cursor is in: {kind: "citation" or "bibliography", raw, text}, or null.
+export async function atCursor() {
   return Word.run(async (context) => {
     const at = await place(context);
     const near = await nearby(context, at);
-    const hit = found(best(near, INSIDE, TOUCHING) || await touched(context, at.sel, near));
-    return hit && hit.kind === "citation" ? { raw: hit.raw, text: hit.text } : null;
+    return found(best(near, INSIDE, TOUCHING) || await touched(context, at.sel, near));
   });
+}
+export async function citationAtCursor() {
+  const hit = await atCursor();
+  return hit && hit.kind === "citation" ? { raw: hit.raw, text: hit.text } : null;
 }
 
 // A new field after the selection (or behind another range: `where` "After"). If Word doesn't take it as it was written,
@@ -506,13 +510,16 @@ async function addField(context, sel, code, text, where = "End") {
     await context.sync();
     // Seen right behind an equation in Word for Mac 16.121. The cursor is in the equation then, and so is a space typed there,
     // until the Right arrow takes it out. The space can be deleted again once the citation is there.
-    throw new Error("This Word didn't store the citation as a field, so it was taken out again. Nothing else changed." +
-      (where === "End" ? " If it goes right behind an equation: press the Right arrow once, type a space, then insert the citation again." : ""));
+    throw Object.assign(new Error("This Word didn't store the citation as a field, so it was taken out again. Nothing else changed. " +
+      "If it goes right behind an equation: press the Right arrow once, type a space, then insert the citation again."), { refused: true });
   }
   return field;
 }
 
-export async function insertCitation(data) {
+// Puts what is cited at the cursor: pieces of {data} (a citation) and {text} (the document's own words, also a text marker), in
+// turns. The text goes in first; then each citation is made behind its text, the last one first, so that the others don't move.
+// All of it is taken out again if Word doesn't take a citation.
+export async function insertPieces(pieces) {
   mustWrite();
   await Word.run(async (context) => {
     const at = await place(context);
@@ -522,11 +529,31 @@ export async function insertCitation(data) {
     const hit = await around(context, at, INSIDE);
     if (hit) throw refuse(hit);
     await untracked(context, async () => {
-      const field = await addField(context, at.sel, citationCode(data), data.properties.plainCitation);
-      // At the very edge of a citation only the result tells whether the cursor was in it.
-      const holder = await around(context, { sel: field.result, note: at.note }, HOLDING);
-      if (holder) { field.delete(); await context.sync(); throw refuse(holder); }
-      try { field.select("End"); await context.sync(); } catch { /* the cursor stays where it was */ }
+      const texts = [];
+      const fields = [];
+      const places = [];
+      for (const p of pieces) {
+        if (p.text === undefined) places.push({ data: p.data, behind: texts[texts.length - 1] });
+        else texts.push((texts[texts.length - 1] || at.sel).insertText(p.text, "End"));
+      }
+      // Right behind a raised citation, new text would be raised like it.
+      texts.forEach((t) => { t.font.superscript = false; });
+      if (texts.length) await context.sync();
+      try {
+        for (const { data, behind } of places.reverse()) {
+          fields.unshift(await addField(context, behind || at.sel, citationCode(data), data.properties.plainCitation, behind ? "After" : "End"));
+        }
+        // At the very edge of a citation only the result tells whether the cursor was in it.
+        const holder = await around(context, { sel: texts[0] || fields[0].result, note: at.note }, HOLDING);
+        if (holder) throw refuse(holder);
+      } catch (err) {
+        fields.forEach((f) => f.delete());
+        texts.forEach((t) => t.delete());
+        await context.sync();
+        throw err;
+      }
+      const last = pieces[pieces.length - 1].text === undefined ? fields[fields.length - 1] : texts[texts.length - 1];
+      try { last.select("End"); await context.sync(); } catch { /* the cursor stays where it was */ }
     });
   });
 }
@@ -574,20 +601,117 @@ export async function readMarkers() {
 }
 
 // Puts a citation in the place of markers. `seen`: what readMarkers gave; `jobs`: [{index, data}]. The marker goes when Word
-// has taken its citation, so nothing is lost if it doesn't.
+// has taken its citation, so nothing is lost if it doesn't: it stays as text then, as one right behind an equation may. Returns
+// the indexes of those. If the cursor is right behind a marker, it is behind the citation afterwards: the person goes on typing.
 export async function replaceMarkers(seen, jobs) {
   mustWrite();
-  await Word.run(async (context) => {
+  return Word.run(async (context) => {
     const now = await findMarkers(context);
     if (now.length !== seen.length || now.some((m, i) => m.text !== seen[i].text)) throw new Error(MOVED);
-    await untracked(context, async () => {
-      for (const { index, data } of jobs.slice().sort((a, b) => b.index - a.index)) {
+    const sel = context.document.getSelection();
+    sel.load("text");
+    const places = jobs.map(({ index }) => now[index].range.compareLocationWith(sel));
+    let typing = -1;
+    try {
+      await context.sync();
+      if (!sel.text) typing = places.findIndex((p) => /^(AdjacentBefore|ContainsEnd)$/.test(p.value));
+    } catch { /* where the cursor is doesn't matter then */ }
+    return untracked(context, async () => {
+      const refused = [];
+      let behind = null;
+      for (const { index, data, k } of jobs.map((j, i) => ({ ...j, k: i })).sort((a, b) => b.index - a.index)) {
         const { range } = now[index];
-        await addField(context, range, citationCode(data), data.properties.plainCitation, "After");
+        let field;
+        try { field = await addField(context, range, citationCode(data), data.properties.plainCitation, "After"); } catch (err) {
+          if (!err.refused) throw err;
+          refused.push(index);
+          continue;
+        }
         range.delete();
         await context.sync();
+        if (k === typing) behind = field;
+      }
+      if (behind) try { behind.select("End"); await context.sync(); } catch { /* the cursor stays where it was */ }
+      return refused;
+    });
+  });
+}
+
+// ------------------------------------------------------------------ citations made into text (unformatted.js)
+// Word can turn a field into its text since version 2508 (Mac: 16.100).
+export function mustUnlink() {
+  mustWrite();
+  if (Office.context.requirements.isSetSupported("WordApiDesktop", "1.4")) return;
+  throw new Error("This Word can't turn citations into text yet. It needs Microsoft 365, version 2508 or later on Windows, 16.100 or later " +
+    "on a Mac. Nothing was changed.");
+}
+
+// `seen`: readDocument; `jobs`: [{index, text, before}] from planMarkers. As in applyPlan, one is done first and looked at. If Word
+// doesn't take it, that citation gets its text back, and the error says so (`nothingChanged`).
+export async function writeMarkers(seen, jobs, { onProgress = () => {} } = {}) {
+  mustUnlink();
+  const latest = jobs.slice().sort((a, b) => b.index - a.index);         // from the end of the document
+  const steps = [latest.slice(0, 1), latest.slice(1)].filter((s) => s.length);
+  // The first one as it was, if it is still a citation.
+  async function takeBack(context, w, then) {
+    try {
+      const r = (await collect(context)).citations[w.index];
+      if (!r || !sameCode(r.raw, then.raw)) return false;
+      const runs = w.before.map((x) => x.text).join("") === then.text ? w.before : [{ text: then.text }];
+      if (r.text !== then.text) writeRuns(r.field.result, runs, {});
+      await context.sync();
+      return true;
+    } catch { return false; }
+  }
+  const failed = (why, isBack) => Object.assign(new Error(`Word didn't turn a citation into text (${why}). ` +
+    (isBack ? "Nothing was changed." : "Undo in Word takes the last changes back. Nothing more was written.")), { nothingChanged: isBack });
+  await Word.run(async (context) => {
+    let holds = seen.citations.map(plain);
+    let now = await collect(context);
+    if (!unchanged(now.citations, holds)) throw Object.assign(new Error(MOVED), { nothingChanged: true });
+    let markers;                                       // Update has to find them again, so this Word must be able to search for them
+    try { markers = (await findMarkers(context)).length; } catch (err) { throw failed(`it can't look for them: ${wordError(err)}`, true); }
+    await untracked(context, async () => {
+      let done = 0;
+      for (const step of steps) {
+        for (let i = 0; i < step.length; i += BATCH) {
+          const some = step.slice(i, i + BATCH);
+          if (i) {                                     // the person may have typed in one of them since they were read
+            some.forEach((w) => now.citations[w.index].field.result.load("text"));
+            await context.sync();
+            if (some.some((w) => now.citations[w.index].field.result.text !== holds[w.index].text)) throw new Error(MOVED);
+          }
+          for (const w of some) {
+            const { field } = now.citations[w.index];
+            writeRuns(field.result, [{ text: w.text }], anyOf(w.before));
+            field.unlink();
+          }
+          try { await context.sync(); } catch (err) {
+            throw failed(wordError(err), step === steps[0] && await takeBack(context, step[0], holds[step[0].index]));
+          }
+          done += some.length;
+          onProgress(`Turning citations into text: ${done} of ${jobs.length}…`);
+        }
+        const gone = new Set(step.map((w) => w.index));
+        const left = holds.filter((_, i) => !gone.has(i));
+        now = await collect(context);
+        markers += step.length;
+        if (!unchanged(now.citations, left) || (await findMarkers(context)).length !== markers) {
+          throw failed("the text isn't there as it was written", step === steps[0] && await takeBack(context, step[0], holds[step[0].index]));
+        }
+        holds = left;
       }
     });
+  });
+}
+
+// Gives a reference list new settings. Its text follows with the next Refresh.
+export async function replaceListCode({ raw }, code) {
+  mustWrite();
+  await Word.run(async (context) => {
+    const list = (await collect(context)).lists.find((r) => sameCode(r.raw, raw));
+    if (!list) throw new Error(MOVED);
+    await untracked(context, async () => { list.field.code = code; await context.sync(); });
   });
 }
 
@@ -617,4 +741,39 @@ export async function showCitation({ raw, text }) {
     hit.field.result.select();
     await context.sync();
   });
+}
+
+// ------------------------------------------------------------------ while the person writes (instant.js)
+// Calls `touched` whenever something in the text changes, until the function it returns is called. How it knows is in
+// `watching`, for Details: Word reports changed paragraphs since WordApi 1.6; an older one only that the cursor moved.
+let watching = "";
+export const howWatched = () => watching;
+export async function watch(touched) {
+  let seen = 0;
+  const say = (how) => { watching = `${how}, ${seen} so far`; };
+  if (Office.context.requirements.isSetSupported("WordApi", "1.6")) {
+    const heard = async () => { seen += 1; say("changed paragraphs"); touched(); };
+    const events = await Word.run(async (context) => {
+      const { document } = context;
+      const all = [document.onParagraphChanged, document.onParagraphAdded, document.onParagraphDeleted].map((e) => e.add(heard));
+      await context.sync();
+      return all;
+    });
+    say("changed paragraphs");
+    return async () => {
+      watching = "";
+      await Word.run(events[0].context, async (context) => { events.forEach((e) => e.remove()); await context.sync(); });
+    };
+  }
+  const type = Office.EventType.DocumentSelectionChanged;
+  const heard = () => { seen += 1; say("moves of the cursor"); touched(); };
+  Office.context.document.addHandlerAsync(type, heard);
+  say("moves of the cursor");
+  return async () => { watching = ""; Office.context.document.removeHandlerAsync(type, { handler: heard }); };
+}
+
+// Whether the add-in starts with this document, so that it can watch it before the first click on the tab. The document keeps it.
+export async function startWithDocument(yes) {
+  const { addin, StartupBehavior = {} } = Office;
+  if (addin && addin.setStartupBehavior) await addin.setStartupBehavior(yes ? StartupBehavior.load || "Load" : StartupBehavior.none || "None");
 }

@@ -6,7 +6,7 @@
            xmlns:ov="http://schemas.microsoft.com/office/taskpaneappversionoverrides"
            xsi:type="TaskPaneApp">
   <Id>4d603b11-1e87-46fc-9ecc-90b49bc6f5f1</Id>
-  <Version>0.6.4.0</Version>
+  <Version>0.7.0.0</Version>
   <ProviderName>Florilegium</ProviderName>
   <DefaultLocale>en-US</DefaultLocale>
   <DisplayName DefaultValue="Florilegium"/>
@@ -290,6 +290,117 @@
                   </Action>
                 </Control>
               </Group>
+              <Group id="Florilegium.Format">
+                <Label resid="Group.Format"/>
+                <Icon>
+                  <bt:Image size="16" resid="Icon.16"/>
+                  <bt:Image size="20" resid="Icon.20"/>
+                  <bt:Image size="24" resid="Icon.24"/>
+                  <bt:Image size="32" resid="Icon.32"/>
+                  <bt:Image size="40" resid="Icon.40"/>
+                  <bt:Image size="48" resid="Icon.48"/>
+                  <bt:Image size="64" resid="Icon.64"/>
+                  <bt:Image size="80" resid="Icon.80"/>
+                </Icon>
+                <Control xsi:type="Menu" id="Florilegium.Instant">
+                  <Label resid="Instant.Label"/>
+                  <Supertip>
+                    <Title resid="Instant.Label"/>
+                    <Description resid="Instant.Tip"/>
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="Instant.16"/>
+                    <bt:Image size="20" resid="Instant.20"/>
+                    <bt:Image size="24" resid="Instant.24"/>
+                    <bt:Image size="32" resid="Instant.32"/>
+                    <bt:Image size="40" resid="Instant.40"/>
+                    <bt:Image size="48" resid="Instant.48"/>
+                    <bt:Image size="64" resid="Instant.64"/>
+                    <bt:Image size="80" resid="Instant.80"/>
+                  </Icon>
+                  <Items>
+                    <Item id="Florilegium.InstantOn">
+                      <Label resid="InstantOn.Label"/>
+                      <Supertip>
+                        <Title resid="InstantOn.Label"/>
+                        <Description resid="InstantOn.Tip"/>
+                      </Supertip>
+                      <Action xsi:type="ExecuteFunction">
+                        <FunctionName>instantOn</FunctionName>
+                      </Action>
+                    </Item>
+                    <Item id="Florilegium.InstantClick">
+                      <Label resid="InstantClick.Label"/>
+                      <Supertip>
+                        <Title resid="InstantClick.Label"/>
+                        <Description resid="InstantClick.Tip"/>
+                      </Supertip>
+                      <Action xsi:type="ExecuteFunction">
+                        <FunctionName>instantClick</FunctionName>
+                      </Action>
+                    </Item>
+                    <Item id="Florilegium.InstantOff">
+                      <Label resid="InstantOff.Label"/>
+                      <Supertip>
+                        <Title resid="InstantOff.Label"/>
+                        <Description resid="InstantOff.Tip"/>
+                      </Supertip>
+                      <Action xsi:type="ExecuteFunction">
+                        <FunctionName>instantOff</FunctionName>
+                      </Action>
+                    </Item>
+                  </Items>
+                </Control>
+                <Control xsi:type="Menu" id="Florilegium.Unformat">
+                  <Label resid="Unformat.Label"/>
+                  <Supertip>
+                    <Title resid="Unformat.Label"/>
+                    <Description resid="Unformat.Tip"/>
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="Unformat.16"/>
+                    <bt:Image size="20" resid="Unformat.20"/>
+                    <bt:Image size="24" resid="Unformat.24"/>
+                    <bt:Image size="32" resid="Unformat.32"/>
+                    <bt:Image size="40" resid="Unformat.40"/>
+                    <bt:Image size="48" resid="Unformat.48"/>
+                    <bt:Image size="64" resid="Unformat.64"/>
+                    <bt:Image size="80" resid="Unformat.80"/>
+                  </Icon>
+                  <Items>
+                    <Item id="Florilegium.UnformatAll">
+                      <Label resid="UnformatAll.Label"/>
+                      <Supertip>
+                        <Title resid="UnformatAll.Label"/>
+                        <Description resid="UnformatAll.Tip"/>
+                      </Supertip>
+                      <Action xsi:type="ExecuteFunction">
+                        <FunctionName>unformatAll</FunctionName>
+                      </Action>
+                    </Item>
+                    <Item id="Florilegium.UnformatOne">
+                      <Label resid="UnformatOne.Label"/>
+                      <Supertip>
+                        <Title resid="UnformatOne.Label"/>
+                        <Description resid="UnformatOne.Tip"/>
+                      </Supertip>
+                      <Action xsi:type="ExecuteFunction">
+                        <FunctionName>unformatOne</FunctionName>
+                      </Action>
+                    </Item>
+                    <Item id="Florilegium.FormatAgain">
+                      <Label resid="FormatAgain.Label"/>
+                      <Supertip>
+                        <Title resid="FormatAgain.Label"/>
+                        <Description resid="FormatAgain.Tip"/>
+                      </Supertip>
+                      <Action xsi:type="ExecuteFunction">
+                        <FunctionName>updateCitations</FunctionName>
+                      </Action>
+                    </Item>
+                  </Items>
+                </Control>
+              </Group>
               <Group id="Florilegium.HelpGroup">
                 <Label resid="Group.Help"/>
                 <Icon>
@@ -411,6 +522,22 @@
         <bt:Image id="Help.48" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/help-48.png"/>
         <bt:Image id="Help.64" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/help-64.png"/>
         <bt:Image id="Help.80" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/help-80.png"/>
+        <bt:Image id="Instant.16" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/instant-16.png"/>
+        <bt:Image id="Instant.20" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/instant-20.png"/>
+        <bt:Image id="Instant.24" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/instant-24.png"/>
+        <bt:Image id="Instant.32" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/instant-32.png"/>
+        <bt:Image id="Instant.40" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/instant-40.png"/>
+        <bt:Image id="Instant.48" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/instant-48.png"/>
+        <bt:Image id="Instant.64" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/instant-64.png"/>
+        <bt:Image id="Instant.80" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/instant-80.png"/>
+        <bt:Image id="Unformat.16" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/unformat-16.png"/>
+        <bt:Image id="Unformat.20" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/unformat-20.png"/>
+        <bt:Image id="Unformat.24" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/unformat-24.png"/>
+        <bt:Image id="Unformat.32" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/unformat-32.png"/>
+        <bt:Image id="Unformat.40" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/unformat-40.png"/>
+        <bt:Image id="Unformat.48" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/unformat-48.png"/>
+        <bt:Image id="Unformat.64" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/unformat-64.png"/>
+        <bt:Image id="Unformat.80" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/unformat-80.png"/>
       </bt:Images>
       <bt:Urls>
         <bt:Url id="Host.Url" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/word/host.html"/>
@@ -434,6 +561,15 @@
         <bt:String id="Update.Label" DefaultValue="Update Citations and Bibliography"/>
         <bt:String id="Bibliography.Label" DefaultValue="Insert Bibliography"/>
         <bt:String id="Preferences.Label" DefaultValue="Preferences"/>
+        <bt:String id="Group.Format" DefaultValue="Formatting"/>
+        <bt:String id="Instant.Label" DefaultValue="Instant Formatting"/>
+        <bt:String id="InstantOn.Label" DefaultValue="While You Write"/>
+        <bt:String id="InstantClick.Label" DefaultValue="At Each Click"/>
+        <bt:String id="InstantOff.Label" DefaultValue="Only When You Click Update"/>
+        <bt:String id="Unformat.Label" DefaultValue="Convert Citations"/>
+        <bt:String id="UnformatAll.Label" DefaultValue="All to Unformatted Citations"/>
+        <bt:String id="UnformatOne.Label" DefaultValue="This One to an Unformatted Citation"/>
+        <bt:String id="FormatAgain.Label" DefaultValue="Back to Citations"/>
         <bt:String id="Group.Help" DefaultValue="Help"/>
         <bt:String id="Help.Label" DefaultValue="Help"/>
       </bt:ShortStrings>
@@ -442,7 +578,7 @@
         <bt:String id="Insert.Tip" DefaultValue="Search your library and cite at the cursor."/>
         <bt:String id="Selected.Tip" DefaultValue="Cite the papers that are selected in Florilegium's list, without searching."/>
         <bt:String id="GoTo.Tip" DefaultValue="Bring Florilegium to the front."/>
-        <bt:String id="Edit.Tip" DefaultValue="Click in a citation first. Add a page or words around it, or change its papers."/>
+        <bt:String id="Edit.Tip" DefaultValue="Click in a citation first. Add a page or words around it, or change its papers. In the reference list: papers that are only there."/>
         <bt:String id="EditReference.Tip" DefaultValue="Click in a citation first. Its paper opens in Florilegium."/>
         <bt:String id="Style.Tip" DefaultValue="Choose how citations and the reference list look."/>
         <bt:String id="StyleAcs.Tip" DefaultValue="American Chemical Society: numbers."/>
@@ -451,7 +587,15 @@
         <bt:String id="StyleMore.Tip" DefaultValue="Every style in your Florilegium, and the one in use now."/>
         <bt:String id="Update.Tip" DefaultValue="Number the citations again and update the reference list. Text markers become citations."/>
         <bt:String id="Bibliography.Tip" DefaultValue="Put the reference list at the cursor. Click in an empty line first."/>
-        <bt:String id="Preferences.Tip" DefaultValue="The connection to Florilegium, and details for finding a problem."/>
+        <bt:String id="Preferences.Tip" DefaultValue="Instant Formatting, the connection to Florilegium, and details for finding a problem."/>
+        <bt:String id="Instant.Tip" DefaultValue="When citations and numbers are updated in this document. Preferences shows what it is now."/>
+        <bt:String id="InstantOn.Tip" DefaultValue="Also text markers you type and citations you move or delete, a moment after you stop."/>
+        <bt:String id="InstantClick.Tip" DefaultValue="Every citation you insert or edit updates the document. This is the usual way."/>
+        <bt:String id="InstantOff.Tip" DefaultValue="Insert Citation puts in a text marker, which is quick in a long document. Update makes the citations."/>
+        <bt:String id="Unformat.Tip" DefaultValue="Citations as plain text, [[flor: …]], for heavy editing, Track Changes or Google Docs, and back."/>
+        <bt:String id="UnformatAll.Tip" DefaultValue="Every citation of this document becomes text that Update makes a citation again."/>
+        <bt:String id="UnformatOne.Tip" DefaultValue="Click in a citation first. The others stay as they are."/>
+        <bt:String id="FormatAgain.Tip" DefaultValue="The same as Update Citations and Bibliography: text markers become citations."/>
         <bt:String id="Help.Tip" DefaultValue="How to use Florilegium in Office."/>
       </bt:LongStrings>
     </Resources>

@@ -3,6 +3,41 @@
 All notable changes to the Florilegium add-ins are listed here, newest first. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 0.7.0 - 2026-12-30
+
+More ways to cite in Word, and citations as plain text for heavy editing. The two new menus on the tab need the new
+`manifest/word.xml`: put it in the place of the old one and restart Word. Everything else is there without it.
+
+### Added
+
+- **Citations in a sentence, in Insert Citation under "Show as".** *In a sentence* writes "Kim et al. (2020)": the name is your own
+  text, and the citation behind it follows the style, so with numbers it is "Kim et al. [1]". *Without the author* gives
+  "(2020)", *Without the year* gives "(Kim et al.)", which Edit Citation can now do too.
+- **Papers only in the reference list**, also under "Show as". The document has to have a list already. To take one out again,
+  click in the list and choose Edit Citation. Zotero's Refresh takes out papers it doesn't know; Update Citations and Bibliography
+  puts them back.
+- **Convert Citations** (new menu): all citations, or the one you clicked in, become text such as `[[flor: Kim 2020 #RAB12CD34E]]`, for
+  moving much text around, a coauthor's Track Changes, or Google Docs. Update Citations and Bibliography makes them citations
+  again, with their pages and words. Citations you changed by hand, and papers that aren't in your library, stay citations. It
+  needs Word 16.100 or later on a Mac, version 2508 or later on Windows.
+- **Instant Formatting** (new menu, also in Preferences), for each document:
+  - *While You Write*: a text marker you type becomes a citation about two seconds after you stop, and the numbers follow when
+    you move or delete a citation. It asks nothing; a citation changed by hand waits for Update.
+  - *At Each Click*: as until now. This stays the usual way.
+  - *Only When You Click Update*: Insert Citation puts in a text marker, which is quick in a long document. While citations are
+    text, the document is set to this by itself, and Update sets it back.
+
+### Changed
+
+- When Word can't put a citation where a text marker is, such as right behind an equation, that marker stays as text and the others
+  still become citations. Until now the whole update stopped.
+- The cursor stays behind a text marker that becomes a citation, so you can go on typing.
+
+### Good to know
+
+- After a change between a style with raised numbers and another one, check the space behind a name in a sentence: it is your own
+  text, so "Kim et al." and its raised number have none in between.
+
 ## 0.6.4 - 2026-12-29
 
 Florilegium and Zotero in the same Word document.

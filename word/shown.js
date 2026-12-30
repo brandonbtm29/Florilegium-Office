@@ -8,7 +8,7 @@
 //   as the person's own (`custom`), which Zotero prints as it is. A style with numbers has no year to leave out: then
 //   there is no such text, and the number stays the style's. Florilegium works the text out again at every Refresh.
 
-import { htmlRuns, mergeRuns, plainText } from "./richtext.js?v=0.6.3";
+import { htmlRuns, mergeRuns, plainText } from "./richtext.js?v=0.7.0";
 
 const YEAR = 9999;                                     // no paper has it, so it can be found in what a style prints
 const withoutYear = (item) => item["author-only"] === false;

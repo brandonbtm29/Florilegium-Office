@@ -93,6 +93,33 @@ The pane reads there and refuses to write. That is on purpose: setting the text 
 | C2 | Type a sentence beside a citation, close, open it in desktop Word, Refresh there | The citations are whole; "up to date" or new numbers, no questions |
 | C3 | Zotero > Refresh there | No dialog |
 
+## D. New in 0.7.0 (Mac, then Windows)
+
+Take the new `manifest/word.xml` first (see Install) and restart Word: the tab has two more menus, **Instant Formatting** and **Convert
+Citations**. None of this has been seen in real Word before. Use the document from A, with a list, in APA.
+
+| Step | Do | Look for |
+|---|---|---|
+| D1 | The Florilegium tab | Both menus with an icon and their items. No button is missing or folded away at your usual window size |
+| D2 | Insert Citation, Show as: In a sentence, one paper. Then two papers at once | "Kim et al. (2020)", then "Kim et al. (2020) and Brown (2019)". The name is normal text, the cursor is behind the last citation. Note how many Undos take it back |
+| D3 | The same in Nature or ACS | "Kim et al." with the number behind it; the name isn't raised |
+| D4 | Show as: Without the year, Without the author. Then style ACS, then APA | "(Kim et al.)" and "(2020)"; numbers; the same as before. Zotero > Refresh asks nothing and leaves both |
+| D5 | Show as: Only in the reference list. Then Zotero > Refresh, then Update Citations and Bibliography | The paper is in the list; Zotero takes it out if it isn't in your Zotero library; Update puts it back |
+| D6 | Click in the list > Edit Citation > Take out | A window names the papers that are only there; the paper goes from the list |
+| D7 | First insert one citation with five papers, and give two of them pages. Then Convert Citations > All to Unformatted Citations | Every citation is `[[flor: …]]`, not raised, not gray when clicked, also in footnotes, tables and captions. Alt+F9 (Mac: Option+Fn+F9) shows no code for them. The list is still there |
+| D8 | Move a paragraph, delete one marker, then Update Citations and Bibliography | Citations again, in the new order, pages and words before them included. The list follows |
+| D9 | D7 again with Track Changes on | Track Changes is on afterwards, and Word shows no changes for the citations |
+| D10 | Click in one citation > Convert Citations > This One. Then Undo until it is back, and Update | Only that one is text. After Undo the citation is whole and Update is content |
+| D11 | D7 in your longest document, **as a copy** | Note the number of citations and the time, there and back. Compare ten citations with the original |
+| D12 | D7, save, open the file in Google Docs, change some words, download it as .docx, open that in Word, Update | Citations again. Note whether the list is a list still or plain text now |
+| D13 | Instant Formatting > While You Write. Type `[[flor: x #ID]]` with the ID of a paper of yours and stop. Go on typing when it changes | After about two seconds it is a citation; the cursor is behind it and what you type goes there. Preferences > Details says "watches changed paragraphs" |
+| D14 | Then Undo | The marker is back and stays text |
+| D15 | Delete a citation; cut a paragraph with one and paste it further up | The numbers follow by themselves each time |
+| D16 | Type normally for some minutes in a long document with it on | Typing doesn't stutter; nothing flashes |
+| D17 | Save, close and open the document, and type a marker **before any click on the tab** | Note whether it becomes a citation. If not: does it after the first click on the tab? |
+| D18 | Instant Formatting > Only When You Click Update. Insert Citation twice, also In a sentence | Text markers right away, in the place of the cursor. Update makes citations of them |
+| D19 | The cursor right behind an equation: Insert Citation, In a sentence; and in the setting of D18 a normal one | The first is refused with the steps of A31 and leaves nothing behind, no name in the equation. For the second, note where the text lands, and what Update says |
+
 ## If something goes wrong
 
 - "Word didn't take the change of a citation": the add-in stopped after the first one. Undo, then note the two texts in

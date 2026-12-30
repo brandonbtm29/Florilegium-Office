@@ -7,9 +7,9 @@
 const FORMATS = ["italic", "bold", "superscript", "subscript", "smallCaps", "underline"];
 
 export class FakeWord {
-  constructor({ platform = "Mac", wordApi = 1.5 } = {}) {
+  constructor({ platform = "Mac", wordApi = 1.9, desktop = 1.4 } = {}) {
     this.platform = platform;
-    this.wordApi = wordApi;
+    this.can = { WordApi: wordApi, WordApiDesktop: platform === "OfficeOnline" ? 0 : desktop };
     this.body = new Story(this, "MainDoc");
     this.notes = { Footnote: [], Endnote: [] };
     this.properties = new Map();
@@ -25,6 +25,10 @@ export class FakeWord {
     this.refuseStyle = false;                          // hook: Word doesn't take a paragraph's style
     this.refuseLayout = false;                         // hook: Word doesn't take a style's indents and spacing
     this.refuseSearch = false;                         // hook: Word doesn't search with wildcards
+    this.refuseUnlink = null;                          // hook: a field stays one ("quietly", or an error's message)
+    this.equation = "\u222b";                          // stands for an equation (Word for Mac 16.121): what is typed right behind it
+                                                       // is in it too, and no field goes there
+    this.listeners = [];                               // who wants to know about changed paragraphs
     this.keepsMark = true;                             // as seen in Word for Mac 16.121 (Dec 2026): a paragraph mark at the
   }                                                    // end of a range stays when its text is replaced or added to
 
@@ -38,16 +42,28 @@ export class FakeWord {
 
   install() {
     const fake = this;
-    globalThis.Word = { run: async (work) => { const c = new Context(fake); const r = await work(c); await c.sync(); return r; } };
+    globalThis.Word = { run: async (...args) => {      // with a context in front, that one is used (to stop listening)
+      const work = args.pop();
+      const c = args[0] || new Context(fake);
+      const r = await work(c);
+      await c.sync();
+      return r;
+    } };
     globalThis.Office = {
       PlatformType: { PC: "PC", Mac: "Mac", OfficeOnline: "OfficeOnline", iOS: "iOS" },
-      context: { platform: this.platform, requirements: { isSetSupported: (set, v) => set === "WordApi" && Number(v) <= this.wordApi } },
+      EventType: { DocumentSelectionChanged: "moved" },
+      context: { platform: this.platform, requirements: { isSetSupported: (set, v) => Number(v) <= (this.can[set] || 0) }, document: {
+        addHandlerAsync: (type, f) => this.listeners.push(f),
+        removeHandlerAsync: (type, { handler }) => { this.listeners = this.listeners.filter((f) => f !== handler); },
+      } },
     };
     return this;
   }
 
   // A paragraph from strings, citations {code, text} or {code, runs: [{text, i, ...}]}, and notes {note: [parts]}.
   paragraph(parts, style = "Normal") { this.body.add([].concat(parts), style); return this; }
+  // Word tells who listens that something changed.
+  touch() { return Promise.all(this.listeners.map((f) => f({}))); }
   get fields() { return [...this.body.fields(), ...this.notes.Footnote.concat(this.notes.Endnote).flatMap((n) => n.story.fields())]; }
   text(story = this.body) { return story.text(0, story.nodes.length); }
   // Puts the cursor behind `after`, or selects `selected`.
@@ -96,6 +112,11 @@ class Story {
     const k = at.map((x) => x.n.c).join("").indexOf(text);
     if (k < 0) throw new Error(`not in the text: ${text}`);
     return at[k + text.length - 1].i;
+  }
+
+  inEquation(i) {
+    const before = this.nodes.slice(0, i).filter((n) => n.t !== "a").pop();
+    return Boolean(before && (before.math || before.c === this.word.equation));
   }
 
   // A range is a pair of anchors in the node list, so it moves with the text around it.
@@ -180,6 +201,19 @@ class DocumentP extends P {
   get changeTrackingMode() { return this.loaded("changeTrackingMode"); }
   set changeTrackingMode(v) { this.context.queue.push(() => { this.real.tracking = v; this.real.log.modes.push(v); }); }
   getSelection() { return new RangeP(this.context, () => this.context.word.selection); }
+  get changes() {
+    const { context } = this;
+    return { add: (f) => {
+      context.queue.push(() => context.word.listeners.push(f));
+      return { context, remove: () => context.queue.push(() => {
+        if (!context.word.listeners.includes(f)) throw new Error("ItemNotFound");
+        context.word.listeners = context.word.listeners.filter((x) => x !== f);
+      }) };
+    } };
+  }
+  get onParagraphChanged() { return this.changes; }
+  get onParagraphAdded() { return { add: () => ({ context: this.context, remove() {} }) }; }
+  get onParagraphDeleted() { return this.onParagraphAdded; }
   getStyles() {
     return { getByNameOrNullObject: (name) => {
       const p = new P(this.context, () => this.context.word.styles[name]);
@@ -280,7 +314,16 @@ class FieldP extends P {
   // One and the same range for as long as this object lives: it doesn't look at the field again.
   get result() {
     let range = null;
-    return this.own || (this.own = new RangeP(this.context, () => range || (range = this.real.story.result(this.real)), true));
+    return this.own || (this.own = new RangeP(this.context, () => range || (range = this.real.story.result(this.real)), true, () => this.real));
+  }
+  unlink() {
+    if (this.context.word.can.WordApiDesktop < 1.4) throw new Error("ApiNotFound");
+    this.context.change(() => {
+      const { refuseUnlink } = this.context.word;
+      if (refuseUnlink && refuseUnlink !== "quietly") throw Object.assign(new Error(refuseUnlink), { code: refuseUnlink });
+      const s = this.real.story;
+      if (!refuseUnlink) s.nodes = s.nodes.filter((n) => n.f !== this.real);
+    });
   }
   select() { this.context.queue.push(() => { const s = this.real.story; const i = s.nodes.findIndex((n) => n.t === "end" && n.f === this.real) + 1; this.context.word.selection = s.range(i, i); }); }
   delete() {
@@ -294,7 +337,7 @@ class FieldP extends P {
 }
 
 class RangeP extends P {
-  constructor(context, find, inField = false) { super(context, find); this.inField = inField; }
+  constructor(context, find, inField = false, field = null) { super(context, find); this.inField = inField; this.field = field; }
   get text() { return this.loaded("text"); }
   read(name) {
     const r = this.real;
@@ -311,7 +354,13 @@ class RangeP extends P {
       return true;
     } });
   }
-  select() { this.context.queue.push(() => { this.context.word.selection = this.real; }); }
+  select(mode = "Select") {
+    this.context.queue.push(() => {
+      const { story, a, b } = this.real;
+      const at = story.at(mode === "Start" ? a : b);
+      this.context.word.selection = mode === "Select" ? this.real : story.range(at, at);
+    });
+  }
   delete() {
     this.context.change(() => {
       const { story, a, b } = this.real;
@@ -341,7 +390,9 @@ class RangeP extends P {
         const next = story.nodes.findIndex((n, k) => k >= at && n.t !== "a");
         if (next >= 0 && story.nodes[next].t === "end") at = next + 1;
       }
-      const nodes = chars(word.changeText(text), model && model.fmt ? model.fmt : {}, mark.style, mark.own);
+      const near = model || (this.inField ? null : story.nodes.slice(0, at).filter((n) => n.t === "ch").pop());      // as when you type there
+      const nodes = chars(this.field && this.field().locked ? "" : word.changeText(text), near && near.fmt && near.c !== "\r" ? near.fmt : {}, mark.style, mark.own);
+      if (story.inEquation(at)) nodes.forEach((n) => { n.math = true; });
       story.nodes.splice(at, 0, ...nodes);
       made = story.range(at, at + nodes.length);
     });
@@ -354,6 +405,7 @@ class RangeP extends P {
     this.context.change(() => {
       const { story, b } = this.real;
       f.story = story;
+      f.locked = story.inEquation(story.at(b));
       story.nodes.splice(story.at(b) + (where === "After" ? 1 : 0), 0, { t: "begin", f }, ...inside, { t: "end", f });
     });
     return new FieldP(this.context, () => f);

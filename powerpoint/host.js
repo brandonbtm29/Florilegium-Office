@@ -1,13 +1,13 @@
 // The add-in's own page in PowerPoint since 0.6.0. It stays out of sight: the tab's buttons start here, the work is done
 // here (session.js), and what the person has to see comes in a small window (shared/window.js).
-import { findFlorilegium } from "../shared/connection.js?v=0.6.4";
-import { createWindows } from "../shared/dialog.js?v=0.6.4";
-import { createHost, goToFlorilegium } from "../shared/host.js?v=0.6.4";
-import { library } from "../shared/library.js?v=0.6.4";
-import { connectRibbon } from "../shared/ribbon.js?v=0.6.4";
-import { ADDIN_VERSION } from "../shared/version.js?v=0.6.4";
-import * as deck from "./deck.js?v=0.6.4";
-import { createDeckSession } from "./session.js?v=0.6.4";
+import { findFlorilegium } from "../shared/connection.js?v=0.7.0";
+import { createWindows } from "../shared/dialog.js?v=0.7.0";
+import { createHost, goToFlorilegium } from "../shared/host.js?v=0.7.0";
+import { library } from "../shared/library.js?v=0.7.0";
+import { connectRibbon } from "../shared/ribbon.js?v=0.7.0";
+import { ADDIN_VERSION } from "../shared/version.js?v=0.7.0";
+import * as deck from "./deck.js?v=0.7.0";
+import { createDeckSession } from "./session.js?v=0.7.0";
 
 /* global Office */
 

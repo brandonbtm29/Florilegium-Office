@@ -75,6 +75,19 @@ test("a marker that can't become a citation is tried once, one typed during an u
   assert.equal(s.doc, "A [[X]] B C");
 });
 
+test("Undo stays undone", async () => {
+  const s = setup();
+  await s.instant.set(true); s.told();
+  s.doc = "A [[C]] B"; s.instant.touched(); await s.wait(2000);
+  assert.equal(s.doc, "A C B"); s.told();
+  s.doc = "A [[C]] B"; s.instant.touched(); await s.wait(2000);      // Undo
+  assert.equal(s.told(), "look");
+  s.instant.touched(); await s.wait(2000);
+  assert.equal(s.told(), "look");
+  s.doc = "A [[C]] B [[D]]"; s.instant.touched(); await s.wait(2000);
+  assert.equal(s.doc, "A C B D");                      // the next change counts again
+});
+
 test("off, it does nothing", async () => {
   const s = setup();
   s.doc = "[[C]]"; s.instant.touched(); await s.wait(9000);

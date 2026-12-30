@@ -6,15 +6,15 @@
 // is called in Zotero (its addresses) can't stand in a marker: the document keeps that beside the text, so that a
 // citation that comes back is still the same paper for Zotero.
 
-import { ITEM_URI, parseList } from "./zotero.js?v=0.6.3";
-import { sameText } from "./richtext.js?v=0.6.3";
-import { citationOf, readReferences } from "./plan.js?v=0.6.3";
-import { markerFor } from "./typed.js?v=0.6.3";
-import { leavesOutYear } from "./shown.js?v=0.6.3";
+import { ITEM_URI, florilegiumId, listCode, namesOf, parseList } from "./zotero.js?v=0.7.0";
+import { rtfRuns, sameText } from "./richtext.js?v=0.7.0";
+import { citationOf, readReferences } from "./plan.js?v=0.7.0";
+import { markerFor } from "./typed.js?v=0.7.0";
+import { leavesOutYear } from "./shown.js?v=0.7.0";
 
 // `citations`: [{raw, text}] in document order; `known`: the Florilegium IDs that are in the library (a Set); `only`: the
-// index of the one to convert, or null for all. Returns {jobs: [{index, text}], left: [{index, text, why}], addresses: ID ->
-// the paper's other addresses}, of the citations that are converted.
+// index of the one to convert, or null for all. Returns {jobs: [{index, text, before: the formats its text had}], left: [{index,
+// text, why}], addresses: ID -> the paper's other addresses}, of the citations that are converted.
 export function planMarkers(citations, known, only = null) {
   const jobs = [];
   const left = [];
@@ -25,7 +25,7 @@ export function planMarkers(citations, known, only = null) {
     const text = why ? null : markerFor(c.items.map(({ item, ref }) => ({ ...item, id: ref.id, itemData: item.itemData || ref.data })),
       { unsorted: Boolean(c.data.properties.unsorted) });
     if (!text) { left.push({ index: c.index, text: c.text, why: why || "a text marker can't say how it is cited" }); continue; }
-    jobs.push({ index: c.index, text });
+    jobs.push({ index: c.index, text, before: rtfRuns(c.data.properties.formattedCitation || "") });
     for (const { ref } of c.items) {
       const others = ref.uris.filter((u) => u !== ITEM_URI + ref.id);
       if (others.length) addresses[ref.id] = others;
@@ -60,39 +60,33 @@ export function fromMarker({ papers, unsorted }, items, citations = [], addresse
 }
 
 // ------------------------------------------------------------------ papers that are only in the reference list
-// The list's settings name them (Zotero's Edit Bibliography does the same), and `kept` ([{uris, itemData}]) is the
+// The list's settings name them, as Zotero's Edit Bibliography does (`uncited`), and `listed` ([{uris, itemData}]) is the
 // document's own copy: Zotero takes papers that aren't in its library out of the list when it refreshes, and without the copy
-// nobody could print them with Florilegium closed.
+// nobody could print them with Florilegium closed. plan.js puts them back at every Update.
 const share = (a, b) => a.some((u) => b.includes(u));
 
-// Puts `items` (Florilegium's data, as the document may carry it) in: {settings, kept}.
-export function addToList(raw, kept, items, citations = []) {
+// `listed` with `items` (Florilegium's data, as the document may carry it) in it too.
+export function addToList(listed, items, citations = []) {
   const papers = citationOf(items, citations).citationItems.map(({ uris, itemData }) => ({ uris, itemData }));
-  const all = [...(kept || []).filter((k) => !papers.some((p) => share(p.uris, k.uris))), ...papers];
-  return { settings: settingsWith(raw, all), kept: all };
+  return [...(listed || []).filter((k) => !papers.some((p) => share(p.uris, k.uris))), ...papers];
 }
 
-// The list's settings with every paper of `kept` in them: what Zotero took out comes back. null if there is nothing to do, or
-// the settings can't be read.
-export function restoreToList(raw, kept) {
-  const { data } = parseList(raw);
-  if (!data || !(kept || []).some((k) => !data.uncited.some((uris) => share(uris, k.uris)))) return null;
-  return settingsWith(raw, kept);
-}
-
-function settingsWith(raw, kept) {
+// The papers that are only in the list, to show: [{uris, id, itemData}]. `raw`: the list's code.
+export function onlyInList(raw, listed, citations = []) {
   const { data, problem } = parseList(raw);
   if (problem) throw new Error(`The reference list can't be changed: ${problem}.`);
-  const missing = kept.filter((k) => !data.uncited.some((uris) => share(uris, k.uris)));
-  return { ...data, uncited: [...data.uncited, ...missing.map((k) => k.uris)] };
+  const { find } = readReferences(citations);
+  const all = [...data.uncited, ...(listed || []).map((k) => k.uris).filter((uris) => !data.uncited.some((u) => share(u, uris)))];
+  return all.filter((uris) => !namesOf({ uris }).some(find)).map((uris) => ({ uris, id: florilegiumId(uris),
+    itemData: ((listed || []).find((k) => share(k.uris, uris)) || {}).itemData || null }));
 }
 
-// Takes papers out again, by their Florilegium ID: {settings, kept}.
-export function takeFromList(raw, kept, ids) {
-  const gone = ids.map((id) => ITEM_URI + id);
+// Takes papers out again (`gone`: the addresses of each): {code: the list's new code, or null if it stays, listed}.
+export function takeFromList(raw, listed, gone) {
   const { data, problem } = parseList(raw);
   if (problem) throw new Error(`The reference list can't be changed: ${problem}.`);
-  const names = [...gone, ...(kept || []).filter((k) => share(k.uris, gone)).flatMap((k) => k.uris)];
-  return { settings: { ...data, uncited: data.uncited.filter((uris) => !share(uris, names)) },
-    kept: (kept || []).filter((k) => !share(k.uris, names)) };
+  const names = gone.flat();
+  const uncited = data.uncited.filter((uris) => !share(uris, names));
+  return { code: uncited.length < data.uncited.length ? listCode({ ...data, uncited }) : null,
+    listed: (listed || []).filter((k) => !share(k.uris, names)) };
 }

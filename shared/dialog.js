@@ -17,7 +17,7 @@ const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 // In points of the screen; Office wants a share of it.
 // A view without a size of its own is shown in whatever window is open, or in a small one.
-export const SIZES = { cite: [620, 600], edit: [560, 600], style: [460, 420], preferences: [520, 460], small: [460, 300] };
+export const SIZES = { cite: [620, 600], edit: [560, 600], listed: [560, 420], style: [460, 420], preferences: [520, 460], small: [460, 300] };
 export function share([width, height], screen = globalThis.screen || {}) {
   const of = (px, all, usual) => Math.min(95, Math.max(12, Math.ceil((100 * px) / (all > 0 ? all : usual))));
   return { width: of(width, screen.availWidth, 1440), height: of(height, screen.availHeight, 860) };
