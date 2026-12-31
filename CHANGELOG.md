@@ -3,7 +3,7 @@
 All notable changes to the Florilegium add-ins are listed here, newest first. Versions follow
 [Semantic Versioning](https://semver.org/).
 
-## 0.6.5 - 2026-12-31
+## 0.6.5 - 2026-12-30
 
 ### Fixed
 
