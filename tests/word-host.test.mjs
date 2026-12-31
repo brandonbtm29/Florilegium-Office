@@ -27,6 +27,7 @@ beforeEach(async () => {
   word.cursor("sorbs it");
 });
 const problemOf = (w) => w.data.lines.map((l) => l.text).join(" ");
+const typeInto = (field, c = "!") => word.body.nodes.splice(word.body.nodes.findIndex((n) => n.t === "end" && n.f === field), 0, { t: "ch", c, fmt: {} });
 
 test("the page hides itself, and no button but its own opens the panel", async () => {
   assert.equal(office.hidden, 1);
@@ -183,6 +184,123 @@ test("a document that starts the add-in, as those of a test version did: every b
   assert.equal(office.startups.length, buttons.length);
   await office.click("citationsPanel");                // closed, or it is still busy in the next test
   await closing();
+});
+
+test("Update and Save: everything in order, then saved; not when nothing could be updated, or Word refuses", async () => {
+  flor.selected = [A];
+  await office.click("insertSelected");
+  await office.click("instantOff");
+  word.cursor("Carbon"); flor.selected = [B];
+  assert.equal(await office.click("insertSelected"), null);
+  assert.deepEqual(word.fields.map(shown), ["2", "1"]);
+  office.startup = "Load";
+  assert.equal(await office.click("updateAndSave"), null);
+  assert.deepEqual([word.saves, word.fields.map(shown), office.startup], [[["Prompt", word.text()]], ["1", "2"], "None"]);
+  word.refuseSave = new Error("no");
+  word.paragraph("[[flor: Nobody 2020 #RNBODY2222]]");
+  let w = await office.click("updateAndSave");
+  assert.match(problemOf(w), /not in your library: RNBODY2222.*Word didn't save the document.*Save it yourself/s);      // what the update has to say too
+  assert.doesNotMatch(problemOf(w), /is saved/);
+  w.closedByPerson();
+  word.refuseSave = null;
+  word.cancelsSave = true;                             // where Word asks for a name
+  w = await office.click("updateAndSave");
+  assert.match(problemOf(w), /not in your library.*Word hasn't saved the document yet/s);
+  w.closedByPerson();
+  word.cancelsSave = false;
+  assert.equal(word.saves.length, 1);
+  Office.context.document.url = "C:\\Papers\\Carbon.docx";      // it has a name now
+  await office.click("updateAndSave");
+  assert.deepEqual([word.saves.length, word.saves[1][0]], [2, undefined]);
+});
+
+test("Update and Save: what the person chooses in its window is saved too", async () => {
+  flor.selected = [A];
+  await office.click("insertSelected");
+  word.cursor("Carbon"); flor.selected = [B];
+  await office.click("insertSelected");
+  typeInto(word.fields[1]);
+  let w = await office.click("updateAndSave");
+  assert.deepEqual([w.data.questions.length, word.saves.length], [1, 1]);
+  assert.match(problemOf(w), /The document is saved/);
+  await w.press("answer", w.data.questions[0].name, "replace");
+  assert.deepEqual([word.saves.length, word.saves[1][1], office.window], [2, word.text(), null]);
+  // The same question after Update alone: nothing is saved.
+  typeInto(word.fields[1], "?");
+  w = await office.click("updateCitations");
+  await w.press("answer", w.data.questions[0].name, "replace");
+  assert.equal(word.saves.length, 2);
+
+  word.fields[0].code = " ADDIN ZOTERO_ITEM CSL_CITATION {broken ";
+  w = await office.click("updateAndSave");
+  assert.match(problemOf(w), /Nothing was changed.*The document wasn't saved/s);
+  assert.equal(word.saves.length, 2);
+  await w.press("updateRest");
+  assert.deepEqual([word.saves.length, word.saves[2][1]], [3, word.text()]);
+});
+
+test("Update and Save: an error on the way says that nothing was saved; a click while Update runs comes after it", async () => {
+  flor.selected = [A];
+  await office.click("insertSelected");
+  word.cursor("Carbon"); flor.selected = [B];
+  await office.click("instantOff");
+  await office.click("insertSelected");
+  const { writes } = word.log;
+  word.beforeSync = () => {
+    if (word.log.writes === writes) return;
+    word.beforeSync = null;
+    throw Object.assign(new Error("GeneralException"), { code: "GeneralException", debugInfo: { errorLocation: "Range.insertText" } });
+  };
+  const w = await office.click("updateAndSave");
+  assert.match(problemOf(w), /Word stopped with an error.*The document wasn't saved/s);
+  assert.equal(word.saves.length, 0);
+  w.closedByPerson();
+  await Promise.all([office.click("updateCitations"), office.click("updateAndSave")]);
+  assert.deepEqual([word.saves, word.fields.map(shown), office.window], [[["Prompt", word.text()]], ["1", "2"], null]);
+});
+
+test("Settings while citations are text: the setting says so", async () => {
+  flor.selected = [A];
+  await office.click("insertSelected");
+  const now = async () => { const w = await office.click("preferences"); const { value, choices } = w.data.instant; w.closedByPerson(); return [choices.find((c) => c.value === value).text, choices.length]; };
+  assert.deepEqual(await now(), ["At each click", 3]);
+  await office.click("instantOff");
+  assert.deepEqual(await now(), ["Number as you go", 3]);
+  assert.match(problemOf(await office.click("unformatAll")), /Cite puts in such text too/);
+  office.window.closedByPerson();
+  assert.deepEqual(await now(), ["As text until you click Update", 4]);
+  const w = await office.click("preferences");
+  for (const choice of ["", "text"]) await w.press("setInstant", choice);
+  w.closedByPerson();
+  assert.deepEqual(await now(), ["As text until you click Update", 4]);
+  await office.click("updateCitations");
+  assert.deepEqual(await now(), ["At each click", 3]);
+});
+
+test("Settings while numbers wait: another choice puts everything in order, and only then the panel says nothing", async () => {
+  for (const choice of ["", "on"]) {
+    word.body.nodes.length = 0;
+    word.properties.clear();
+    word.paragraph("Carbon sorbs it. Gels do too.").paragraph("");
+    flor.selected = [A];
+    word.cursor("do too");
+    await office.click("insertSelected");
+    const w = await office.click("preferences");
+    await w.press("setInstant", "off");
+    assert.equal(office.window, w, "the window stays");
+    w.closedByPerson();
+    flor.selected = [B];
+    word.cursor("sorbs it");
+    await office.click("insertSelected");
+    assert.equal(word.text(), "Carbon sorbs it2. Gels do too1.\r\r");
+    typeInto(word.fields[1], "7");                      // changed by hand: it asks, as Update does
+    const again = await office.click("preferences");
+    await again.press("setInstant", choice);
+    assert.deepEqual([office.window.view, office.window.data.questions.length], ["report", 1]);
+    await office.window.press("answer", office.window.data.questions[0].name, "replace");
+    assert.equal(word.text(), "Carbon sorbs it1. Gels do too2.\r\r");
+    await office.click("instantClick");
+  }
 });
 
 test("Edit Citation with the cursor in a number: afterwards it is behind the citation, so the next word doesn't go in there", async () => {

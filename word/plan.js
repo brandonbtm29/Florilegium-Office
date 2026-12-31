@@ -102,7 +102,7 @@ export function planRefresh({ citations, lists = [], formatter, library = {}, an
   const usedIds = new Set();
   good.forEach((c, i) => {
     const runs = noYears.get(i) || htmlRuns(made.citations[i]);
-    if (!runs.length || /\[CSL STYLE ERROR|\[NO_PRINTED_FORM\]/.test(plainText(runs))) {
+    if (isUnprinted(runs)) {
       out.unprinted.push({ index: c.index, text: c.text });      // the style prints nothing for it: its text stays
       usedIds.add(c.data.citationID);
       return;
@@ -112,6 +112,8 @@ export function planRefresh({ citations, lists = [], formatter, library = {}, an
   listPlans.forEach((l, index) => planList(l, index, made.list, out, good.length + uncited.length));
   return out;
 }
+
+export const isUnprinted = (runs) => !runs.length || /\[CSL STYLE ERROR|\[NO_PRINTED_FORM\]/.test(plainText(runs));
 
 // The citations that can't be read: [{index, text, why}]. `cites`: from readReferences.
 export function unreadable(cites, library = {}) {
@@ -123,7 +125,7 @@ export function unreadable(cites, library = {}) {
 
 // What the formatter needs to know of the whole document: {good: the citations that can be read, broken, data: key -> CSL-JSON,
 // uncited: the keys only the list shows, given: the citations as cite.js takes them, listPlans}.
-function prepare({ citations, lists = [], library = {}, listed = [] }) {
+export function prepare({ citations, lists = [], library = {}, listed = [] }) {
   const { cites, refs, find } = readReferences(citations);
   const broken = unreadable(cites, library);
   const stuck = new Set(broken.map((b) => b.index));

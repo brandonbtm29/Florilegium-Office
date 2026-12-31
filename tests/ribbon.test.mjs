@@ -11,7 +11,7 @@ const names = {
     "Citations in the Text", "Add References Slide", "Preferences", "Help"],
   word: ["Cite", "Cite Selected", "Edit Citation", "Citations Panel", "Update", "Style", "Open Paper", "More"],
 };
-const more = ["Insert Reference List", "Turn All Citations into Text", "Turn This Citation into Text", "Turn Text Back into Citations", "Settings…", "Help"];
+const more = ["Update and Save", "Insert Reference List", "Turn All Citations into Text", "Turn This Citation into Text", "Turn Text Back into Citations", "Settings…", "Help"];
 const styles = ["ACS", "APA", "Nature", "More Styles…"];
 
 for (const app of ["powerpoint", "word"]) {

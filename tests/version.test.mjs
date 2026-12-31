@@ -17,3 +17,10 @@ test("the manifest, the changelog and every ?v= carry the add-in's version", () 
     }
   }
 });
+
+// Safari reads (?<=…) and (?<!…) since 16.4 only, and Word and PowerPoint for Mac use the Safari of the Mac: there the whole page wouldn't start.
+test("no lookbehind in what runs in Office", () => {
+  for (const dir of ["shared", "powerpoint", "word"]) {
+    for (const f of readdirSync(new URL(`../${dir}`, import.meta.url)).filter((x) => /\.js$/.test(x))) assert.doesNotMatch(read(`${dir}/${f}`), /\(\?<[=!]/, `${dir}/${f}`);
+  }
+});

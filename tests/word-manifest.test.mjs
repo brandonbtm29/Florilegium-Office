@@ -28,7 +28,7 @@ test("the manifest is Word's own, with the add-in's version", () => {
 
 test("every button and every item of the menus has its own icon, in all sizes: without one Word for Mac draws a dark blue one, also on dark gray", () => {
   const parts = manifest.split(/<(?:Item|Control) /).slice(1);
-  assert.equal(parts.length, 18);
+  assert.equal(parts.length, 19);
   for (const part of parts) {
     const own = part.slice(0, part.search(/<Action|<Items>/));
     assert.deepEqual([...own.matchAll(/<bt:Image size="(\d+)" resid="\w+\.\1"/g)].map((m) => Number(m[1])), [16, 20, 24, 32, 40, 48, 64, 80], /id="([^"]+)"/.exec(part)[1]);

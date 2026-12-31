@@ -319,6 +319,26 @@
                     <bt:Image size="80" resid="More.80"/>
                   </Icon>
                   <Items>
+                    <Item id="Florilegium.Save">
+                      <Label resid="Save.Label"/>
+                      <Supertip>
+                        <Title resid="Save.Label"/>
+                        <Description resid="Save.Tip"/>
+                      </Supertip>
+                      <Icon>
+                        <bt:Image size="16" resid="Save.16"/>
+                        <bt:Image size="20" resid="Save.20"/>
+                        <bt:Image size="24" resid="Save.24"/>
+                        <bt:Image size="32" resid="Save.32"/>
+                        <bt:Image size="40" resid="Save.40"/>
+                        <bt:Image size="48" resid="Save.48"/>
+                        <bt:Image size="64" resid="Save.64"/>
+                        <bt:Image size="80" resid="Save.80"/>
+                      </Icon>
+                      <Action xsi:type="ExecuteFunction">
+                        <FunctionName>updateAndSave</FunctionName>
+                      </Action>
+                    </Item>
                     <Item id="Florilegium.Bibliography">
                       <Label resid="Bibliography.Label"/>
                       <Supertip>
@@ -546,6 +566,14 @@
         <bt:Image id="StyleMore.48" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/styles-48.png"/>
         <bt:Image id="StyleMore.64" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/styles-64.png"/>
         <bt:Image id="StyleMore.80" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/styles-80.png"/>
+        <bt:Image id="Save.16" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/save-16.png"/>
+        <bt:Image id="Save.20" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/save-20.png"/>
+        <bt:Image id="Save.24" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/save-24.png"/>
+        <bt:Image id="Save.32" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/save-32.png"/>
+        <bt:Image id="Save.40" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/save-40.png"/>
+        <bt:Image id="Save.48" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/save-48.png"/>
+        <bt:Image id="Save.64" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/save-64.png"/>
+        <bt:Image id="Save.80" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/save-80.png"/>
         <bt:Image id="Bibliography.16" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/list-16.png"/>
         <bt:Image id="Bibliography.20" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/list-20.png"/>
         <bt:Image id="Bibliography.24" DefaultValue="https://brandonbtm29.github.io/Florilegium-Office/assets/tab/list-24.png"/>
@@ -617,6 +645,7 @@
         <bt:String id="Group.Library" DefaultValue="Florilegium"/>
         <bt:String id="Open.Label" DefaultValue="Open Paper"/>
         <bt:String id="More.Label" DefaultValue="More"/>
+        <bt:String id="Save.Label" DefaultValue="Update and Save"/>
         <bt:String id="Bibliography.Label" DefaultValue="Insert Reference List"/>
         <bt:String id="UnformatAll.Label" DefaultValue="Turn All Citations into Text"/>
         <bt:String id="UnformatOne.Label" DefaultValue="Turn This Citation into Text"/>
@@ -638,6 +667,7 @@
         <bt:String id="StyleMore.Tip" DefaultValue="Every style in your Florilegium, and the one in use now."/>
         <bt:String id="Open.Tip" DefaultValue="Click in a citation first: its paper opens in Florilegium. Anywhere else, your library comes to the front."/>
         <bt:String id="More.Tip" DefaultValue="The reference list, citations as text, settings and help."/>
+        <bt:String id="Save.Tip" DefaultValue="Puts all numbers in order, writes the reference list and saves the document."/>
         <bt:String id="Bibliography.Tip" DefaultValue="Put the reference list at the cursor. Click in an empty line first."/>
         <bt:String id="UnformatAll.Tip" DefaultValue="Every citation becomes plain text, [[flor: …]], for heavy editing, Track Changes or Google Docs. Update makes them citations again."/>
         <bt:String id="UnformatOne.Tip" DefaultValue="Click in a citation first. The others stay as they are."/>

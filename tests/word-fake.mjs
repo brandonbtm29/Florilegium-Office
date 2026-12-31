@@ -17,6 +17,8 @@ export class FakeWord {
     this.tracking = "Off";
     this.styles = { Bibliography: {} };
     this.selection = null;
+    this.saves = [];                                   // [what `save` was given, the text then]
+    this.url = "";                                     // where the file is; a new document has none
     this.log = { writes: 0, tracked: 0, syncs: 0, modes: [], stretched: 0 };
     this.beforeSync = null;                            // hook: the person types while the add-in works
     this.changeText = (t) => t;                        // hook: Word alters what is written
@@ -66,6 +68,7 @@ export class FakeWord {
       PlatformType: { PC: "PC", Mac: "Mac", OfficeOnline: "OfficeOnline", iOS: "iOS" },
       EventType: { DocumentSelectionChanged: "moved" },
       context: { platform: this.platform, requirements: { isSetSupported: (set, v) => Number(v) <= (this.can[set] || 0) }, document: {
+        url: this.url,
         addHandlerAsync: (type, f) => this.listeners.push(f),
         removeHandlerAsync: (type, { handler }) => { this.listeners = this.listeners.filter((f) => f !== handler); },
       } },
@@ -257,10 +260,20 @@ class List extends P {
 
 class DocumentP extends P {
   constructor(context) { super(context, () => context.word); this.body = new BodyP(context, () => context.word.body); }
-  read(name) { return name === "changeTrackingMode" ? this.real.tracking : undefined; }
+  read(name) { return name === "changeTrackingMode" ? this.real.tracking : name === "saved" ? this.real.isSaved : undefined; }
+  get saved() { return this.loaded("saved"); }
   get changeTrackingMode() { return this.loaded("changeTrackingMode"); }
   set changeTrackingMode(v) { this.context.queue.push(() => { this.real.tracking = v; this.real.log.modes.push(v); }); }
   activeWindow = { activate: () => this.context.queue.push(() => this.context.word.onActivate()), setFocus: () => {} };
+  // `cancelsSave`: the person clicks Cancel where Word asks for a name.
+  save(behavior) {
+    this.context.queue.push(() => {
+      const word = this.real;
+      if (word.refuseSave) throw word.refuseSave;
+      word.isSaved = !word.cancelsSave && !(behavior === "Prompt" && globalThis.Office.context.document.url);
+      if (word.isSaved) word.saves.push([behavior, word.body.text()]);
+    });
+  }
   getSelection() { return new RangeP(this.context, () => this.context.word.selection); }
   getParagraphByUniqueLocalId(id) {
     return new ParagraphP(this.context, () => {

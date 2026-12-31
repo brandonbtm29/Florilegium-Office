@@ -99,7 +99,7 @@ The add-in refuses to write there. That is on purpose: setting the text of such 
 Take the new `manifest/word.xml` first (see Install) and restart Word: **More** has *Turn All Citations into Text*,
 and **Settings** says when citations are updated. Use the document from A, with a list, in APA. On a Mac all but D12 ran on 2026-12-30.
 After that much changed in how text markers, Undo and While you write work, so do D8, D9, D13 to D15 and D17 to D28 again there. On 2026-12-30 they ran there again and on Windows; after that the search for text
-markers, the writing of the list and the cursor after Edit Citation changed, so do D8, D9, D13, D14, D23 to D24, E11 to E11c and part G once more.
+markers, the writing of the list and the cursor after Edit Citation changed, so do D8, D9, D13, D14, D23 to D24, E11 to E11c and part G once more, and part H for the first time.
 
 | Step | Do | Look for |
 |---|---|---|
@@ -120,8 +120,8 @@ markers, the writing of the list and the cursor after Edit Citation changed, so 
 | D15 | Delete a citation; cut a paragraph with one and paste it further up | The numbers follow by themselves each time |
 | D16 | Type normally for some minutes in a long document with it on | Typing doesn't stutter; nothing flashes |
 | D17 | While you write is on. Save, close and open the document, and type a marker **before any click on the tab**. Then click any button of the tab and type another one | Word opens the document without any message. The first marker stays text at first. When you type the second one, both become citations by themselves |
-| D18 | More > Settings: Only when you click Update. Cite twice, also In a sentence | Text markers right away, in the place of the cursor. Update makes citations of them |
-| D19 | The cursor right behind an equation: Cite, In a sentence; and in the setting of D18 a normal one | Both are refused with the steps of A31 and leave nothing behind, no name and no text marker in the equation. After the Right arrow and a space the marker goes in, and Update makes a citation of it |
+| D18 | More > Turn All Citations into Text, then More > Settings. Cite twice, also In a sentence. Then Update, and Settings again | The third choice says "As text until you click Update". Cite puts in text markers right away, in the place of the cursor. Update makes citations of all of them, and the setting is the one from before |
+| D19 | The cursor right behind an equation: Cite, In a sentence; and while the citations are text (D18) a normal one | Both are refused with the steps of A31 and leave nothing behind, no name and no text marker in the equation. After the Right arrow and a space the marker goes in, and Update makes a citation of it |
 | D20 | While you write is on. A line that starts with a citation; at the end of the line above it type a text marker of the same paper. The same with Update instead of While you write, and with a space, a tab or a line break (Shift+Enter) between the two | Each time the marker becomes a citation: two citations of one paper, and nothing disappears |
 | D21 | Cite a paper with Cite. Type a text marker of the same paper right in front of it, with nothing in between, then Update | Both stay. A window says that the same citation stands right behind it, and to delete one of the two |
 | D22 | A document that an older version saved with While you write on. Open it, Update, save, close, open it again. Then a new document with While you write on, saved: open it on a computer without the add-in | The old one may say "This add-in is no longer available" the first time, not after Update. The new one opens without any message everywhere. If a message stays: rename a copy to .zip and note what is in `word/webextensions` |
@@ -183,6 +183,29 @@ Your longest document, **as a copy**, with a reference list and a numbered style
 | G7 | In a freshly started Word: Update with a new marker in front of the first citation, and note "The last update". Go on for half an hour or 20 such updates and do it again | The second time takes about as long as the first. If not, note both and the memory Word uses |
 | G8 | Choose another style and watch the list. Then the first one again | Every entry has the look of the new style: italics, bold, tabs, indents. No empty line, and none twice or missing once the update is done. The list is never empty meanwhile |
 | G9 | Delete two sentences whose papers stand side by side in the list, and Update. Type a word right behind the last entry of the list, and Update with one more paper. Move a sentence with a citation from the end of the document to its beginning, and Update | Each time only the entries that change are written, as "The last update" in Details says. No empty line; the word behind the list is still there |
+
+## H. Number as you go, new in 0.8.0 (Mac, then Windows)
+
+Your longest document, **as a copy**, with a reference list, in Nature or ACS. Update once, then More > Settings: Number as you go. Open the
+citations panel.
+
+| | Do | Expected |
+|---|---|---|
+| H1 | In the middle of the text: Cite with a paper that isn't cited yet. Then with one that is | The new paper gets the highest number and one more, the other one its own number. No other citation and nothing in the list changes. Note the time from Insert to the citation, and compare it with the setting At each click |
+| H2 | Look at the citations panel. Click *Update* there | It said "2 citations and the reference list wait for Update", or how many there are. After the update the numbers follow the text, the list has the new paper, the line is gone, and no window asks anything |
+| H3 | Cite ten times in a row, then type a word. Then Undo until all ten are gone, then Update | The tenth takes as long as the first. Note how many Undos one citation takes. After Update the document is as it was |
+| H4 | Edit Citation: a page; then another one: take a paper out and add one | Only that citation changes. Papers that stay keep their numbers |
+| H5 | Without an Update: delete the citation with the highest number and one in the middle, move a sentence, then Cite a new paper | No number stands for two papers. A new one gets a number above all others |
+| H6 | Cite: In a sentence, Without the author, Only in the reference list. Click in the list > Edit Citation > Take out | The first two as in D2 to D4, with the next number. For the last two a window says that the list follows with the next Update |
+| H7 | APA: Cite two papers of one author and one year that aren't cited yet, one after the other | The second one gets a letter of its own, such as (Kim, 2004b). The first one stays (Kim, 2004) until Update, which gives both their letters in the order of the list |
+| H8 | Without an Update: Zotero > Refresh. Then Update (only where Zotero is) | Zotero asks nothing and puts everything in order. Update asks nothing either |
+| H9 | Cite, then More > Update and Save | The numbers and the list are right first, then the document is saved: Word doesn't ask when you close it |
+| H9b | The same in a new document that has no name yet. Wait five seconds in Word's own window before you give it a name. In another new document, click Cancel there | Word asks for a name, and no window of Florilegium stands in its way. After Cancel the document isn't saved, and nothing says it is. Note it if Word saves without asking |
+| H10 | Change a number by hand, then More > Update and Save, and choose *Use the style's* in the window | The number is right, and the document is saved after that too: Word doesn't ask when you close it |
+| H10b | In the long document: Update, and More > Update and Save while the first one still works | The second one comes after the first, and the document is saved |
+| H11 | Cite in front of others, so that numbers are out of order. Then More > Settings: At each click | Everything is put in order right away, the Settings window stays open, and the panel's line about waiting citations goes. The next Cite updates everything, as before |
+| H12 | Number as you go with a style that has italics in its citations, such as Science or Harvard Cite Them Right: Cite, Edit Citation, Cite again right behind it | Each works, and the italics are there. No window says that the cursor is in a citation |
+| H13 | Number as you go: More > Turn This Citation into Text. Then Cite somewhere else. Then Update | Only that citation is text. Cite still puts in a number, not a text marker. After Update all are citations again |
 
 ## If something goes wrong
 

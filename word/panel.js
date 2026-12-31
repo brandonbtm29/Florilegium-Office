@@ -12,8 +12,9 @@ const some = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const nameOf = (p) => (hasAuthor(p) ? p.line : [p.title, p.line].filter(Boolean).join(" · "));
 const isTheSame = (a, b) => a && JSON.stringify({ ...a, took: 0 }) === JSON.stringify({ ...b, took: 0 });
 
-// `root`: where to draw; `load({again})`: overviewOf's result and how long it `took` in ms, `again` to ask Florilegium anew; `can()`:
-// {read, write, why}; `actions`: show(row), edit(row, isFresh), openPaper(id), cite(id), each of which says itself what goes wrong.
+// `root`: where to draw; `load({again})`: overviewOf's result, what is `waiting` for Update ({citations: how many, list}, or null) and how
+// long it `took` in ms, `again` to ask Florilegium anew; `can()`: {read, write, why}; `actions`: show(row), edit(row, isFresh),
+// openPaper(id), cite(id), update(), updateAndSave(), each of which says itself what goes wrong.
 // `isFresh`: nothing has changed since the row was read.
 export function createPanel({ root, load, can, actions, later = (f, ms) => setTimeout(f, ms), forget = clearTimeout, clock = Date.now }) {
   let isOpen = false;
@@ -33,13 +34,14 @@ export function createPanel({ root, load, can, actions, later = (f, ms) => setTi
 
   // ---------------------------------------------------------------- the page
   const counts = make("p", { className: "hint", attrs: { "aria-live": "polite" } });
+  const wait = make("p", { className: "wait", hidden: true });
   const note = make("p", { className: "problem", hidden: true, attrs: { role: "status" } });
   const field = make("input", { type: "search", placeholder: "Search author, title or year", autocomplete: "off", spellcheck: false,
     attrs: { "aria-label": "Search the citations", autocorrect: "off", autocapitalize: "off" }, on: { input: () => draw({ anew: true }) } });
   const views = { text: button("In order", () => turn("text")), papers: button("By paper", () => turn("papers")) };
   const looks = button("", () => { look = !look; draw({ anew: true }); }, { className: "look", hidden: true });
   const list = make("ul", { className: "list", on: { keydown: arrows } });
-  root.replaceChildren(make("h1", { textContent: "Citations" }), counts, field,
+  root.replaceChildren(make("h1", { textContent: "Citations" }), counts, wait, field,
     make("div", { className: "switch" }, make("div", { className: "views", attrs: { role: "group", "aria-label": "Order" } }, views.text, views.papers), looks),
     note, list);
   ["pointerdown", "keydown"].forEach((type) => root.addEventListener(type, () => { touched = clock(); }));
@@ -143,6 +145,7 @@ export function createPanel({ root, load, can, actions, later = (f, ms) => setTi
     if (!seen) { list.replaceChildren(); return; }
     const { citations, markers, papers, look: n } = seen.counts;
     counts.textContent = [citations ? `${some(citations, "citation")} of ${some(papers, "paper")}` : "", markers ? some(markers, "text marker") : ""].filter(Boolean).join(", ");
+    drawWaiting();
     if (!n) look = false;
     looks.hidden = !n;
     looks.textContent = `${n} ${n === 1 ? "needs" : "need"} a look`;
@@ -163,6 +166,16 @@ export function createPanel({ root, load, can, actions, later = (f, ms) => setTi
     list.scrollTop = anew ? 0 : at + (same ? same.offsetTop - from : 0);
     const now = holder && entryFor(holder.standsFor);
     if (now) { const all = now.querySelectorAll("button"); (all[key.place] || all[0]).focus({ preventScroll: true }); }
+  }
+  // "Number as you go": what the next Update does.
+  function drawWaiting() {
+    const { citations = 0, list: isListDue = false } = (can().write && seen.waiting) || {};
+    wait.hidden = !citations && !isListDue;
+    if (wait.hidden) { wait.replaceChildren(); return; }
+    const what = [citations ? some(citations, "citation") : "", isListDue ? "the reference list" : ""].filter(Boolean).join(" and ");
+    const text = `${what[0].toUpperCase()}${what.slice(1)} ${citations > 1 || (citations && isListDue) ? "wait" : "waits"} for Update.`;
+    if (wait.firstChild && wait.firstChild.textContent === text) return;                   // the keyboard may be on one of its buttons
+    wait.replaceChildren(make("span", { textContent: text }), link("Update", () => actions.update()), link("Update and Save", () => actions.updateAndSave()));
   }
   // Whether the panel has the keyboard, and not the text: then it may be moved about in here.
   const isHere = () => !document.hasFocus || document.hasFocus();

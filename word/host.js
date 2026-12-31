@@ -55,7 +55,8 @@ function messageOf(err) {
 }
 function told(r) {
   const { unformatted } = r;
-  const always = unformatted ? !unformatted.one || unformatted.turnsOff : r.spaces > 0 || (!r.quiet && !r.total && !r.onlyListed);
+  const always = unformatted ? !unformatted.one || unformatted.turnsOff
+    : r.spaces > 0 || Boolean(r.listWaits) || (!r.quiet && !r.total && !r.onlyListed);
   return { lines: describe(r), questions: r.questions || [], stopped: Boolean(r.stopped), always };
 }
 
@@ -66,9 +67,11 @@ const CHOICES = [
     "on the Florilegium tab." },
   { value: "", text: "At each click", about: "Every citation you insert or edit updates the whole document. After typing, moving or deleting, click " +
     "Update." },
-  { value: "off", text: "Only when you click Update", about: "Cite puts in a text marker, [[flor: …]], which is quick in a long document. " +
-    "Update makes the citations." },
+  { value: "off", text: "Number as you go", about: "The quickest in a long document. Cite puts in the new citation with the next free number, or the " +
+    "number its paper has already, and changes nothing else. Update puts the numbers in order and writes the reference list." },
 ];
+const AS_TEXT = { value: "text", text: "As text until you click Update", about: "Your citations are text now, [[flor: …]], so Cite puts in such text too. Update " +
+  "makes citations of it, and goes back to the setting you had." };
 const instant = createInstant({ look: () => session.look(), peek: doc.peek, later, forget,
   update: async () => { await connect(); await startOnlyByClick(); return session.refresh({ answers, meanwhile: true }); } });
 let unwatch = null;
@@ -94,18 +97,25 @@ async function startOnlyByClick() {
   try { await doc.startOnlyByClick(); } catch (err) { watchProblem = `Office starts the add-in with the document: ${doc.wordError(err)}`; }
 }
 async function changeInstant(value) {
-  await session.setInstant(value);
-  await follow(value);
+  const isBehind = await session.setInstant(value);
+  let done = null;
+  try {
+    if (isBehind) { await connect(); done = await session.refresh({ answers }); }
+  } finally { await follow(value); }                   // onInstant follows a change too; this one is waited for
   if (value === "on" && !unwatch) {
     throw new Error(`Word doesn't say when the text changes (${watchProblem}). What you type or move waits for Update.`);
   }
+  return done;
 }
 // What a button does to the document: never at the same time as an update of Instant Formatting, which reads from the session's own
-// result what the document cites then. `say`: what of it goes on to the window.
-const alone = (job, say = told) => async () => {
+// result what the document cites then. `say`: what of it goes on to the window. `saves`: a job of Update and Save, and so is what the person
+// chooses in its window.
+let thenSave = false;
+const alone = (job, say = told, saves = false) => async () => {
+  thenSave = saves;
   try { return say(await instant.during(async () => { const done = await job(); await startOnlyByClick(); return done; })); } finally { if (panel) panel.reread(); }
 };
-const setInstant = (value) => alone(() => changeInstant(value), () => undefined);
+const setInstant = (value) => alone(() => changeInstant(value), (r) => (r ? { ...asked(r), always: false } : undefined));
 
 const FORMS = [
   { value: "", text: "The style's way: (Kim et al., 2020) or a number" },
@@ -123,11 +133,12 @@ async function preferences() {
   const can = doc.support();
   const { status, base, tried } = connection;
   let value = "";
-  try { value = await session.instantNow(); } catch { /* an old Word: there is nothing to choose */ }
+  let isText = false;
+  try { [value, isText] = [await session.instantNow(), await session.isTextNow()]; } catch { /* an old Word: there is nothing to choose */ }
   const watched = doc.howWatched();
   return {
     title: "Florilegium Settings",
-    instant: { value, can: can.write, choices: CHOICES },
+    instant: { value: isText ? AS_TEXT.value : value, can: can.write, choices: isText ? [...CHOICES, AS_TEXT] : CHOICES },
     connected: Boolean(base),
     status: base ? `Connected to Florilegium ${status.version || ""}.` : "Florilegium isn't running on this computer, or it can't be reached.",
     advice: base ? "" : advice(),
@@ -145,7 +156,23 @@ async function preferences() {
 }
 
 const asked = (r) => ({ ...told(r), asked: true });
+const WORKING = "Working out the citations…";
 const update = (options = {}) => alone(async () => { await connect(); return session.refresh({ answers, thorough: true, ...options }); }, asked);
+const updateAndSave = (options = {}) => alone(async () => {
+  let done;
+  try {
+    await connect();
+    done = await session.refresh({ answers, thorough: true, ...options });
+    if (done.stopped) return { ...done, saved: false };
+    await startOnlyByClick();                          // it may write something too, so saving comes last
+  } catch (err) { throw new Error(`${messageOf(err)} The document wasn't saved.`); }
+  await host.handOver();                               // Word may ask for a name
+  try { return { ...done, saved: await doc.save() }; } catch (err) {
+    lastError = doc.wordError(err);
+    return { ...done, saved: false, saveError: lastError };
+  }
+}, asked, true);
+const updateAgain = (options) => (thenSave ? updateAndSave(options) : update(options));
 const changeStyle = (id) => alone(async () => {
   await connect();
   if (!connection.base) throw new Error("Start Florilegium to choose another style: it has the styles.");
@@ -162,10 +189,10 @@ const windows = createWindows({
     insert: (ids, how) => host.runFromWindow(insert(ids, how)),
     saveCitation: (model) => host.runFromWindow(alone(async () => { await connect(); return session.saveCitation(model); })),
     takeFromList: (gone) => host.runFromWindow(alone(async () => { await connect(); return session.takeFromTheList(gone); })),
-    setInstant: (value) => setInstant(value)(),
+    setInstant: (value) => host.runFromWindow(async () => ({ ...await setInstant(value)(), keep: true })),       // the window stays open
     changeStyle: (id) => host.runFromWindow(changeStyle(id)),
-    answer: (name, choice) => { answers.set(name, choice); return host.runFromWindow(update()); },
-    updateRest: () => host.runFromWindow(update({ leaveBroken: true })),
+    answer: (name, choice) => { answers.set(name, choice); return host.runFromWindow(updateAgain()); },
+    updateRest: () => host.runFromWindow(updateAgain({ leaveBroken: true })),
     showCitation: (name, now) => doc.showCitation({ raw: name.slice(0, name.length - now.length - 1), text: now }),
     showReference: (id) => host.runFromWindow(() => show(id)),
     preferences,
@@ -232,6 +259,8 @@ async function panelIs(isOpen) {
       }),
       openPaper: (id) => host.run(async () => { await connect(); await show(id); return { keep: true }; }),        // an open window stays
       cite: (id) => host.run(insert([id]), "Inserting the citation…"),
+      update: () => host.run(update(), WORKING),
+      updateAndSave: () => host.run(updateAndSave(), WORKING, { always: true }),
     },
   });
   if (isOpen === panel.isOpen) return;
@@ -287,7 +316,8 @@ connectRibbon({
     if (own && !styles.some((s) => s.id === own.id)) styles.unshift({ id: own.id, title: `${own.title} (in this document)` });
     return { base, styles, current: own ? own.id : "", what: "document" };
   }),
-  updateCitations: () => host.run(update(), "Working out the citations…"),
+  updateCitations: () => host.run(update(), WORKING),
+  updateAndSave: () => host.run(updateAndSave(), WORKING, { always: true }),
   insertBibliography: () => host.run(alone(async () => { await connect(); return session.addList(); }), "Writing the reference list…"),
   unformatAll: () => host.run(unformat(false), "Turning citations into text…"),
   unformatOne: () => host.run(unformat(true), "Turning the citation into text…"),

@@ -45,9 +45,19 @@ without the year, or only in the reference list. To take a paper out that is onl
 **Edit Citation**.
 
 **More > Turn All Citations into Text** (or *This Citation*) makes text markers of them, for heavy editing, Track Changes or Google
-Docs; **Update** makes them citations again. **More > Settings** sets for each document when citations are updated: while you
-write, at each click (the usual way), or only when you click Update. After you open a document, *While you write* begins with your first
-click on the Florilegium tab.
+Docs; **Update** makes them citations again.
+
+**More > Settings** sets for each document when citations are updated:
+
+- *While you write*: a moment after you stop typing. After you open a document, this begins with your first click on the Florilegium tab.
+- *At each click*: the usual way. Every button that changes a citation also puts the others and the reference list in order.
+- *Number as you go*: the quickest in a long document. **Cite** puts in the new citation and changes nothing else: a paper that is cited
+  already keeps its number, a new one gets the next free number. Until you click **Update**, the numbers don't follow the order of
+  the text, and new papers aren't in the reference list. The citations panel says how many citations wait. Choosing another setting puts
+  everything in order at once.
+
+**More > Update and Save** updates everything and then saves the document. Word doesn't tell add-ins when you save or close a
+document, so with *Number as you go* use this before you send it to someone.
 
 A document with EndNote citations: choose **Library > Convert a Word document…** in Florilegium. It makes a copy with the
 same text whose citations Florilegium and Zotero can refresh.

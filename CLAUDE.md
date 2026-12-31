@@ -30,7 +30,7 @@ for everyone who has the add-in**.
   text, so it asks the host for everything that touches the document. `taskpane.*` is the old panel, for manifests from
   before 0.6.0: remove it once nobody has one.
 - `powerpoint/`: `deck.js` (the presentation), `session.js` (what the buttons do), `messages.js` (what is said afterwards).
-- `word/`: `zotero.js` (Zotero's field format), `typed.js` (text markers, `[[flor: Kim 2020 #ID]]`), `richtext.js`, `cite.js` (citeproc), `plan.js` (what a Refresh writes), `entries.js` (what of a reference list),
+- `word/`: `zotero.js` (Zotero's field format), `typed.js` (text markers, `[[flor: Kim 2020 #ID]]`), `richtext.js`, `cite.js` (citeproc), `plan.js` (what a Refresh writes), `entries.js` (what of a reference list), `alone.js` (one citation by itself, for Number as you go),
   `shown.js` (in a sentence, without the year), `unformatted.js` (citations as text and back, papers only in the list), `instant.js`
   (updates while the person writes),
   `document.js` (the only file with Word API calls), `session.js` (what the buttons do). Hand test:
@@ -52,6 +52,17 @@ for everyone who has the add-in**.
   or the reviewed text of a range in which a field ends inside a tracked change (office-js #7085, open in December 2026). So `startsIn` searches
   for plain text, `reviewed` never asks with a field of any kind in the range (a cross-reference, a link), and a citation deleted with Track
   Changes counts until that is accepted. And a crash: the "Original" text of a range, in a document with a form field (#6085).
+- **Number as you go** (`instant` is "off" in the document): Cite and Edit Citation write one citation and nothing else. Its numbers are read from what the
+  document shows (`word/alone.js`), and nothing about the order is stored: an Undo, a deleted citation or Zotero would make such a note wrong. "off" together
+  with `before` means that all citations are text just now, and only then Cite puts in text markers (`isText` and `waits` in `session.js`). One citation into
+  text sets no `before`. Letters of a year go the same way as numbers: "2020b" stays, a new paper gets the next free letter. Choosing another setting
+  runs an Update at once: nothing would say later that the numbers are out of order.
+- The fields this call has just put in don't count when `insertPieces` looks whether the cursor is inside a citation: in a style with italics in its
+  citations (Science, Harvard) the second piece was refused because of the first.
+- `document.save("Prompt")` only for a document that has no file yet (`Office.context.document.url` is empty): Word ignores "Prompt" for the others.
+- No lookbehind in a regular expression (`(?<=`, `(?<!`): Word for Mac uses the Mac's Safari, which has it since 16.4 only. `tests/version.test.mjs` checks.
+- Word has no event for saving or closing that an add-in on a person's computer could use (looked up on 2026-12-31: `onDocumentOpened` alone, and only for add-ins
+  an administrator installs). So an update when saving is a button of its own, Update and Save, and saving comes last in it.
 - A text marker never goes silently: it becomes a citation, stays as text, or Update says that it took it out (`twins` in
   `word/document.js`). When in doubt, both stay.
 - Every write is an Undo step of its own; Office.js can't join them. An Undo can stop anywhere, so each state on the way has to be

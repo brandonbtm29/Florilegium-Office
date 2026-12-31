@@ -9,10 +9,11 @@ import { ITEM_URI, citationCode, newCitation, newPrefs, parseCitation, parseList
 import { FakeWord, look, shown } from "./word-fake.mjs";
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
-const [A, B, C] = ["RAB12CD34E", "RK4QG6M7SERLG", "RZAAAA2222"];
+const [A, B, C, D] = ["RAB12CD34E", "RK4QG6M7SERLG", "RZAAAA2222", "RD2222DDDD"];
 const paper = (id, families, year, more = {}) => ({ id, type: "article-journal", title: `Paper ${id.slice(0, 2)}`,
   author: families.map((family) => ({ family, given: "Q." })), "container-title": "Test Journal", volume: "1", issued: { "date-parts": [[year]] }, ...more });
-const PAPERS = { [A]: paper(A, ["Adams"], 2020), [B]: paper(B, ["Brown", "Ng"], 2019, { note: "my remark" }), [C]: paper(C, ["Clark", "Ng", "Wu"], 2021) };
+const PAPERS = { [A]: paper(A, ["Adams"], 2020), [B]: paper(B, ["Brown", "Ng"], 2019, { note: "my remark" }), [C]: paper(C, ["Clark", "Ng", "Wu"], 2021),
+  [D]: paper(D, ["Dunn"], 2022) };
 const STYLES = { apa: read("./fixtures/apa.csl"), nature: read("./fixtures/nature.csl") };
 const library = {
   items: async (_b, ids) => ({ items: ids.filter((i) => PAPERS[i]).map((i) => PAPERS[i]), missing: ids.filter((i) => !PAPERS[i]), retracted: [] }),
@@ -49,6 +50,9 @@ function type(text) {
   const math = story.inEquation(story.at(b));
   story.nodes.splice(story.at(b), 0, ...[...text].map((c) => ({ t: "ch", c, fmt: {}, math })));
 }
+
+// As after "Turn All Citations into Text".
+const asText = async () => doc.writeSettings({ extras: { ...(await extras()), instant: "off", before: "at each click" } });
 
 // ------------------------------------------------------------------ in a sentence
 test("in a sentence: the name is the document's text, the citation behind it follows the style", async () => {
@@ -305,27 +309,188 @@ test("more than one batch of citations", async () => {
   assert.equal(shown(cites()[44]), "1");
 });
 
-// ------------------------------------------------------------------ Instant Formatting off: text markers until Update
-test("only when you click Update: Insert puts in text markers, and nothing else is touched", async () => {
-  word.paragraph("One. Two. Three.");
-  word.cursor("Two"); await session.insert([A]);
+// ------------------------------------------------------------------ Number as you go: one citation at a time, and the rest at Update
+// Three citations in Nature, 1 to 3, a list, and room for more; the clicks from here on write only their own citation.
+async function longDocument(style = "nature") {
+  start({}, style);
+  word.paragraph("Zero. One. Two. Three. Four.").paragraph("");
+  for (const [at, id] of [["One", A], ["Two", B], ["Three", C]]) { word.cursor(at); await session.insert([id]); }
+  lastLine(); await session.addList();
   await session.setInstant("off");
-  assert.deepEqual([instants, await session.instantNow()], [["off"], "off"]);
-  word.cursor("One");
-  const r = await session.insert([B]);
-  assert.deepEqual([r, describe(r)], [{ quiet: true }, []]);
+  [word.past, word.log.writes, instants] = [[], 0, []];
+}
+const texts = () => cites().map(shown).join(" ");
+
+test("Number as you go: Cite writes the next free number and nothing else, and Update puts all in order", async () => {
+  await longDocument();
+  const [was, codes] = [shown(list()), cites().map((f) => f.code)];
+  word.cursor("Zero");
+  const r = await session.insert([D]);
+  assert.deepEqual([r.quiet, said(r), texts()], [true, "", "4 1 2 3"]);
+  assert.equal(look(cites()[0]), "<sup>4</sup>");
+  assert.deepEqual([shown(list()), cites().slice(1).map((f) => f.code)], [was, codes]);
   type("!");                                           // the cursor is behind it
-  word.cursor("Three"); await session.insert([C], "sentence");
-  assert.equal(word.text(), `One[[flor: Brown and Ng 2019 #${B}]]!. Two(Adams, 2020). Three Clark et al. [[flor: -Clark et al. 2021 #${C}]].\r`);
-  word.cursorIn(cites()[0]);                           // an edit updates the citations, and leaves the markers for Update
+  assert.match(word.text(), /^Zero4!\. One1\. Two2\./);
+  assert.ok(word.body.nodes.find((n) => n.c === "!" && !n.fmt.superscript));
+  word.cursor("Four"); await session.insert([A, D]);   // both are cited already
+  assert.equal(texts(), "4 1 2 3 1,4");
+  assert.deepEqual((await session.overview()).waiting, { citations: 5, list: true });
+  const done = await session.refresh();
+  assert.deepEqual([done.written, texts(), await session.instantNow()], [5, "1 2 3 4 1,2", "off"]);
+  assert.match(shown(list()), /^1\.\s*Dunn.*\r2\.\s*Adams.*\r3\.\s*Brown.*\r4\.\s*Clark/s);
+  assert.deepEqual((await session.overview()).waiting, { citations: 0, list: false });
+  assert.equal((await session.refresh()).written, 0);
+});
+
+test("Number as you go: behind all others a citation is right at once, and only the list waits", async () => {
+  await longDocument();
+  word.cursor("Four"); await session.insert([D]);
+  assert.deepEqual([texts(), (await session.overview()).waiting], ["1 2 3 4", { citations: 0, list: true }]);
+  const r = await session.refresh();
+  assert.deepEqual([r.written, r.listsWritten], [0, 1]);
+});
+
+test("Number as you go: a click writes the same in a document of any length", async () => {
+  const writes = [];
+  for (const n of [3, 60]) {
+    start({}, "nature");
+    word.paragraph("Zero.");
+    for (let i = 0; i < n; i += 1) word.paragraph([`P${i}`, { code: citationCode(newCitation([{ id: C, uris: [ITEM_URI + C], itemData: PAPERS[C] }])), text: "[?]" }, "."]);
+    await session.refresh();
+    await session.setInstant("off");
+    word.cursor("Zero");
+    word.log.writes = 0;
+    await session.insert([A]);
+    writes.push(word.log.writes);
+    assert.equal(shown(cites()[0]), "2");
+  }
+  assert.equal(writes[0], writes[1]);
+  assert.ok(writes[0] < 12, String(writes[0]));
+});
+
+test("Number as you go: a deleted citation, and the number of its paper, which the list still has", async () => {
+  await longDocument();
+  const { nodes } = word.body;                         // Clark's citation, 3, goes
+  const from = nodes.findIndex((n) => n.f === cites()[2]);
+  nodes.splice(from, nodes.findIndex((n, i) => i > from && n.t === "end") - from + 1);
+  assert.equal(texts(), "1 2");
+  word.cursor("Zero"); await session.insert([D]);
+  assert.equal(texts(), "4 1 2");
+  word.cursor("Four"); await session.insert([B]);
+  assert.equal(texts(), "4 1 2 2");
+  await session.refresh();
+  assert.equal(texts(), "1 2 3 3");
+});
+
+test("Number as you go in a sentence: several new papers count on, each with its name", async () => {
+  await longDocument();
+  word.cursor("Zero"); await session.insert([D, B], "sentence");
+  assert.match(word.text(), /^Zero Dunn4 and Brown and Ng2\. One1/);
+  await session.refresh();
+  assert.match(word.text(), /^Zero Dunn1 and Brown and Ng2\. One3\. Two2/);
+});
+
+test("Number as you go: Edit Citation writes that citation only, with its own number", async () => {
+  await longDocument("apa");
+  word.cursor("Zero"); await session.insert([D]);
+  const codes = cites().map((f) => f.code);
+  word.cursorIn(cites()[2]);
   const { model } = await session.openAtCursor();
   model.items[0].locator = "5";
-  const edited = await session.saveCitation(model);
-  assert.match(word.text(), /Two\(Adams, 2020, p\. 5\)\. Three/);
-  assert.deepEqual([edited.markers.done, word.text().match(/flor/g).length], [0, 2]);
-  assert.equal((await session.refresh()).markers.done, 2);
-  assert.equal(word.text(), "One(Brown & Ng, 2019)!. Two(Adams, 2020, p. 5). Three Clark et al. (2021).\r");
-  assert.equal(await session.instantNow(), "off");     // the person's choice stays
+  const r = await session.saveCitation(model);
+  assert.deepEqual([r.quiet, said(r)], [true, ""]);
+  assert.match(word.text(), /^Zero\(Dunn, 2022\)\. One\(Adams, 2020\)\. Two\(Brown & Ng, 2019, p\. 5\)\./);
+  assert.deepEqual([0, 1, 3].map((i) => cites()[i].code === codes[i]), [true, true, true]);
+  assert.equal((await session.refresh()).written, 0);
+  await longDocument();
+  word.cursor("Zero"); await session.insert([D, A]);
+  word.cursorIn(cites()[0]);
+  const again = (await session.openAtCursor()).model;
+  assert.equal(shown(cites()[0]), "1,4");
+  again.items.shift();                                 // Dunn goes
+  await session.saveCitation(again);
+  assert.deepEqual([texts(), look(cites()[0])], ["1 1 2 3", "<sup>1</sup>"]);
+});
+
+test("Number as you go: a citation changed by hand, copied, or gone when its edit is saved", async () => {
+  await longDocument();
+  word.cursorIn(cites()[1]);
+  const { model } = await session.openAtCursor();
+  cites()[1].code = cites()[1].code.replace(/"citationID":"\w+"/, '"citationID":"other"');
+  await assert.rejects(session.saveCitation(model), /changed or was deleted meanwhile/);
+  const f = cites()[0];
+  const at = word.body.nodes.findIndex((n) => n.t === "ch" && n.c === "1");
+  word.body.nodes[at].c = "7";
+  word.cursorIn(f);
+  const mine = (await session.openAtCursor()).model;
+  assert.equal(mine.byHand, true);
+  await session.saveCitation(mine);
+  assert.match(look(cites()[0]), /^<sup>\d<\/sup>$/);
+  cites()[1].code = cites()[0].code;                   // a copy
+  word.cursorIn(cites()[2]);
+  await session.saveCitation((await session.openAtCursor()).model);
+  word.cursorIn(cites()[0]);
+  await assert.rejects(session.saveCitation((await session.openAtCursor()).model), /copied, and the copies are still linked/);
+});
+
+test("Number as you go: Undo at any step after Cite, then Update, and everything is right", async () => {
+  const wanted = "1 2 3 4";
+  for (let k = 0; ; k += 1) {
+    await longDocument();
+    word.cursor("Zero"); await session.insert([D]);
+    const steps = word.past.length;
+    if (k > steps) break;
+    word.undo(k);
+    const r = await session.refresh();
+    assert.deepEqual([r.questions.length, [wanted, "1 2 3"].includes(texts())], [0, true], `${k} of ${steps}: ${texts()}`);
+    assert.doesNotMatch(word.text(), /\[\?\]/);
+  }
+});
+
+test("Number as you go: Track Changes stays on and marks nothing of it", async () => {
+  await longDocument();
+  word.tracking = "TrackAll";
+  word.cursor("Zero"); await session.insert([D]);
+  assert.deepEqual([word.tracking, word.log.tracked], ["TrackAll", 0]);
+});
+
+test("Number as you go: papers only for the list wait too, and a word about it", async () => {
+  await longDocument();
+  let r = await session.insert([D], "list");
+  assert.match(said(r), /^The reference list follows with the next Update\.$/);
+  assert.doesNotMatch(shown(list()), /Dunn/);
+  r = await session.insert([A], "list");
+  assert.match(said(r), /^Cited in the text already, so it is in the reference list/);
+  await session.refresh();
+  assert.match(shown(list()), /4\.\s*Dunn/);
+  word.cursorIn(list());
+  const { papers } = await session.openAtCursor();
+  r = await session.takeFromTheList(papers.map((p) => p.uris));
+  assert.match(said(r), /follows with the next Update/);
+  await session.refresh();
+  assert.doesNotMatch(shown(list()), /Dunn/);
+});
+
+test("Number as you go: text markers wait for Update, and count for no number", async () => {
+  await longDocument();
+  word.cursor("One"); type(` [[flor: Dunn #${D}]]`);
+  word.cursor("Zero"); await session.insert([D]);
+  assert.equal(texts(), "4 1 2 3");
+  assert.match(word.text(), /flor: Dunn/);
+  assert.equal((await session.refresh()).markers.done, 1);
+  assert.equal(texts(), "1 1 2 3 4");
+});
+
+test("Number as you go: a style with names, the first citation of a document, and a new style", async () => {
+  start({}, "");
+  await session.setInstant("off");
+  word.paragraph("One. Two.");
+  word.cursor("One"); await session.insert([A]);
+  word.cursor("Two"); await session.insert([B], "no-year");
+  assert.equal(word.text(), "One(Adams, 2020). Two(Brown & Ng).\r");
+  assert.equal((await session.refresh()).written, 0);
+  const r = await session.changeStyle("nature");       // that changes everything at once
+  assert.deepEqual([r.written, texts()], [2, "1 2"]);
 });
 
 test("the text markers are all deleted: the document goes back to its setting", async () => {
@@ -345,18 +510,82 @@ test("a Word that can't search for text markers makes none", async () => {
   assert.deepEqual([cites().length, instants], [3, ["off", ""]]);
 });
 
-test("text again while it was off already: Update doesn't turn it on", async () => {
+test("Number as you go: a citation of several formats goes in, and only one the cursor was in is refused", async () => {
+  // As Science does with its numbers; Harvard Cite Them Right has "et al." like that.
+  STYLES.italic = STYLES.nature.replace(/<layout vertical-align="sup"([^>]*)>\s*<text variable="citation-number"\/>/, '<layout prefix="(" suffix=")"$1><text variable="citation-number" font-style="italic"/>');
+  assert.notEqual(STYLES.italic, STYLES.nature);
+  await longDocument("italic");
+  word.cursor("Zero");
+  await session.insert([C]);
+  assert.equal(look(cites()[0]), "(<i>3</i>)");
+  type("!");
+  assert.match(word.text(), /^Zero\(3\)!\. One\(1\)/);
+  word.cursorIn(cites()[1]);
+  await assert.rejects(session.insert([D]), /cursor is inside a citation/);
+  assert.equal(cites().length, 4);
+});
+test("Number as you go: one citation into text changes nothing for the others, nor for Cite", async () => {
+  await longDocument();
+  word.cursorIn(cites()[2]);
+  const r = await session.unformat({ one: true });
+  assert.deepEqual([r.unformatted.turnsOff, await session.isTextNow(), await session.instantNow()], [false, false, "off"]);
+  assert.doesNotMatch(said(r), /Cite puts in such text/);
+  word.cursor("Zero"); await session.insert([D]);
+  assert.equal(texts(), "4 1 2");
+  word.cursorIn(cites()[1]);
+  const { model } = await session.openAtCursor();
+  model.items[0].suffix = "!";
+  await session.saveCitation(model);
+  assert.equal(texts(), "4 1! 2");
+  await session.refresh();
+  assert.deepEqual([texts(), await session.instantNow()], ["1 2! 3 4", "off"]);
+});
+test("Number as you go: citations that don't carry their references, as those of an old Zotero", async () => {
+  for (const [style, before, edited, again] of [["apa", "(Adams, 2020) (Brown & Ng, 2019) (Clark et al., 2021)", "(Adams, 2020, p. 5)", "(Clark et al., 2021)"], ["nature", "1 2 3", "1", "3"]]) {
+    await longDocument(style);
+    for (const f of cites()) f.code = citationCode({ ...data(f), citationItems: data(f).citationItems.map(({ itemData: _, ...it }) => it) });
+    assert.equal(texts(), before);
+    word.cursorIn(cites()[0]);
+    const { model } = await session.openAtCursor();
+    model.items[0].locator = "5";
+    assert.equal(said(await session.saveCitation(model)), "");
+    assert.equal(shown(cites()[0]), edited);
+    word.cursor("Zero"); await session.insert([C]);
+    assert.equal(shown(cites()[0]), again);
+  }
+  await longDocument("apa");
+  cites()[0].code = citationCode({ ...data(cites()[0]), citationItems: data(cites()[0]).citationItems.map(({ itemData: _, ...it }) => it) });
+  session.connect(null);                               // Florilegium is closed
+  word.cursorIn(cites()[0]);
+  const { model } = await session.openAtCursor();
+  model.items[0].locator = "5";
+  assert.match(said(await session.saveCitation(model)), /^"\(Adams, 2020\)" keeps its text for now: it doesn't carry its reference/);
+  assert.equal(data(cites()[0]).citationItems[0].locator, "5");
+});
+test("text again while it was off already: Cite puts in text until Update, which doesn't turn it on", async () => {
   await threeCitations("apa");
   await session.setInstant("off");
   const r = await session.unformat();
-  assert.equal(r.unformatted.turnsOff, false);
+  assert.deepEqual([r.unformatted.turnsOff, await session.isTextNow()], [true, true], "from now on Cite puts in text");
+  word.cursor("One"); await session.insert([C]);
+  assert.deepEqual([cites().length, word.text().match(/flor:/g).length], [0, 4]);
   await session.refresh();
+  assert.deepEqual([cites().length, await session.isTextNow()], [4, false]);
   assert.equal(await session.instantNow(), "off");
   await session.setInstant("on");
   await session.unformat();
   assert.equal(await session.instantNow(), "off");
   await session.refresh();
   assert.equal(await session.instantNow(), "on");
+  // Another choice in Settings, and back again: Update still goes back to a setting the person had.
+  await session.unformat();
+  await session.setInstant("");
+  assert.equal(await session.isTextNow(), false);
+  await session.setInstant("text");
+  await session.setInstant("text");
+  assert.equal(await session.isTextNow(), true);
+  await session.refresh();
+  assert.deepEqual([await session.instantNow(), await session.isTextNow()], ["", false]);
 });
 
 test("the cursor stays behind a marker that becomes a citation", async () => {
@@ -386,7 +615,7 @@ test("one marker where Word takes no citation stays as text; the others become c
 test("right behind an equation while citations go in as text: refused too, nothing is left there", async () => {
   start({}, "apa");
   word.paragraph(`One [[flor: Brown #${B}]]. E = \u222b.`);
-  await session.setInstant("off");
+  await asText();
   const was = word.text();
   for (const how of ["", "sentence"]) {
     word.cursor("\u222b");

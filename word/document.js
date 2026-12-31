@@ -978,6 +978,13 @@ async function addField(context, sel, code, text, where = "End", { cursor = fals
   return { field, took, text: took.result.text };
 }
 
+// If Word changed a character (a kind of space, say), the citation notes what is there, as in `check`. It goes with the next round trip.
+function noteText(field, data, text) {
+  if (text === data.properties.plainCitation) return;
+  data.properties.plainCitation = text;
+  field.code = citationCode(data);
+}
+
 // Seen right behind an equation in Word for Mac 16.121. The cursor is in the equation then, and so is a space typed there,
 // until the Right arrow takes it out. The space can be deleted again once the citation is there.
 const OUT_OF_EQUATION = "press the Right arrow once, type a space, then insert the citation again.";
@@ -1012,7 +1019,7 @@ async function textBefore(context, sel) {
 const NO_SPACES = ["Han", "Hiragana", "Katakana", "Thai", "Lao", "Khmer", "Myanmar"].map((s) => `\\p{Script=${s}}`).join("");
 const WORD_ENDS = new RegExp(`(?:(?![${NO_SPACES}])\\p{L}\\p{M}*|[\\p{N}.,;:!?)\\]\u2019\u201d%])$`, "u");
 
-// Puts what is cited at the cursor: pieces of {data} (a citation) and {text} (the document's own words, also a text marker), in
+// Puts what is cited at the cursor: pieces of {data} (a citation, with its `runs` if its text is final) and {text} (the document's own words, also a text marker), in
 // turns. `isWord` of the first one: with a space in front of it, if another word stands there. The text goes in first, then each citation
 // behind its text, both from the last one to the first: text added at the end of a piece of text belongs to that piece from then on (Word
 // for Mac 16.121), and the citation would land behind both.
@@ -1039,7 +1046,7 @@ export async function insertPieces(pieces) {
       const fields = [];
       const places = [];
       for (const p of pieces.slice().reverse()) {
-        if (p.text === undefined) { places.push({ data: p.data, behind: null }); continue; }
+        if (p.text === undefined) { places.push({ ...p, behind: null }); continue; }
         const next = texts[texts.length - 1];
         const words = p === pieces[0] ? space + p.text : p.text;
         const text = next ? next.insertText(words, "Start") : at.sel.insertText(words, "End");
@@ -1055,11 +1062,16 @@ export async function insertPieces(pieces) {
           throw new Error("The cursor was in an equation, where Word doesn't find a text marker again, so it was taken out. Nothing else changed. To " +
             `cite right behind the equation: ${OUT_OF_EQUATION}`);
         }
-        for (const { data, behind } of places) {
-          fields.push((await addField(context, behind || at.sel, citationCode(data), data.properties.plainCitation, behind ? "After" : "End")).field);
+        for (const { data, runs, behind } of places) {
+          const { field, text } = await addField(context, behind || at.sel, citationCode(data), runs || data.properties.plainCitation, behind ? "After" : "End");
+          fields.push(field);
+          if (runs) noteText(field, data, text);
         }
-        // At the very edge of a citation only the result tells whether the cursor was in it.
-        const holder = found(best(await nearby(context, { sel: texts[texts.length - 1] || fields[0].result, note: at.note, lists }), HOLDING));
+        // At the very edge of a citation only the result tells whether the cursor was in it. The new one doesn't count: with several formats
+        // ("(Kim et al., 2020)" with "et al." in italics) the range at hand is only its first piece.
+        const isNew = ({ field }) => places.some(({ data }) => sameCode(field.code, citationCode(data)));
+        const around = await nearby(context, { sel: texts[texts.length - 1] || fields[0].result, note: at.note, lists });
+        const holder = found(best(around.filter((n) => !isNew(n)), HOLDING));
         if (holder) throw refuse(holder);
       } catch (err) {
         for (const part of [...fields, ...texts.reverse()]) {            // the first text is in the ones behind it
@@ -1143,11 +1155,7 @@ export async function replaceMarkers(seen, jobs, gone = [], { onProgress = () =>
             if (range.text) changed.push(index);
             continue;
           }
-          // If Word changed a character (a kind of space, say), the citation notes what is there, as in `check`.
-          if (made.text !== data.properties.plainCitation) {
-            data.properties.plainCitation = made.text;
-            made.field.code = citationCode(data);
-          }
+          noteText(made.field, data, made.text);
           remember(range, text);
           madeOf.set(data.citationID, text);
         }
@@ -1280,22 +1288,45 @@ export async function replaceListCode({ raw }, code) {
   });
 }
 
+// The one of `citations` that was opened to edit: [{raw, text, …}].
+export function toEdit(citations, { raw, text }) {
+  const same = citations.filter((r) => sameCode(r.raw, raw));
+  if (!same.length) {
+    throw Object.assign(new Error("This citation changed or was deleted meanwhile. Click in it and choose Edit Citation again."), { isGone: true });
+  }
+  if (same.length > 1) {
+    throw new Error("This citation was copied, and the copies are still linked. Click Update first, then edit it.");
+  }
+  if (same[0].text !== text) throw new Error("This citation's text changed meanwhile. Choose Edit Citation again.");
+  return same[0];
+}
+// Its marker, from an Undo, may be back beside it.
+export function isEdited(raw, code) {
+  const [was, is] = [raw, code].map((x) => (parseCitation(x).data || {}).citationID);
+  if (madeOf.has(was)) madeOf.set(is, madeOf.get(was));
+}
 // Gives one citation a new code (after an edit). Its text follows with the next Refresh.
-export async function replaceCode({ raw, text }, code) {
+export async function replaceCode(cite, code) {
   mustWrite();
   await Word.run(async (context) => {
-    const { citations } = await collect(context);
-    const same = citations.filter((r) => sameCode(r.raw, raw));
-    if (!same.length) {
-      throw Object.assign(new Error("This citation changed or was deleted meanwhile. Click in it and choose Edit Citation again."), { isGone: true });
-    }
-    if (same.length > 1) {
-      throw new Error("This citation was copied, and the copies are still linked. Click Update first, then edit it.");
-    }
-    if (same[0].text !== text) throw new Error("This citation's text changed meanwhile. Choose Edit Citation again.");
-    await untracked(context, async () => { same[0].field.code = code; await context.sync(); });
-    const [was, is] = [raw, code].map((x) => (parseCitation(x).data || {}).citationID);
-    if (madeOf.has(was)) madeOf.set(is, madeOf.get(was));                // its marker may be back beside it
+    const { field } = toEdit((await collect(context)).citations, cite);
+    await untracked(context, async () => { field.code = code; await context.sync(); });
+    isEdited(cite.raw, code);
+  });
+}
+
+// Saves the document, and returns whether it is saved now. One without a name gets Word's own window for it, where Word can (since WordApi 1.5),
+// and there the person may click Cancel. That way of saving is for such a document only: for others it "won't take effect", as Microsoft says.
+export async function save() {
+  mustWrite();
+  return Word.run(async (context) => {
+    const { document } = context;
+    const hasName = /[\\/]/.test(Office.context.document.url || "");
+    if (!hasName && Office.context.requirements.isSetSupported("WordApi", "1.5")) document.save("Prompt"); else document.save();
+    await context.sync();
+    document.load("saved");
+    await context.sync();
+    return document.saved;
   });
 }
 

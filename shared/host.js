@@ -22,6 +22,9 @@ export function createHost({ windows, messageOf = (err) => (err && err.message) 
   let clicks = 0;                                      // and how often one was
   let asked = 0;                                       // how many windows were asked for
   let progress = "";
+  let slow = null;                                     // the timer of the window that says it is still working
+  let showsProgress = false;
+  let next = null;                                     // a click that came while another job ran, and must not be left out
   const known = new Set();                             // what the person was told already
 
   // `keep`: the job opened a window of its own.
@@ -32,20 +35,38 @@ export function createHost({ windows, messageOf = (err) => (err && err.message) 
     else if (!(result && result.keep)) await windows.close();
   }
 
-  // Runs a button's job. A second click while it runs is left out: the first one does the same.
-  async function run(job, text = "Working…") {
-    if (busy) return null;
+  const afterwards = async () => {
+    const job = next;
+    next = null;
+    if (job) await job();
+  };
+
+  // Runs a button's job. A second click while it runs is left out: the first one does the same. With `always` it doesn't, and comes after it.
+  async function run(job, text = "Working…", { always = false } = {}) {
+    if (busy) {
+      if (always) next = () => run(job, text);
+      return null;
+    }
     busy = true;
     clicked = Date.now();
     clicks += 1;
     progress = text;
-    const slow = setTimeout(() => { windows.show("progress", { text: progress }).catch(() => {}); }, slowAfter);
+    showsProgress = false;
+    slow = setTimeout(() => { showsProgress = true; windows.show("progress", { text: progress }).catch(() => {}); }, slowAfter);
     let result;
     try { result = await job(); } catch (err) { console.error(err); result = problem(messageOf(err)); }
     clearTimeout(slow);
     busy = false;
     await finish(result);
+    await afterwards();
     return result;
+  }
+
+  // Office opens a window of its own now, such as for the name of a new document. Ours would stand in its way.
+  async function handOver() {
+    clearTimeout(slow);
+    if (showsProgress) await windows.close();
+    showsProgress = false;
   }
 
   // A job a window asked for. What goes wrong is told in that window, which stays, so the person can try again.
@@ -55,6 +76,7 @@ export function createHost({ windows, messageOf = (err) => (err && err.message) 
     let result;
     try { result = await job(); } catch (err) { console.error(err); throw new Error(messageOf(err)); } finally { busy = false; }
     await finish(result);
+    await afterwards();
     return null;
   }
 
@@ -75,7 +97,7 @@ export function createHost({ windows, messageOf = (err) => (err && err.message) 
     await windows.show(typeof view === "function" ? view(d) : view, d);
   }
 
-  return { run, runFromWindow, open, tell: (text) => { progress = text; windows.tell(text); }, get busy() { return busy; }, get clicked() { return clicked; }, get clicks() { return clicks; } };
+  return { run, runFromWindow, handOver, open, tell: (text) => { progress = text; windows.tell(text); }, get busy() { return busy; }, get clicked() { return clicked; }, get clicks() { return clicks; } };
 }
 
 // Opens a page of the web in the browser. Office on the web has no call of its own for that.

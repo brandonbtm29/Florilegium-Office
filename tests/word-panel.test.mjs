@@ -170,12 +170,13 @@ function setUp({ can = { read: true, write: true, why: "" }, retracted = [] } = 
   const page = installPage("view");
   const said = [];
   const waiting = [];
-  const actions = Object.fromEntries(["show", "edit", "openPaper", "cite"].map((name) => [name, async (x) => { said.push([name, x.text || x]); }]));
+  const actions = Object.fromEntries(["show", "edit", "openPaper", "cite", "update", "updateAndSave"].map((name) => (
+    [name, async (x = "") => { said.push([name, x.text || x]); }])));
   const loads = [];
-  const t = { page, said, loads, actions, fail: "" };
+  const t = { page, said, loads, actions, fail: "", due: null };
   t.panel = createPanel({ root: page, can: () => can, actions, later: (f, ms) => { waiting.push({ f, ms }); return f; },
     forget: (id) => { waiting.splice(0, waiting.length, ...waiting.filter((w) => w.f !== id)); },
-    load: async (how) => { loads.push(how.again); if (t.fail) throw new Error(t.fail); return overviewOf(await doc.readDocument({ typed: true, headings: true }), { items, retracted }); } });
+    load: async (how) => { loads.push(how.again); if (t.fail) throw new Error(t.fail); return { ...overviewOf(await doc.readDocument({ typed: true, headings: true }), { items, retracted }), waiting: t.due }; } });
   t.keyboard = page.page;
   t.ring = () => Promise.all(waiting.splice(0).map((w) => w.f()));
   t.waiting = waiting;
@@ -213,6 +214,30 @@ test("by paper: how often each is cited, where, and a way to cite it again", asy
   await page.click("4");
   await page.click("Cite again");
   assert.deepEqual(said, [["show", "(2020)"], ["cite", A]]);
+});
+
+test("what waits for Update is said, with the buttons for it, and goes when nothing waits", async () => {
+  dissertation();
+  const t = setUp();
+  const line = () => { const p = t.page.querySelector(".wait"); return p.hidden ? "" : p.textContent; };
+  await t.panel.open();
+  assert.equal(line(), "");
+  for (const [due, text] of [[{ citations: 12, list: true }, "12 citations and the reference list wait for Update."], [{ citations: 1, list: false }, "1 citation waits for Update."],
+    [{ citations: 0, list: true }, "The reference list waits for Update."]]) {
+    t.due = due;
+    await t.panel.reread();
+    assert.equal(line(), `${text}UpdateUpdate and Save`);
+  }
+  await t.page.click("Update");
+  await t.page.click("Update and Save");
+  assert.deepEqual(t.said, [["update", ""], ["updateAndSave", ""]]);
+  t.due = { citations: 0, list: false };
+  await t.panel.reread();
+  assert.equal(line(), "");
+  const web = setUp({ can: { read: true, write: false, why: "" } });
+  web.due = { citations: 2, list: true };
+  await web.panel.open();
+  assert.equal(web.page.querySelector(".wait").hidden, true);
 });
 
 test("a paper without an author goes by its title, not by its year alone", async () => {

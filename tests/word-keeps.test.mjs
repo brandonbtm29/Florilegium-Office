@@ -112,7 +112,7 @@ test("Cite over a selection of several paragraphs while a click only puts in tex
   for (const [first, last] of [[`One ${marker(A)} and ${marker(B)} end.`, "Two end."], ["One end.", `Two ${marker(A)} and ${marker(B)} end.`]]) {
     start();
     word.paragraph(first).paragraph(last);
-    await session.setInstant("off");
+    await doc.writeSettings({ extras: { instant: "off", before: "at each click" } });
     word.selection = word.body.range(word.body.find("One "), word.body.find("Two ") + 1);
     await session.insert([C]);
     assert.equal(everything().match(/\[\[flor: Clark/g).length, 1);

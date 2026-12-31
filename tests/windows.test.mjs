@@ -191,6 +191,25 @@ test("a job that goes well shows nothing; one with something to say, or slow, do
   await assert.rejects(host.runFromWindow(async () => null), /still working/);
   await slow;
   assert.equal(office.window, null);
+
+  const done = [];
+  const first = host.run(async () => { await later(5); done.push("first"); });
+  assert.equal(await host.run(async () => { done.push("second"); }, "Saving", { always: true }), null);
+  assert.deepEqual(done, []);
+  await first;
+  assert.deepEqual(done, ["first", "second"], "one that must not be left out comes afterwards, once");
+  await host.run(async () => null);
+  assert.equal(done.length, 2);
+});
+
+test("while Office shows a window of its own, there is none that says it is still working", async () => {
+  const office = installOffice();
+  const host = createHost({ windows: createWindows({ address: "https://x/", pause: 1 }), slowAfter: 20 });
+  for (const before of [0, 40]) {
+    let seen = "";
+    await host.run(async () => { await later(before); seen = office.window && office.window.view; await host.handOver(); await later(40); assert.equal(office.window, null); });
+    assert.equal(seen, before ? "progress" : null);
+  }
 });
 
 test("a window's own job: the window stays with the error, and goes when it worked", async () => {

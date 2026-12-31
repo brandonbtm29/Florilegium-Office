@@ -3,6 +3,8 @@
 #view > h1, #view > p, #view > input, #view > .switch { margin: 0 14px; }
 #view > input { width: auto; }
 #view > .hint { margin-top: -6px; }
+.wait { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12px; }
+.wait > span { flex: 1 1 100%; }
 .switch { display: flex; align-items: center; gap: 8px; }
 .views { display: flex; margin-right: auto; }
 .views button { padding: 3px 10px; font-size: 12px; }
