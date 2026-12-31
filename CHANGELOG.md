@@ -116,6 +116,16 @@ More ways to cite in Word, and citations as plain text for heavy editing. The tw
   text until you click Update. In between, the marker and its citation stand side by side. If you click Update then, it takes the marker
   out and says so. When it can't tell whether the two belong together, it leaves both and says that too.
 
+## 0.6.5 - 2026-12-30
+
+### Fixed
+
+- **Word froze for good at Update** when letters inside a text marker, `[[flor: Kim 2020 #ID]]`, had been deleted with Track Changes on. Seen
+  in Word for Mac. The cause is Word's own search with wildcards, so the add-in now searches for plain text only. Such a marker stays as text,
+  and the message says to accept or reject the change first.
+- A text marker that was deleted with Track Changes on no longer comes back as a citation.
+- A text marker with a citation, a link or another field inside its brackets stays as it is. Update used to take that out with it.
+
 ## 0.6.4 - 2026-12-29
 
 Florilegium and Zotero in the same Word document.
