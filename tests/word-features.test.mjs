@@ -55,6 +55,21 @@ function type(text) {
 const asText = async () => doc.writeSettings({ extras: { ...(await extras()), instant: "off", before: "at each click" } });
 
 // ------------------------------------------------------------------ in a sentence
+test("a paper the style has nothing to print for, and lines of a list that are no entries, or have a text marker in them: a window says so", () => {
+  const [r, address] = [{ total: 2, references: 2, lists: 1 }, "https://example.org/a"];
+  const problems = (more) => describe({ ...r, ...more }).filter((x) => x.kind === "problem").map((x) => x.text);
+  assert.deepEqual(problems({}), []);
+  assert.deepEqual(problems({ unlisted: [address] }), [`The style has nothing to print in the reference list for "${address}". Add title and authors in Florilegium, then click Update.`]);
+  assert.deepEqual(problems({ stays: ["My line"] }), ['1 line in the reference list fits none of its entries: "My line". Florilegium has left it there, in case you typed it. Update takes it out.']);
+  assert.match(problems({ stays: ["A", "B"] })[0], /^2 lines in the reference list fit none of its entries: "A", "B"\. Florilegium has left them there, in case you typed them\. Update takes them out\.$/);
+  const own = (...all) => all.map((words) => ({ words, line: words, isOwn: true }));
+  assert.match(problems({ typedOver: own("A") })[0], /^1 line in the reference list fitted none of its entries, so Florilegium has taken it out: "A"\. Undo/);
+  assert.match(problems({ typedOver: own("A", "B") })[0], /^2 lines in the reference list fitted none of its entries, so Florilegium has taken them out: "A", "B"\. Undo/);
+  assert.match(problems({ typedOver: [{ words: "4. An entry", line: "4. An entry", isOwn: true, isInRow: true }, ...own("A")] })[0], /out: "A", "4\. An entry"\./);
+  assert.deepEqual(problems({ markers: { stays: ["[[flor: x]]"] } }), ['1 text marker stands in the reference list, where Florilegium makes no citations: "[[flor: x]]". Put it in the text instead.']);
+  assert.match(problems({ markers: { stays: ["A", "B"] } })[0], /^2 text markers stand in the reference list, .*"A", "B"\. Put them in the text instead\.$/);
+});
+
 test("in a sentence: the name is the document's text, the citation behind it follows the style", async () => {
   word.paragraph("As shown by .");
   word.cursor("shown by ");
@@ -868,7 +883,7 @@ test("Undo beside a citation that has Zotero's name for its paper: left alone, a
 test("two reference lists: both are written", async () => {
   word.paragraph(["One ", cited(A), "."]);
   for (const words of ["old list", "older list"]) word.paragraph([{ code: ' ADDIN ZOTERO_BIBL {"uncited":[],"omitted":[],"custom":[]} CSL_BIBLIOGRAPHY ', text: words }]);
-  await session.refresh();
+  await session.refresh({ thorough: true });
   assert.deepEqual(word.fields.filter((f) => f.code.includes("ZOTERO_BIBL")).map((f) => /^Adams, Q\. \(2020\)/.test(shown(f))), [true, true]);
 });
 

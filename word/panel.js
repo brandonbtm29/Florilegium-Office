@@ -8,6 +8,12 @@ import { hasAuthor, rowAgain, rowOf, sift } from "./overview.js?v=0.8.0";
 const QUIET = 1500;                                    // ms without a change before the document is read again
 const LONGEST = 30000;
 
+// Word writes a panel that is open into the file when it saves, and says "This add-in is no longer available" when that file is opened before the add-in was started, or on
+// a computer without it (Word for Mac 16.121, 2026-12-31). No add-in hears of a save, so all it can do is say so, until the person has read it on this computer.
+const IN_THE_FILE = "florilegium.panelInTheFile";
+const isKnown = () => { try { return localStorage.getItem(IN_THE_FILE) === "known"; } catch { return false; } };
+const setKnown = () => { try { localStorage.setItem(IN_THE_FILE, "known"); } catch { /* it is said again next time */ } };
+
 const some = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const nameOf = (p) => (hasAuthor(p) ? p.line : [p.title, p.line].filter(Boolean).join(" · "));
 const isTheSame = (a, b) => a && JSON.stringify({ ...a, took: 0 }) === JSON.stringify({ ...b, took: 0 });
@@ -41,9 +47,12 @@ export function createPanel({ root, load, can, actions, later = (f, ms) => setTi
   const views = { text: button("In order", () => turn("text")), papers: button("By paper", () => turn("papers")) };
   const looks = button("", () => { look = !look; draw({ anew: true }); }, { className: "look", hidden: true });
   const list = make("ul", { className: "list", on: { keydown: arrows } });
+  const inTheFile = make("p", { className: "foot hint", hidden: isKnown() },
+    "Close this panel before the last save. Word keeps an open panel in the file, and may say \u201cThis add-in is no longer available\u201d when the file is opened again. ",
+    button("Got it", () => { inTheFile.hidden = true; setKnown(); }, { className: "link" }));
   root.replaceChildren(make("h1", { textContent: "Citations" }), counts, wait, field,
     make("div", { className: "switch" }, make("div", { className: "views", attrs: { role: "group", "aria-label": "Order" } }, views.text, views.papers), looks),
-    note, list);
+    note, list, inTheFile);
   ["pointerdown", "keydown"].forEach((type) => root.addEventListener(type, () => { touched = clock(); }));
 
   function turn(to) {

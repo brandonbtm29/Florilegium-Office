@@ -45,7 +45,8 @@ export class FakeWord {
     this.listeners = [];                               // who wants to know about changed paragraphs
     this.balloons = false;                             // hook: a range's text is without the letters that Track Changes has deleted
     this.hung = "";                                    // why Word never answers again
-    this.tellsCodes = false;                           // hook: a range's text has the codes of the fields in it
+    this.tellsCodes = false;                           // hook: a range's text has the codes of the fields in it, and a paragraph's too
+    this.local = {};                                   // hook: Word's names of its own styles in the person's language, {Bibliography: "Literaturverzeichnis"}. Its XML has the English ones
     this.past = null;                                  // [] to be able to undo: the document before each change
     this.next = [];                                    // and what was undone, for redo
     this.keepsMark = true;                             // as seen in Word for Mac 16.121 (Dec 2026): a paragraph mark at the
@@ -318,10 +319,11 @@ class DocumentP extends P {
   get onParagraphAdded() { return { add: () => ({ context: this.context, remove() {} }) }; }
   get onParagraphDeleted() { return this.onParagraphAdded; }
   getStyles() {
-    return { getByNameOrNullObject: (name) => {
+    return { getByNameOrNullObject: (given) => {
+      const name = named(this.context.word, given);
       const p = new P(this.context, () => this.context.word.styles[name]);
       p.read = () => name;
-      p.fill = () => { p.isNullObject = !p.real; };
+      p.fill = () => { p.isNullObject = !p.real; if (p.real) { p.type = p.real.type || "Paragraph"; p.nameLocal = this.context.word.local[name] || name; } };
       const format = new P(this.context, () => this.context.word.styles[name] || {});
       format.read = (k) => ({ ...LAYOUT, ...format.real })[k];
       p.paragraphFormat = new Proxy(format, { get: (_t, k) => (k in LAYOUT ? format.loaded(k) : typeof format[k] === "function" ? format[k].bind(format) : format[k]), set: (_t, k, v) => {
@@ -458,17 +460,33 @@ class FieldP extends P {
   }
 }
 
+const withCodes = (some) => {
+  const mark = { begin: (n) => `\u0013${n.f.code}`, sep: () => "\u0014", end: () => "\u0015", ch: (n) => n.c };
+  return some.map((n) => (mark[n.t] ? mark[n.t](n) : "")).join("");
+};
+// Whether a field starts or ends in here that doesn't do both: Word gives no style ("") for such a paragraph (Word for Mac 16.121, Word for Windows).
+const isEdge = (some) => some.some((n) => ["begin", "end"].includes(n.t) && !some.some((m) => m.t !== n.t && m.t !== "sep" && m.f === n.f));
+
 class RangeP extends P {
   constructor(context, find, inField = false, field = null) { super(context, find); this.inField = inField; this.field = field; }
   get text() { return this.loaded("text"); }
+  get style() { return this.loaded("style"); }
   read(name) {
     const r = this.real;
     if (name === "text" && this.context.word.tellsCodes) {
-      const mark = { begin: (n) => `\u0013${n.f.code}`, sep: () => "\u0014", end: () => "\u0015", ch: (n) => n.c };
-      return r.story.nodes.slice(r.story.at(r.a), r.story.at(r.b)).map((n) => (mark[n.t] ? mark[n.t](n) : "")).join("");
+      return withCodes(r.story.nodes.slice(r.story.at(r.a), r.story.at(r.b)));
     }
     if (name === "text" && this.context.word.balloons) return this.letters((n) => !n.gone);
     if (name === "text") return this.letters();
+    if (name === "style") {                            // of a place: that of its paragraph; "" for several, and for a whole one as for a paragraph
+      this.context.word.log.asked += 1;
+      const [i, j] = [r.story.at(r.a), r.story.at(r.b)];
+      const some = r.story.nodes.slice(i, j).filter((n) => n.t !== "a");
+      const styles = new Set([...some.filter((n) => n.c === "\r"), ...(some.length && some[some.length - 1].c === "\r" ? [] : [r.story.markAt(j)])].map((n) => n.style));
+      const { local } = this.context.word;
+      const marked = !some.length && r.story.nodes.slice(j).find((n) => n.t === "ch");      // a style of letters, `letters` (as Word's own macros tell it; not measured with an add-in)
+      return styles.size > 1 || isEdge(some) ? "" : (marked && marked.letters) || local[[...styles][0]] || [...styles][0];
+    }
     throw new Error(`can't load ${name}`);
   }
   letters(keep = () => true) { const { story, a, b } = this.real; return story.nodes.slice(story.at(a), story.at(b)).filter((n) => n.t === "ch" && keep(n)).map((n) => n.c).join(""); }
@@ -641,10 +659,12 @@ class RangeP extends P {
 }
 
 export const LAYOUT = { leftIndent: 0, firstLineIndent: 0, lineSpacing: 12, spaceAfter: 0, spaceBefore: 0, rightIndent: 0 };
+const named = ({ local }, name) => Object.keys(local).find((x) => local[x] === name) || name;
 class ParagraphP extends P {
   get style() { return this.loaded("style"); }
-  set style(v) {
-    this.values.style = v;
+  set style(name) {
+    const v = named(this.context.word, name);
+    this.values.style = name;
     this.context.change(() => {
       if (this.context.word.refuseStyle || !v) {
         throw Object.assign(new Error("InvalidArgument"), { code: "InvalidArgument", debugInfo: { errorLocation: "Paragraph.style" } });
@@ -677,16 +697,13 @@ class ParagraphP extends P {
   read(name) {
     const { story, i, j } = this.whole();
     if (name === "style" || name in LAYOUT) this.context.word.log.asked += 1;                 // each takes Word for Windows about 10 ms (2026-12-31)
-    if (name === "style") {                            // "" for the paragraph a list's field starts in (Word for Mac 16.121)
-      const some = story.nodes.slice(i, j);
-      return some.some((n) => n.t === "begin" && !some.some((m) => m.t === "end" && m.f === n.f)) ? "" : this.real.mark.style;
-    }
+    if (name === "style") return isEdge(story.nodes.slice(i, j)) ? "" : this.context.word.local[this.real.mark.style] || this.real.mark.style;
     if (name === "outlineLevel") {
       if (this.context.word.refuseOutline) throw new Error("GeneralException");
       return Number((/^Heading ?(\d)$/.exec(this.real.mark.style) || [])[1]) || 10;
     }
     if (name in LAYOUT) return { ...LAYOUT, ...this.context.word.styles[this.real.mark.style], ...this.real.mark.own }[name];
-    return story.text(i, j - 1);
+    return this.context.word.tellsCodes ? withCodes(story.nodes.slice(i, j - 1)) : story.text(i, j - 1);
   }
   search(pattern, options) { return searchIn(this.context, () => this.whole(), pattern, options); }
   // "Content" is without the mark at its end, and "End" is in front of that mark.
@@ -782,7 +799,7 @@ function packageOf(story, i, j) {
     if (n.t === "a") continue;
     if (n.t !== "ch") { p += n.t === "note" ? '<w:r><w:footnoteReference w:id="1"/></w:r>' : `<w:r><w:fldChar w:fldCharType="${n.t === "sep" ? "separate" : n.t}"/></w:r>`; continue; }
     if (n.c === "\r") { out += `${open(n, count += 1)}${p}</w:p>`; p = ""; last = at; continue; }
-    const piece = `<w:r w:rsidRPr="00CD34EF">${props(n.fmt || {})}${n.c === "\t" ? "<w:tab/>" : `<w:t xml:space="preserve">${xml(n.c)}</w:t>`}</w:r>`;
+    const piece = `<w:r w:rsidRPr="00CD34EF">${props(n.fmt || {})}${n.c === "\t" ? "<w:tab/>" : n.c === "\v" ? "<w:br/>" : `<w:t xml:space="preserve">${xml(n.c)}</w:t>`}</w:r>`;
     p += n.gone ? `<w:del w:id="1" w:author="x">${piece.replace(/w:t\b/g, "w:delText")}</w:del>` : n.isNew ? `<w:ins w:id="2" w:author="x">${piece}</w:ins>`
       : `${p ? "" : '<w:proofErr w:type="spellStart"/>'}${piece}`;
   }
@@ -830,7 +847,7 @@ export function documentXml(word) {
     if (n.t === "begin") p += run('<w:fldChar w:fldCharType="begin"/>') + run(`<w:instrText xml:space="preserve">${xml(n.f.code)}</w:instrText>`);
     else if (n.t === "sep" || n.t === "end") p += run(`<w:fldChar w:fldCharType="${n.t === "sep" ? "separate" : "end"}"/>`);
     else if (n.t === "ch" && n.c === "\r") { out += `<w:p><w:pPr><w:pStyle w:val="${n.style}"/></w:pPr>${p}</w:p>`; p = ""; }
-    else if (n.t === "ch") p += run(n.c === "\t" ? "<w:tab/>" : `<w:t xml:space="preserve">${xml(n.c)}</w:t>`, n.fmt);
+    else if (n.t === "ch") p += run(n.c === "\t" ? "<w:tab/>" : n.c === "\v" ? "<w:br/>" : `<w:t xml:space="preserve">${xml(n.c)}</w:t>`, n.fmt);
   }
   return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:document xmlns:w="http://schemas.openxmlformats.org/' +
     `wordprocessingml/2006/main"><w:body>${out}</w:body></w:document>`;

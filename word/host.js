@@ -46,8 +46,10 @@ const advice = () => {
     "and click PowerPoint for Mac › Trust… once; that counts for Word too. " : "") + "Citations already in the document still update without it.";
 };
 
-// Word's own errors are single words; where one came from is worth more to whoever looks for the cause.
-function messageOf(err) {
+// Word's own errors are single words; where one came from is worth more to whoever looks for the cause. `also`: what else has to be said, such as words that were taken out
+// of the list by then.
+const messageOf = (err) => (err && err.also ? `${ofError(err).replace(/[^.!?]$/, "$&.")} ${err.also}` : ofError(err));
+function ofError(err) {
   if (!err || !err.debugInfo) return (err && err.message) || String(err);
   lastError = `${doc.wordError(err)}: ${err.message}`;
   return `Word stopped with an error (${doc.wordError(err)}). Click Update to see whether everything is in ` +
@@ -192,7 +194,8 @@ const updateAndSave = (options = {}) => alone(async () => {
     await startOnlyByClick();                          // it may write something too, so saving comes last
     // Word asks for the name of a new document in a window of its own, and may answer before that is closed. Ours must not stand in front of it,
     // so what there is to say comes first, once. What the person chooses there, or the next click, goes on.
-    const problems = JSON.stringify(problemsOf(told(done)));
+    // The window with "Update the others" has named the citations that can't be read.
+    const problems = JSON.stringify(problemsOf(told(options.leaveBroken ? { ...done, broken: [] } : done)));
     const isSaid = problems === "[]" || options.isChosen || problems === saidFirst;
     saidFirst = "";
     if (!isSaid && await doc.asksForName()) { saidFirst = problems; return { ...done, saved: false, isNew: true }; }
@@ -206,7 +209,7 @@ const updateAndSave = (options = {}) => alone(async () => {
     return { ...done, saved: false, saveError: lastError };
   }
 }, asked, true);
-const updateAgain = (options) => (thenSave ? updateAndSave({ ...options, isChosen: true }) : update(options));
+const updateAgain = (options) => (thenSave ? updateAndSave(options) : update(options));
 const changeStyle = (id) => alone(async () => {
   await connect();
   if (!connection.base) throw new Error("Start Florilegium to choose another style: it has the styles.");
@@ -226,7 +229,7 @@ const windows = createWindows({
     setInstant: (value) => host.runFromWindow(async () => ({ ...await setInstant(value)(), keep: true })),       // the window stays open
     takeOffer: (value) => host.runFromWindow(takeOffer(value)),
     changeStyle: (id) => host.runFromWindow(changeStyle(id)),
-    answer: (name, choice) => { answers.set(name, choice); return host.runFromWindow(updateAgain()); },
+    answer: (name, choice) => { answers.set(name, choice); return host.runFromWindow(updateAgain({ isChosen: true })); },
     updateRest: () => host.runFromWindow(updateAgain({ leaveBroken: true })),
     showCitation: (name, now) => doc.showCitation({ raw: name.slice(0, name.length - now.length - 1), text: now }),
     showReference: (id) => host.runFromWindow(() => show(id)),

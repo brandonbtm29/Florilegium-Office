@@ -51,6 +51,34 @@ test("numbers follow the first use in the document; a second plan has nothing le
   assert.deepEqual([again.citations, again.lists, again.questions, again.kept], [[], [], [], []]);
 });
 
+// APA, but its reference list stands in the order of the text, with authors, journal and year only: nothing for a web page that has none of them.
+const bare = makeDocumentFormatter({ id: "http://www.zotero.org/styles/bare", xml: read("./fixtures/apa.csl").replace(/<bibliography[\s\S]*<\/bibliography>/,
+  '<bibliography subsequent-author-substitute="———"><layout><group delimiter=", "><names variable="author"/>' +
+  '<text variable="container-title"/><date variable="issued"><date-part name="year"/></date></group></layout></bibliography>') }, { locales });
+
+test("a paper for which the style prints nothing in the list isn't there, and all others keep their own entry", () => {
+  const [page, site] = [{ id: "RP", type: "webpage", DOI: "10.1000/xyz" }, { id: "RS", type: "webpage", URL: "https://example.org/a" }];
+  const cs = [page, A, { ...A, id: "RD", issued: { "date-parts": [[2022]] } }, B, site, C].map((item) => cited([flor(item)]));
+  const plan = planRefresh({ citations: cs, lists: [list("{Bibliography}")], formatter: bare });
+  assert.deepEqual(plan.lists[0].text.split("\n"), ["A. Adams, Test Journal, 2020", "———, Test Journal, 2022", "A. Brown, Test Journal, 2019", "A. Clark, Test Journal, 2021"]);
+  assert.deepEqual(plan.entries.filter((e) => e.paper).map((e) => e.text), plan.lists[0].text.split("\n"));
+  assert.deepEqual([plan.unlisted.sort(), plan.listProblems], [["https://doi.org/10.1000/xyz", "https://example.org/a"], []]);
+  const again = planRefresh({ citations: after(cs, plan), lists: [list(plan.lists[0].text.replaceAll("\n", "\r"))], formatter: bare, byHand: "tell" });
+  assert.deepEqual([again.citations, again.lists, again.typedOver], [[], [], []]);
+  const none = planRefresh({ citations: cs.slice(0, 1), lists: [list("{Bibliography}")], formatter: bare });
+  assert.deepEqual([none.lists, none.listProblems.length, none.unlisted], [[], 1, ["https://doi.org/10.1000/xyz"]]);
+});
+
+test("what APA cites in the text only isn't taken for a paper without authors and title, and a number with nothing behind it is", () => {
+  const letter = { id: "RL", type: "personal_communication", author: [{ family: "Moss", given: "E." }], issued: { "date-parts": [[2021]] } };
+  const page = { id: "RP", type: "webpage", DOI: "10.1000/xyz" };
+  const inApa = planRefresh({ citations: [letter, A].map((item) => cited([flor(item)])), lists: [list("{Bibliography}")], formatter: apa });
+  assert.deepEqual([inApa.unlisted, inApa.listProblems, inApa.lists[0].text], [[], [], "Adams, A. (2020). Paper RA. Test Journal, 1."]);
+  const numbers = makeDocumentFormatter({ id: "http://www.zotero.org/styles/bare2", xml: read("./fixtures/nature.csl").replace(/<macro name="access">[\s\S]*?<\/macro>/, '<macro name="access"><text value=""/></macro>') }, { locales });
+  const plan = planRefresh({ citations: [A, page, B].map((item) => cited([flor(item)])), lists: [list("{Bibliography}")], formatter: numbers });
+  assert.deepEqual([plan.unlisted, plan.lists[0].text.split("\n").map((l) => l.split("\t")[0])], [["https://doi.org/10.1000/xyz"], ["1.", "2.", "3."]]);
+});
+
 test("a document written by the Python script needs nothing: same texts, same reference list", () => {
   const fields = loadDocumentXml(new FakeWord(), read("./fixtures/zotero-word-document.xml")).fields.map((f) => ({ raw: f.code, text: shown(f), noteIndex: 0 }));
   const plan = planRefresh({ citations: fields.slice(0, 3), lists: fields.slice(3), formatter: apa });

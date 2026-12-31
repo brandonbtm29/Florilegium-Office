@@ -17,6 +17,8 @@ the place of the old one and restart Word. With the old one everything still wor
   - *Need a look* shows only what may be wrong: a citation you changed by hand, one that can't be read, a retracted paper, a text marker
     whose paper isn't in your library.
   - It follows what you write a moment after you stop, and stays where you scrolled to. Word opens it on the right.
+  - Close it before the last save of a document. Word keeps an open panel in the file, and may say "This add-in is no longer available" when the file
+    is opened again. That message does no harm, and the panel tells you about it until you click *Got it*.
 - **Open Paper** opens the paper of the citation you are in. Anywhere else it brings your library to the front.
 - **Number as you go**, for long documents (More > Settings). Cite puts in the new citation with its number and changes nothing
   else. It still reads the document first, but it writes no more in a long one than in a short one. A paper that is cited already
@@ -60,11 +62,16 @@ the place of the old one and restart Word. With the old one everything still wor
   entries stay as they are.
 - **Words you typed into an entry of the reference list stay when you cite.** Cite, Edit Citation and While You Write only give that entry its new
   number. Update still writes the list as the style has it, but now a window says which words it took out, and where. The same goes for another style,
-  for a line of your own between the entries, and for words you type in the list while an update runs. To change an entry for good, change the
-  reference in Florilegium.
+  and for words you type in the list while an update runs. If an update has to stop, its window names the
+  words that had already gone. To change an entry for good, change the reference in Florilegium.
+  A journal name that you made shorter counts as yours too, and a number you typed in front of an entry in a style without numbers. So does an entry with words of yours in it when you no longer cite its paper: it stays until Update.
+- **A line of your own in the reference list stays when you cite**, and Update names it when it takes it out. After you open a document, Florilegium can't
+  always tell such a line from the entry of a paper you no longer cite. So the first Cite leaves what it isn't sure of and names it in a window, and Update takes
+  it out. In a style with numbers, that is only an entry at the end of the list: further up, the numbers tell.
+- A text marker that stands in the reference list stays there when you cite, and a window says so once. Update takes it out and names it. Citations belong in the text.
 - **Papers with the same author and year stand in the order of their letters**: (Kim, 2020a, 2020b), also when you picked b first. Update puts the
   citations right that you have already. *Keep this order* in Edit Citation still keeps yours.
-- Update also puts an entry of the reference list right that has got another paragraph style, such as Normal.
+- Update also puts an entry of the reference list right that has got another paragraph style, such as Normal, the first and the last one too.
 - The list is no longer emptied before it is written, so saving in the middle of an update no longer stores half a list. With a new style,
   which may put the papers in another order, one may be missing or stand there twice until the update is done.
 - While it works, the bar in the window shows how far it is.
@@ -76,6 +83,10 @@ the place of the old one and restart Word. With the old one everything still wor
   in Word for Mac. The cause is Word's own search with wildcards, so the add-in now searches for plain text only. It also no longer asks Word
   about tracked changes near a link, a cross-reference or another field, which may freeze Word too.
 - **After Edit Citation, the next word you type goes behind the citation.** With the cursor in a number it went into the citation.
+- **PowerPoint: a reference with only a DOI or an address put wrong papers at the foot of slides.** The short style prints authors, title and journal. For a web page
+  that has none of them, the papers after it moved up by one, and the last one read "undefined". Now such a reference shows its address, and all others
+  keep their own text. Click Refresh in presentations that have one. In Word, most styles print the address. If a
+  style has nothing to print for such a paper, a window now says so.
 - The Close button of a window with much to say stays in sight. The text above it scrolls.
 - **What you type or cite in a leftover "[?]" stays.** Undo right after Cite may stop at a citation that says only "[?]". If you typed on or cited
   again with the cursor in it, the next Update took that out together with the "[?]". Now only the "[?]" goes, also when you typed several

@@ -530,6 +530,8 @@ export async function applyPlan(seen, plan, { onProgress = () => {}, listStyle =
   const first = latest.find((w) => w.runs && w.runs.length > 1) || latest.find((w) => w.runs) || latest[0];
   const steps = !first ? [] : trial ? [[first], latest.filter((w) => w !== first)].filter((s) => s.length) : [latest];
 
+  let isListBegun = false;                             // for whoever wants to know what an update that stopped may have taken out of a list
+  const begin = () => { isListBegun = true; };
   return inTurns(async (turns) => {
     const holds = seen.citations.map(plain);           // what the citations should be, step by step
     let now = await collect(turns.context);
@@ -608,21 +610,24 @@ export async function applyPlan(seen, plan, { onProgress = () => {}, listStyle =
     const isThere = () => now.citations.length === holds.length && now.lists.length === seen.lists.length;
     // The list in one piece (onepiece.js). Returns {isDone} if it is right then, else {why: what was wrong, if anything}, with the list as it was.
     const inOnePiece = async (index, w, old, wrong) => {
-      const { problem, isWritten, isTried, were, tracked, was } = await writeInOnePiece(turns.context, now.lists[index], w, listStyle, meanwhile);
+      const { problem, isWritten, isTried, were, tracked, alike, was } = await writeInOnePiece(turns.context, now.lists[index], w, listStyle, meanwhile, begin);
       if (isWritten && was !== old) { await giveBack(index, was, old); throw new Moved(); }  // typed since the list was read
       await look();
       if (!isWritten && isThere() && now.lists[index].text === old) return { why: problem };
       if (!isWritten && !isTried && isThere()) throw new Moved();
       let why = problem || (isThere() ? await wrong({ isRead: true }) : "the list was gone");
+      const isLate = !why;                             // what comes next takes Word a while
       if (!why && breaksAfter(now.lists[index].text) !== breaksAfter(old)) why = "an empty line at its end";
-      if (!why && were) why = otherLook(were, await lookOf(turns.context, now.lists[index]));
+      if (!why && were) why = otherLook(were, await lookOf(turns.context, now.lists[index], alike ? alike[1] : 1));
       if (!why && tracked && tracked !== await trackedNow(turns.context, now.lists[index])) why = "a tracked change in it was gone";
       if (!why) return { isDone: true };
+      if (isLate) await look();
       const isTyped = isThere() && (meanwhile ? isTypedOrOver : isTypedInto)(now.lists[index].text, w.text, old);
       const { text } = now.lists[index] || {};
       if (isTyped) throw new Moved([{ index, one: why }]);
       const isBack = meanwhile || await takeBack(index, old);         // it could take the person's letters while they write
       if (!isThere()) throw new Error("Word lost the reference list while it was written. Undo in Word brings it back. The citations are done.");
+      if (isBack && !meanwhile && now.lists[index].text !== old) throw new Moved([{ index, one: why }]);       // typed right after that
       if (isBack) return { why };
       if (hasNewWords(text, w.text, old)) throw new Moved([{ index, one: why }]);
       throw Object.assign(new Error(`Word didn't write the reference list as it should (${why}), and couldn't take that back because you were typing. ` +
@@ -659,7 +664,7 @@ export async function applyPlan(seen, plan, { onProgress = () => {}, listStyle =
         if (way === "few" && text !== old) continue;   // what is left of the one piece
         const changes = way === "few" ? !w.code && w.changes : w.inPlace !== false && changesOf(text, w.runs, null, { all: true });
         if (!changes) continue;
-        const why = await writeChanges(turns.context, now.lists[index], changes, text, { code: w.code, isAll: way === "inPlace", tell });
+        const why = await writeChanges(turns.context, now.lists[index], changes, text, { code: w.code, isAll: way === "inPlace", tell, begin });
         const is = await wrong();
         how[way] = why || is;
         if (how[way]) {
@@ -672,7 +677,7 @@ export async function applyPlan(seen, plan, { onProgress = () => {}, listStyle =
       if (!how.way) {
         how.way = "whole";
         const { text } = now.lists[index];
-        const made = await writeList(turns.context, now.lists, w, text, tell);
+        const made = await writeList(turns.context, now.lists, w, text, tell, begin);
         unstyled = made.unstyled || unstyled;
         if (made.was !== undefined && made.was !== text) { await giveBack(index, made.was, text); throw new Moved(); }
         await again();
@@ -683,7 +688,11 @@ export async function applyPlan(seen, plan, { onProgress = () => {}, listStyle =
       const isInPlace = ways.some((x) => x.index === index && x.way === "inPlace");
       if (!isAsked && !isInPlace) continue;
       const about = await stylesNow(turns.context, now.lists[index]);
-      if (about ? about.isMixed : isInPlace) { await look(); if (isThere()) unstyled = await evenStyle(turns.context, now.lists[index]) || unstyled; }
+      if (about ? about.isMixed : isInPlace || isPair(now.lists[index].text)) {
+        await look();
+        if (!isThere()) throw new Error(MOVED);
+        unstyled = await evenStyle(turns.context, now.lists[index]) || unstyled;
+      }
     }
     if (plan.lists.length) {
       if (unseen.length) odd.push(...await check(turns.context, now, unseen, holds));
@@ -697,7 +706,7 @@ export async function applyPlan(seen, plan, { onProgress = () => {}, listStyle =
     const refused = listStyle ? await setListLayout(turns.context, now.lists, plan.layout) : "";
     return { written: plan.citations.length, listsWritten: plan.lists.length, odd, unstyled: refused || unstyled,
       laidOut: listStyle && !refused, inFront, ways, took: { citations: written - start, lists: listed - written, layout: Date.now() - listed, trips } };
-  }, meanwhile);
+  }, meanwhile).catch((err) => { throw Object.assign(err, { isListBegun }); });
 }
 
 async function textInFront(context, citations, indexes) {
@@ -743,9 +752,9 @@ async function check(context, now, step, holds) {
 }
 
 // Writes a reference list in one piece, but not one with tracked changes while the person writes (`meanwhile`): whether Word keeps those shows only afterwards, and an
-// Undo could take the person's letters then. Returns {isWritten, isTried, problem: why not, or "", was: its text right before, were: its look before, until Word is trusted with this, tracked: see onePiece}.
+// Undo could take the person's letters then. Returns {isWritten, isTried, problem: why not, or "", was: its text right before, were: its look before, until Word is trusted with this, tracked and alike: see onePiece}.
 const canTakeXml = () => ["PC", "Mac"].includes(String(Office.context.platform)) && Office.context.requirements.isSetSupported("WordApiDesktop", "1.4");
-async function writeInOnePiece(context, list, { runs, code, changes, known, isTrusted }, restyle, meanwhile) {
+async function writeInOnePiece(context, list, { runs, code, changes, known, isTrusted }, restyle, meanwhile, begin) {
   const { field, text } = list;
   let isTried = false;
   try {
@@ -753,9 +762,10 @@ async function writeInOnePiece(context, list, { runs, code, changes, known, isTr
     const first = entriesIn(text) > 1 ? { value: "" } : field.result.paragraphs.getFirst().getRange("Whole").getOoxml();
     const were = isTrusted ? null : await lookOf(context, list);
     if (isTrusted) await context.sync();
-    const { xml, why, tracked } = onePiece(given.value, text, runs, { known, all: !changes, first: first.value, restyle });
+    const { xml, why, tracked, alike } = onePiece(given.value, text, runs, { known, all: !changes, first: first.value, restyle });
+    if (were && alike && alike[0] !== 1) Object.assign(were, await lookOf(context, list, alike[0]));
     // The layout comes next (setListLayout), or the style (evenStyle): a list of one has that of the line it was put in.
-    if (were && entriesIn(text) < 2) LOOK.forEach((name) => delete were[name]); else if (were && restyle) LAYOUT.forEach((name) => delete were[name]);
+    if (were && (entriesIn(text) < 2 || !alike)) LOOK.forEach((name) => delete were[name]); else if (were && restyle) LAYOUT.forEach((name) => delete were[name]);
     if (!xml) return { problem: why };
     if (tracked && meanwhile) return { problem: "" };
     const before = field.result;
@@ -763,8 +773,9 @@ async function writeInOnePiece(context, list, { runs, code, changes, known, isTr
     if (code) field.code = code;
     before.insertOoxml(xml, "Replace");
     isTried = true;
+    begin();
     await context.sync();
-    return { isWritten: true, problem: "", were, tracked, was: before.text };
+    return { isWritten: true, problem: "", were, tracked, alike, was: before.text };
   } catch (err) { return { problem: wordError(err), isTried }; }
 }
 async function trackedNow(context, { field }) {
@@ -781,16 +792,17 @@ async function looksNow(context, { field, text }) {
     return looksOf(xml.value, text);
   } catch { return null; }
 }
-// What a list looks like, by its second entry, and how many paragraphs there are beside its own: neither the layout of another document nor a line
+// What a list looks like, by its second entry (or by another one, `at`, counted from 0), and how many paragraphs there are beside its own: neither the layout of another document nor a line
 // too many would be seen in its text. Nothing here is asked of every paragraph: in Word for Windows that took about 10 seconds with 150 entries (2026-12-31).
 const LAYOUT = ["leftIndent", "firstLineIndent", "lineSpacing", "spaceAfter"];
 const LOOK = ["style", ...LAYOUT];
-async function lookOf(context, { field, text }) {
+async function lookOf(context, { field, text }, at = 1) {
   const { font, paragraphs } = field.result;
   const { body } = context.document;
   const own = entriesIn(text);
   const first = paragraphs.getFirst();                 // Word gives no style for this one
-  const one = own > 1 ? first.getNextOrNullObject() : first;
+  let one = first;
+  for (let i = 0; i < Math.min(at, own - 1); i += 1) one = one.getNextOrNullObject();
   font.load("name,size");
   one.load(LOOK.join(","));
   body.load("text");
@@ -801,10 +813,10 @@ const otherLook = (a, b) => Object.keys(a).filter((name) => (typeof a[name] === 
   .map((name) => `${name} ${b[name]} instead of ${a[name]}`).join(", ");
 
 // Writes changes to a reference list (see changesOf), and its field's `code` if there is a new one. `old`: its text until now. `isAll`:
-// the changes are all of its entries. Returns "", or why the list has to be written in another way.
+// the changes are all of its entries; `begin`: called right before the first one goes. Returns "", or why the list has to be written in another way.
 const STEPS = 25;                                      // changes per round trip
 const STEPS_OF_ALL = 8;
-async function writeChanges(context, { field, raw: was }, changes, old, { code = null, isAll = false, tell = () => {} } = {}) {
+async function writeChanges(context, { field, raw: was }, changes, old, { code = null, isAll = false, tell = () => {}, begin }) {
   if (code) field.code = code;
   const raw = code || was;
   const lines = old.replace(/[\r\n\v]+$/, "").split(/\r\n?|\n/);
@@ -832,6 +844,7 @@ async function writeChanges(context, { field, raw: was }, changes, old, { code =
     // the entry, wherever that is now. With a paper that isn't cited any more they go too.
     let texts = [];
     const send = async () => {
+      begin();
       await context.sync();
       const others = texts.filter(({ at, range }) => isOther(range.text, at)).map(({ at, range, runs }) => ({ range, line: lines[at],
         to: changes.find((x) => [x.runs, ...(x.after || [])].some((line) => line && nameOf(plainText(line)) === nameOf(lines[at]))) || (runs && { at }) })).filter(({ to }) => to);
@@ -893,24 +906,62 @@ async function dropEmpty(context, { field, text }, wanted) {
   } catch { /* whatever it did: the caller looks again */ }
 }
 
-// An entry in another paragraph style (pasted in, say) gets the one that most entries have: it would miss the list's indents. With as many in the one as in the
-// other, that is the list's own style, and where only a few entries have that, nothing is done: the person may have wanted it so. `asLast`: the one of the
-// last entry, the only paragraph that a list of one had before. Returns why Word didn't take it, or "".
+// Word gives no style ("") for the paragraph in which a list's field starts, nor for the one in which it ends. It takes one for them, though, and says which they have when it
+// is asked about the place where the paragraph starts (Word for Windows and for Mac, 2026-12-31).
+function startOf(p) {
+  const start = p.getRange("Start");
+  start.load("style");
+  return start;
+}
+// What Word calls the styles of a reference list in its own language: [{style: its English name, name}]. To be read after the next round trip.
+function listStyles(context) {
+  const found = LIST_STYLES.map((name) => context.document.getStyles().getByNameOrNullObject(name));
+  found.forEach((style) => style.load("nameLocal"));
+  return () => LIST_STYLES.map((style, i) => ({ style, name: found[i].isNullObject ? style : found[i].nameLocal }));
+}
+const lineOf = (text, isLast) => { const all = text.replace(/[\r\n\v]+$/, "").split(/\r\n?|\n/); return bare(all[isLast ? all.length - 1 : 0]); };
+// The paragraph styles of a list's first and last entry. "" for one that has something else in its paragraph: what stands in front of the list or behind it is the person's (`isAny`: never mind).
+// Also "" where the style of the place is one of letters (an entry marked as Strong, say): it says nothing of the paragraph. `starts`: see startOf; `others`: styles that entries between them have.
+async function endStyles(context, ends, starts, { field, text }, others, { isAny = false } = {}) {
+  const styles = ends.map((p, i) => (isAny || bare(seenText(p.text, i ? "" : field.code)) === lineOf(text, i > 0) ? starts[i].style : ""));
+  const unsure = [...new Set(styles)].filter((name) => name && !others.includes(name));
+  if (!unsure.length) return styles;
+  const found = unsure.map((name) => context.document.getStyles().getByNameOrNullObject(name));
+  found.forEach((style) => style.load("type"));
+  await context.sync();
+  const ofLetters = unsure.filter((_, i) => !found[i].isNullObject && found[i].type === "Character");
+  return styles.map((name) => (ofLetters.includes(name) ? "" : name));
+}
+// The style that all entries should be in, or "" if nothing is to be done. `styles`: that of each entry, "" where it isn't known. An entry in another one (pasted in, say) gets the one that
+// most entries have: it would miss the list's indents. With as many in the one as in the other, that is the list's own style, and where only a few entries have that, nothing is done: the person
+// may have wanted it so. `ours`: the names of the list's own styles.
+function usualStyle(styles, ours = LIST_STYLES) {
+  const known = styles.filter(Boolean);
+  const count = new Map();
+  known.forEach((style) => count.set(style, (count.get(style) || 0) + 1));
+  if (count.size < 2) return "";
+  const own = ours.find((style) => count.has(style));
+  const [[most, times]] = [...count].sort((a, b) => b[1] - a[1] || (b[0] === own) - (a[0] === own));
+  return (own && most !== own) || 2 * times < known.length + (own ? 0 : 1) ? "" : most;
+}
+// Gives every entry the usual style. `asLast`: that of the last entry, the only paragraph that a list of one had before. Returns why Word didn't take it, or "".
 async function evenStyle(context, { field, text }, { asLast = false } = {}) {
   try {
     const { paragraphs } = field.result;
     paragraphs.load("items/style");
     await context.sync();
     const all = paragraphs.items.slice(0, entriesIn(text));
-    const entries = all.filter((p) => p.style);         // "" for the one the list starts in
-    const count = new Map();
-    entries.forEach(({ style }) => count.set(style, (count.get(style) || 0) + 1));
-    if (count.size < 2) return "";
-    const own = LIST_STYLES.find((style) => count.has(style));
-    const [[most, times]] = [...count].sort((a, b) => b[1] - a[1] || (b[0] === own) - (a[0] === own));
-    if (!asLast && ((own && most !== own) || 2 * times < entries.length + (own ? 0 : 1))) return "";
-    const usual = asLast ? entries[entries.length - 1].style : most;
-    (asLast ? all : entries).filter((p) => p.style !== usual).forEach((p) => { p.style = usual; });
+    const ends = [all[0], all[all.length - 1]];
+    const starts = ends.map(startOf);
+    ends.forEach((p) => p.load("text"));
+    const ours = listStyles(context);
+    await context.sync();
+    const between = all.slice(1, -1).map((p) => p.style);
+    const [first, last] = await endStyles(context, ends, starts, { field, text }, between, { isAny: asLast });
+    const styles = all.length > 1 ? [first, ...between, last] : [last];
+    const usual = asLast ? last : usualStyle(styles, ours().map(({ name }) => name));
+    if (!usual) return "";
+    all.forEach((p, i) => { if (styles[i] && styles[i] !== usual) p.style = usual; });
     await context.sync();
     return "";
   } catch (err) { return wordError(err); }
@@ -924,7 +975,7 @@ const evenLists = (lists) => inTurns(async (turns) => {
     try {
       const field = await listNow(turns.context, lists, index).catch(() => null);                   // it has gone meanwhile
       const about = field && field.result.text === text ? await stylesNow(turns.context, { field, text }) : null;
-      if (about && about.isMixed) unstyled = await evenStyle(turns.context, { field, text }) || unstyled;
+      if (about ? about.isMixed : field && field.result.text === text && isPair(text)) unstyled = await evenStyle(turns.context, { field, text }) || unstyled;
     } catch (err) { unstyled = wordError(err); }
   }
   return unstyled;
@@ -947,12 +998,13 @@ async function listNow(context, lists, index) {
     await context.sync();
     field = fields.items.filter((f) => fieldKind(f.code) === "bibliography")[lists.slice(0, index).filter((l) => l.story === "text").length];
   }
-  field = field || (await collect(context, { where: afresh(context) })).lists[index].field;
+  field = field || ((await collect(context, { where: afresh(context) })).lists[index] || {}).field;
+  if (!field) throw new Error(MOVED);                  // it has gone
   field.result.load("text");
   await context.sync();
   return field;
 }
-async function writeList(context, lists, w, old, tell) {
+async function writeList(context, lists, w, old, tell, begin) {
   const { field } = lists[w.index];
   if (w.code) field.code = w.code;
   if (!w.runs) { await context.sync(); return { unstyled: "" }; }
@@ -974,6 +1026,7 @@ async function writeList(context, lists, w, old, tell) {
     const some = runs.slice(i, i + (i ? LIST_BATCH : 3));
     piece = writeRuns(result, some, before, piece, { isList: true });
     before = some[some.length - 1];
+    begin();
     await context.sync();
     if (!i) was = result.text;
     if (!i) list = await listNow(context, lists, w.index);
@@ -1056,27 +1109,35 @@ async function setListLayout(context, lists, layout) {
   } catch (err) { return wordError(err); }
 }
 // {styles: those of its entries, or null if an entry has a layout of its own, ends: its first entry and its last one, of which the XML doesn't say that, isMixed: whether
-// its entries are in several styles, but for the first one}, or null if each entry has to be asked.
+// an entry is in another style than it should be}, or null if each entry has to be asked.
 async function stylesNow(context, { field, text }) {
-  if (!["PC", "Mac"].includes(String(Office.context.platform))) return null;
+  if (!["PC", "Mac"].includes(String(Office.context.platform)) || entriesIn(text) < 3) return null;
   try {
     const xml = field.result.getOoxml();
     const { paragraphs } = field.result.getRange("Whole");
     const [first, last] = [paragraphs.getFirst(), paragraphs.getLast()];
-    const before = last.getPreviousOrNullObject();
-    const ends = [last, before, before.getPreviousOrNullObject()];                             // Word also gives the one behind a list that ends in a paragraph mark
-    [first, ...ends].forEach((p) => p.load("text,style"));
+    const before = last.getPreviousOrNullObject();                                             // Word also gives the one behind a list that ends in a paragraph mark
+    const ends = [first, last, before];
+    ends.forEach((p) => p.load("text"));
+    const starts = ends.map(startOf);
+    const second = first.getNextOrNullObject();
+    second.load("style");
+    const ours = listStyles(context);
     await context.sync();
-    const line = bare(text.replace(/[\r\n\v]+$/, "").split(/[\r\n]/).pop());
-    const at = ends.slice(0, 2).findIndex((p) => !p.isNullObject && line && bare(p.text).includes(line));
+    const line = lineOf(text, true);
+    const at = [1, 2].find((i) => line && bare(ends[i].text).includes(line));
     const styles = stylesOf(xml.value, text);
-    if (!styles || at < 0) return null;
-    const [end, next] = ends.slice(at);
-    return { styles: stylesOf(xml.value, text, { isPlain: true }), ends: [first, end], isMixed: styles.length > 1 || Boolean(end.style && next.style && end.style !== next.style) };
+    if (!styles || !at) return null;
+    // The XML has the English names of Word's own styles, whatever the person's language is, and everything else has theirs.
+    const inEnglish = new Map([[second.style, styles[0]], ...ours().map(({ style, name }) => [name, style])]);
+    const own = (await endStyles(context, [first, ends[at]], [starts[0], starts[at]], { field, text }, [second.style])).map((name) => inEnglish.get(name) || name);
+    return { styles: stylesOf(xml.value, text, { isPlain: true }), ends: [first, ends[at]], isMixed: Boolean(usualStyle([own[0], ...styles, own[1]])) };
   } catch { return null; }
 }
 // How many paragraphs of a list's range are its own: Word also gives the one after them if the list ends in a paragraph mark.
 const entriesIn = (text) => text.replace(/[\r\n]+$/, "").split(/\r\n?|\n/).length;
+// Of two entries the XML tells nothing (stylesOf), and asking about both is quick.
+const isPair = (text) => entriesIn(text) === 2;
 
 // ------------------------------------------------------------------ at the cursor
 const IN_NOTE = /^(Footnote|Endnote|NoteItem)$/;

@@ -374,6 +374,52 @@ test("Update and Save: what the person chooses in its window is saved too", asyn
   assert.deepEqual([word.saves.length, word.saves[2][1]], [3, word.text()]);
 });
 
+test("an update that stops because the person types: the window also names the words that it had taken out of the list by then", async () => {
+  const all = Array.from({ length: 13 }, (_, i) => paper(`RPAPER${i + 10}222`, `Author${String.fromCharCode(65 + i)}`, 2000 + i));
+  const type = (behind, words) => word.body.nodes.splice(word.body.find(behind) + 1, 0, ...[...words].map((c) => ({ t: "ch", c, fmt: {} })));
+  let said = 0;
+  try {
+    all.forEach((p) => { papers[p.id] = p; });
+    for (let k = 1; ; k += 1) {
+      await openWord();
+      flor.selected = all.map((p) => p.id);
+      await office.click("insertSelected");
+      const { nodes } = word.body;
+      word.selection = word.body.range(nodes.length - 1, nodes.length - 1);
+      await office.click("insertBibliography");
+      type(`Paper ${all[2].id}`, " mine");
+      const from = word.log.syncs;
+      word.beforeSync = (n) => { if (n === from + k) { word.keep(); type(`Paper ${all[11].id}`, " another"); } };
+      const w = await office.click("updateCitations");
+      word.beforeSync = null;
+      if (k > word.log.syncs - from) break;
+      const isGone = !word.text().includes(`${all[2].id} mine`);
+      if (isGone) assert.match(problemOf(w), /had typed into .*without .*"mine\.?" in/, `${k}`);
+      if (isGone && /document changed/.test(problemOf(w))) said += 1;
+    }
+    assert.ok(said > 0);
+  } finally { all.forEach((p) => { delete papers[p.id]; }); }
+});
+
+test("Update and Save in a new document with a citation that can't be read: Update the others names the words that it takes out of the list", async () => {
+  flor.selected = [A];
+  await office.click("insertSelected");
+  word.cursor("Carbon"); flor.selected = [B];
+  await office.click("insertSelected");
+  const { nodes } = word.body;
+  word.selection = word.body.range(nodes.length - 1, nodes.length - 1);
+  await office.click("insertBibliography");
+  nodes.splice(word.body.find(`Paper ${A}`) + 1, 0, ...[..." mine"].map((c) => ({ t: "ch", c, fmt: {} })));
+  word.fields.find((f) => f.code.includes(B)).code = " ADDIN ZOTERO_ITEM CSL_CITATION {broken ";
+  word.savesLate = true;                                // Word's window for the name is still open when it answers
+  const w = await office.click("updateAndSave");
+  assert.match(problemOf(w), /Nothing was changed: 1 citation can't be read/);
+  assert.ok(word.text().includes(`Paper ${A} mine`));
+  await w.press("updateRest");
+  assert.match(problemOf(office.window), /had typed into .*"mine\.?" in/);
+  assert.ok(!word.text().includes(`Paper ${A} mine`));
+});
+
 test("Update and Save: an error on the way says that nothing was saved; a click while Update runs comes after it", async () => {
   flor.selected = [A];
   await office.click("insertSelected");

@@ -129,7 +129,7 @@ function namesIn(xml) {
   }
   return (props) => { const [, id] = /<w:pStyle\s[^>]*w:val="([^"]*)"/.exec(props) || []; return id === undefined ? usual : names.get(id); };
 }
-// The styles that the entries of a list are in, by name, without the first and the last one: Word doesn't say those reliably. Null if the XML can't tell. `isPlain`:
+// The style that each entry of a list is in, by name, without the first and the last one: Word doesn't say those reliably. Null if the XML can't tell. `isPlain`:
 // also if one of them has indents or spacing of its own, or by a numbering. To ask Word for the same, paragraph by paragraph, took about 10 seconds for
 // 150 entries (Word for Windows, 2026-12-31).
 export function stylesOf(xml, old, { isPlain = false } = {}) {
@@ -140,7 +140,7 @@ export function stylesOf(xml, old, { isPlain = false } = {}) {
   if (all.length < count) return null;
   const between = all.slice(1, -1);
   const names = between.map((props) => settled(props)).map(namesIn(xml));
-  return names.includes(undefined) || (isPlain && between.some((props) => /<w:(?:ind|spacing|numPr|pPrChange)\b/.test(beforeMark(props)))) ? null : [...new Set(names)];
+  return names.includes(undefined) || (isPlain && between.some((props) => /<w:(?:ind|spacing|numPr|pPrChange)\b/.test(beforeMark(props)))) ? null : names;
 }
 
 // ------------------------------------------------------------------ and written
@@ -201,7 +201,8 @@ function renumberedTracked({ runs, tracked }, line) {
 // A new entry looks like most of the others, not like the first one: that may have a page break in front of it.
 // The last paragraph of a list comes without its mark, and Word for Mac gives no style for it then (seen on 2026-12-31). In the document it keeps
 // its mark, so that is right, but no other entry may take its look from there: they all looked like body text, in a list inserted again.
-// Returns {xml, tracked: the words of the tracked changes that are still in it (trackedIn), or ""}, or {why} it can't be done.
+// Returns {xml, tracked: the words of the tracked changes that are still in it (trackedIn), or "", alike: [an entry of the old list, one of the new list], counted from 0,
+// whose paragraphs should look the same, or null}, or {why} it can't be done.
 const LOOKS = /<w:p(?:\s[^>]*?)?>([\s\S]*)/;
 // The most frequent one; of two that are there as often, one that `isBetter`.
 function most(all, isBetter = () => false) {
@@ -253,5 +254,8 @@ function inPiece([xml, front, , end], there, old, runs, { known, all, first, res
       runs: isSame ? renumbered(own[at].runs, line) : line.map((r) => ({ props: propertiesFor(r, base), text: r.text })) };
   });
   const tracked = made.map((p) => p.tracked).join("");
-  return { xml: front + [...made, ...more].map(paragraphXml).join("") + there.behind + end, tracked: tracked && trackedIn(tracked) };
+  // The second entry, if it looks as the second one did; else one that looks like most of them. Not the first one, and the last one only of two.
+  const isSecond = Math.min(own.length, made.length) < 3 || made[1].props === looks[1];
+  const alike = isSecond ? [1, 1] : [looks, made.slice(0, -1).map((p) => p.props)].map((all) => all.indexOf(usual.props, 1));
+  return { xml: front + [...made, ...more].map(paragraphXml).join("") + there.behind + end, tracked: tracked && trackedIn(tracked), alike: alike.includes(-1) ? null : alike };
 }

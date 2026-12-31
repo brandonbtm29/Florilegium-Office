@@ -192,36 +192,42 @@ test("a marker typed with Track Changes on, one with letters added, one without 
   assert.deepEqual(r.markers.left.map((m) => m.why), ["there is a citation, a link, another field, a note or a picture in it. Move that out of the brackets"]);
 });
 
-test("a marker typed at the end of the reference list: Update says that it can't stay there, While You Write leaves the list", async () => {
+test("a marker typed at the end of the reference list: Cite leaves it and says so once, Update says that it took it out, While You Write leaves the list", async () => {
   for (const id of [A, "RZZZZ9999"]) {
     start();
     word.paragraph(["One ", cited(A), "."]).paragraph([{ code: LIST, text: "old" }]);
-    await session.refresh();
+    await session.refresh({ thorough: true });
     const list = word.fields.find((f) => f.code.includes("ZOTERO_BIBL"));
     const before = shown(list);
     word.cursorIn(list, "end");
     type(` [[flor: x #${id}]]`);
     await session.refresh({ meanwhile: true });
     assert.equal(shown(list), `${before} [[flor: x #${id}]]`);
-    const r = await session.refresh();
-    assert.deepEqual([shown(list), cites().length], [before, 1]);
+    const stands = /1 text marker stands in the reference list.*x #.*Put it in the text instead/;
+    assert.match(said(await session.refresh()), stands);
+    assert.doesNotMatch(said(await session.refresh()), stands);
+    assert.deepEqual([shown(list), cites().length], [`${before} [[flor: x #${id}]]`, 1]);
+    const r = await session.refresh({ thorough: true });
+    assert.deepEqual([shown(list), cites().length, r.typedOver], [before, 1, []]);
     assert.match(said(r), /1 text marker stood in the reference list.*x #.*Put it in the text instead/);
   }
 });
 
-test("a broken marker in the reference list: Update names it too, and While You Write leaves the list", async () => {
+test("a broken marker in the reference list: Cite and Update name it too, and While You Write leaves the list", async () => {
   for (const text of [`[[flor: x #${C}]`, `[[flor: x [2020] #${C}]]`, `[[flor: x #${C}`]) {
     start();
     word.paragraph(["One ", cited(A), " and ", cited(B), "."]).paragraph([{ code: LIST, text: "old" }]);
-    await session.refresh();
+    await session.refresh({ thorough: true });
     const list = word.fields.find((f) => f.code.includes("ZOTERO_BIBL"));
     const before = shown(list);
     word.cursorIn(list, "end");
     type(` ${text}`);
     await session.refresh({ meanwhile: true });
     assert.equal(shown(list), `${before} ${text}`);
-    const r = await session.refresh();
-    assert.deepEqual([shown(list), cites().length, r.markers.left], [before, 2, []]);
+    assert.match(said(await session.refresh()), /1 text marker stands in the reference list.*\[\[flor: x.*Put it in the text instead/);
+    assert.deepEqual([shown(list), cites().length], [`${before} ${text}`, 2]);
+    const r = await session.refresh({ thorough: true });
+    assert.deepEqual([shown(list), cites().length, r.markers.left, r.typedOver.length], [before, 2, [], Number(text.includes("[2020]"))]);
     assert.match(said(r), /1 text marker stood in the reference list.*\[\[flor: x.*Put it in the text instead/);
   }
 });
@@ -725,7 +731,7 @@ test("a citation that can't be read: no marker gets a number either, and they sa
 
 test("a reference list in a footnote in front of the one in the text: both are written", async () => {
   word.paragraph(["One ", cited(A), " and ", cited(B), { note: ["See ", { code: LIST, text: "old list" }] }, "."]).paragraph([{ code: LIST, text: "old" }]);
-  await session.refresh();
+  await session.refresh({ thorough: true });
   const lists = word.fields.filter((f) => f.code.includes("ZOTERO_BIBL")).map(shown);
   assert.equal(lists.length, 2);
   for (const l of lists) assert.match(l, /^Adams, Q\. \(2020\).*Brown, Q\. \(2019\)/s);
@@ -953,7 +959,7 @@ test("While You Write: Undo pressed while an update writes the numbers: the next
   for (let n = 1; n < 24; n += 1) for (const presses of [1, 2, 4]) {
     start("nature");
     word.paragraph([`Numbers ${n} ${presses}: `, cited(A), " one ", cited(B), " two ", cited(C), " three."]).paragraph([{ code: LIST, text: "old" }]);
-    await session.refresh();
+    await session.refresh({ thorough: true });
     await instant.set(true);
     await instant.pause();
     word.cursor(" three");
@@ -974,7 +980,7 @@ test("While You Write: Undo pressed while an update writes the numbers: the next
 test("While You Write: a marker in the list holds the list back; once it is gone the list follows by itself", async () => {
   start("nature");
   word.paragraph(["Held back: one ", cited(A), " two."]).paragraph([{ code: LIST, text: "old" }]).paragraph("");
-  await session.refresh();
+  await session.refresh({ thorough: true });
   await instant.set(true);
   await instant.pause();
   const list = () => shown(word.fields.find((f) => f.code.includes("ZOTERO_BIBL")));

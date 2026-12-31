@@ -2,6 +2,7 @@
 // Florilegium use, so all three print the same. (shared/cite.js formats single entries, for PowerPoint.)
 
 import CSL from "../vendor/citeproc.js?v=0.8.0";
+import { bibliographyOf } from "../shared/bibliography.js?v=0.8.0";
 import { inOrder } from "./shown.js?v=0.8.0";
 
 // Zotero and Florilegium print the first word after a colon in capitals for APA ("Covalent networks: A review").
@@ -77,7 +78,7 @@ export function makeDocumentFormatter(style, { locales = {}, lang = null } = {})
   // `citations` in document order: [{citationItems: [{id, locator, label, prefix, suffix, "suppress-author"}], noteIndex,
   // unsorted, keepsOrder: it isn't printed by this, so its papers may stand as they are}]; `data`: id -> CSL-JSON; `uncited`: ids the list shows too. Returns {citations: [html], open: [the same with a "#" for each
   // number, or null], orders: [the order its papers are printed in, for one that should have another than it has (inLetterOrder), or null],
-  // list: null (the style has none) or {entries: [{id, html}], indent, firstLine, lineSpacing, spaceAfter} in points}.
+  // list: null (the style has none) or {entries: [{id, html: "" if the style prints nothing for it}], indent, firstLine, lineSpacing, spaceAfter} in points}.
   function format(citations, ...more) {
     let { engine, texts } = print(citations, ...more);
     const orders = hasLetters ? engine.registry.citationreg.citationByIndex.map((c, i) => (citations[i].keepsOrder ? null : inLetterOrder(c, engine))) : [];
@@ -100,10 +101,9 @@ export function makeDocumentFormatter(style, { locales = {}, lang = null } = {})
   }
 
   function list(engine) {
-    const made = engine.makeBibliography();
+    const made = bibliographyOf(engine);
     if (!made) return null;
-    const [meta, html] = made;
-    return { entries: meta.entry_ids.map((ids, i) => ({ id: String(ids[0]), html: html[i] })), ...layout(meta) };
+    return { entries: made.entries.map(({ id, text }) => ({ id, html: text })), ...layout(made.meta) };
   }
 
   const engine = start({});

@@ -116,7 +116,7 @@ test("a list Zotero made, which ends with a paragraph mark: the next heading doe
   useStyle("nature", { bibliographyStyleHasBeenSet: true });
   word.paragraph(["As shown", zotero("AAAA1111", PAPERS.RA, "7"), "."]);
   word.paragraph([{ code: listCode(), text: "7.\tOld entry.\rAnother.\r" }, "Appendix"], "Bibliography");
-  await session.refresh();
+  await session.refresh({ thorough: true });
   assert.equal(word.text(), "As shown1.\r1.\tAdams, A. Paper RA. Test Journal 1, (2020).\rAppendix\r");
 });
 
@@ -141,7 +141,7 @@ test("an entry that starts in italics (a work without an author) stays apart fro
   const note = { id: "RN", type: "report", title: "Understanding rheology", issued: { "date-parts": [[2015]] }, publisher: "TA" };
   word.paragraph([zotero("AAAA1111", PAPERS.RA, "x"), zotero("NNNN1111", note, "y"), zotero("ZZZZ1111", PAPERS.RZEFGH2345, "z")]);
   word.paragraph([{ code: listCode(), text: "old\r" }], "Bibliography");
-  const r = await session.refresh();
+  const r = await session.refresh({ thorough: true });
   assert.match(look(word.fields[3]), /<i>\rUnderstanding rheology<\/i>/);      // the break goes with the entry behind it
   const entries = shown(word.fields[3]).split("\r");
   assert.equal(entries.length, 4);                     // three and the list's own last mark
@@ -166,15 +166,15 @@ test("two entries that Word joined are noticed, and the next Refresh sets them a
 
 test("Word refuses the paragraph style: the list is written all the same, and the pane says so", async () => {
   useStyle("nature");
-  word.paragraph(["A", zotero("AAAA1111", PAPERS.RA, "x"), zotero("BBBB1111", PAPERS.RB, "y"), "."]);
-  word.paragraph([{ code: listCode(), text: "old" }], "Bibliography");
-  word.changeText = (t) => {                           // new paragraphs come in another style
-    if (/Paper R/.test(t)) word.body.nodes.forEach((n) => { if (n.c === "\r") n.style = "Other"; });
+  word.paragraph(["A", zotero("AAAA1111", PAPERS.RA, "x"), zotero("BBBB1111", PAPERS.RB, "y"), zotero("CCCC1111", PAPERS.RC, "z"), "."]);
+  word.paragraph([{ code: listCode(), text: "old\rlist\rhere" }], "Bibliography");
+  word.changeText = (t) => {                           // a new paragraph comes in another style
+    if (/Paper R/.test(t)) word.body.nodes.filter((n) => n.c === "\r")[2].style = "Other";
     return t;
   };
   word.refuseStyle = true;
-  const r = await session.refresh();
-  assert.equal(shown(word.fields[2]), "1.\tAdams, A. Paper RA. Test Journal 1, (2020).\r2.\tBrown, A. Paper RB. Test Journal 1, (2019).");
+  const r = await session.refresh({ thorough: true });
+  assert.match(shown(word.fields[3]), /^1\.\tAdams, A\. Paper RA\. Test Journal 1, \(2020\)\.\r2\.\tBrown, A\. Paper RB\. Test Journal 1, \(2019\)\.\r3\.\tClark/);
   assert.equal(r.unstyled, "InvalidArgument at Paragraph.style");
   assert.match(describe(r).map((l) => l.text).join("\n"), /didn't take the style of its paragraphs.*InvalidArgument at Paragraph\.style/);
 });
@@ -384,8 +384,8 @@ test("a list from EndNote keeps its paragraph style, which gets the layout too; 
   useStyle("nature");
   const { styles } = word;
   styles["EndNote Bibliography"] = {};
-  word.paragraph(["A", zotero("AAAA1111", PAPERS.RA, "1"), " B", zotero("BBBB1111", PAPERS.RB, "2"), "."]);
-  word.paragraph([{ code: listCode(), text: "1.\tOld\r2.\tList" }], "EndNote Bibliography");
+  word.paragraph(["A", zotero("AAAA1111", PAPERS.RA, "1"), " B", zotero("BBBB1111", PAPERS.RB, "2"), " C", zotero("CCCC1111", PAPERS.RC, "3"), "."]);
+  word.paragraph([{ code: listCode(), text: "1.\tOld\r2.\tList\r3.\tHere" }], "EndNote Bibliography");
   await session.changeStyle("apa");
   assert.equal(styles["EndNote Bibliography"].leftIndent, 36);
   assert.equal(styles.Bibliography.leftIndent, 36);

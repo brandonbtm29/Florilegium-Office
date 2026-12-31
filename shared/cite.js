@@ -3,6 +3,7 @@
 // references (see citations.js, TAGS).
 
 import CSL from "../vendor/citeproc.js?v=0.8.0";
+import { bareOf, bibliographyOf, saysNothing } from "./bibliography.js?v=0.8.0";
 import { mark, unmarked, fromMarked } from "./rich.js?v=0.8.0";
 
 // citeproc's plain text output, with the formatting marked (rich.js reads the marks). Functions, not templates:
@@ -54,10 +55,8 @@ export function makeFormatter(styleXml, { locales = {}, lang = null } = {}) {
   function bibliography(ids, data, mode) {
     if (!load(ids, data).length) return [];
     engine.setOutputFormat(mode);
-    const result = engine.makeBibliography();
-    if (!result) return [];
-    const [meta, texts] = result;
-    return meta.entry_ids.map((group, i) => ({ id: group[0], text: String(texts[i]) }));
+    const made = bibliographyOf(engine);
+    return made ? made.entries.map(({ id, text }) => ({ id, text: saysNothing(text) ? `${text.trim()} ${unmarked(bareOf(data[id]))}`.trim() : text })) : [];
   }
 
   // The formatted entry of each reference that has data, by ID, as plain text.

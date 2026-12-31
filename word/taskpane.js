@@ -247,7 +247,7 @@ async function work(fn) {
     const word = Boolean(err && err.debugInfo);        // one of Word's own, often a single word
     lastError = word ? `${doc.wordError(err)}: ${text}` : "";
     showReport([{ text: word ? `Word stopped with an error (${doc.wordError(err)}). Click Refresh to see whether everything is ` +
-      "in place; Undo in Word takes the last changes back." : text, kind: "problem" }]);
+      "in place; Undo in Word takes the last changes back." : text, kind: "problem" }, ...(err && err.also ? [{ text: err.also, kind: "problem" }] : [])]);
   } finally {
     busy = false;
     document.body.style.cursor = "";

@@ -11,9 +11,10 @@ import { addToList, backInList, fromMarker, onlyInList, planMarkers, takeFromLis
 import { leaveOutYear } from "./shown.js?v=0.8.0";
 import { citesOf, signatureOf } from "./instant.js?v=0.8.0";
 import { markedIds, overviewOf } from "./overview.js?v=0.8.0";
-import { createWritten, nameOf } from "./entries.js?v=0.8.0";
+import { isStill } from "./byhand.js?v=0.8.0";
+import { bare, createWritten, nameOf } from "./entries.js?v=0.8.0";
 import { writeAlone } from "./alone.js?v=0.8.0";
-import { plainText } from "./richtext.js?v=0.8.0";
+import { htmlRuns, plainText } from "./richtext.js?v=0.8.0";
 import { notedRuns } from "./noted.js?v=0.8.0";
 
 const US = "en-US";
@@ -55,12 +56,15 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
   const ours = createOurs();                           // the texts written so far
   const written = createWritten();                     // the reference lists
   const wrote = new Map();                             // and their entries, whatever became of them (typedInto in byhand.js)
+  let inLists = new Set();                             // the papers that have one now
+  const theirs = new Map();                            // the lines there that are no entry -> whether the person knows of them
   let looked = null;                                   // what the last look has read
   const proven = new Set();                            // what Word has taken as written in this session: "runs", a citation's text, and "code"
   const partsOf = (plan) => ["runs", "code"].filter((part) => plan.citations.some((w) => w[part]));
   let took = "";                                       // how long the parts of the last update took, for Details
   const history = [];                                  // the last ones that wrote something, in short: does Word get slower?
   let slow = { times: 0, ms: 0 };                      // how many updates nobody asked for took long, and how long the last one of them
+  const known = new Set();                             // the text markers in a list that the person knows of
   const untold = [];                                   // the markers taken out that nobody was told of yet: something failed after that
   let cleared = 0;                                     // the same for unfinished citations, [?], that were taken out
 
@@ -237,9 +241,18 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
   }
 
   // ---------------------------------------------------------------- Refresh
+  // For an error of an update that had written the list by then: what it says of the words (`typed`, see typedOver) and text markers that aren't there any longer. The next update can't
+  // know what stood there.
+  async function alsoGone(err, typed, markers) {
+    let texts = [];
+    try { texts = (await doc.readDocument({})).lists.map((l) => l.text); } catch { /* then all of them */ }
+    const gone = typed.filter((x) => !texts.some((text) => isStill(x, text)));
+    gone.forEach((x) => { if (x.isOwn) theirs.set(nameOf(x.line), true); });
+    return Object.assign(err, { also: [...takenOut(gone), stoodInList(markers.filter((m) => !texts.some((text) => text.includes(m))))].filter(Boolean).join(" ") });
+  }
   // `restyle`: the person chose another style; `before`: the formatter of the old one, if it is known. If not, nobody can tell what was typed into the list.
   // `meanwhile`: the person goes on writing (document.js). `cites` in what it returns: what the document cites then (instant.js).
-  async function run(d, chosen, { answers, leaveBroken, restyle = false, before = null, meanwhile = false, keepLists = false, thorough = false }) {
+  async function run(d, chosen, { answers, leaveBroken, restyle = false, before = null, meanwhile = false, keepLists = false, thorough = false, inList = [] }) {
     took = "nothing written";
     const formatter = await formatterFor(chosen);
     let known = { items: {}, retracted: [] };
@@ -249,14 +262,18 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
     const listed = (d.extras.listed || []).map((k) => ({ uris: k.uris, itemData: known.items[florilegiumId(k.uris)] || k.itemData }));
     onProgress("Working out the citations…");
     const plan = planRefresh({ citations: d.citations, lists: d.lists, formatter, library: known.items, answers, listed, ours,
-      byHand: restyle && !before ? "" : thorough || restyle ? "tell" : "keep", before, wrote });
+      byHand: thorough || restyle ? "tell" : "keep", before, isOther: restyle && !before, wrote, last: inLists, theirs });
+    // A text marker in the list is named by itself (told).
+    const isMore = ({ words }) => { const rest = inList.reduce((text, m) => text.replace(m, ""), words); return rest === words || /[\p{L}\p{N}]/u.test(rest); };
+    const [typedOver, stays] = [plan.typedOver, plan.stays].map((all) => all.filter((x) => isMore({ words: x.line, ...x })));
     const waits = keepLists && plan.lists.length > 0;
     if (waits) plan.lists = [];
     const report = {
       total: d.citations.length, references: plan.references, inNotes: d.citations.filter((c) => c.story !== "text").length,
       onlyListed: plan.onlyListed, lists: d.lists.length, other: d.other, style: chosen.style, shared: Boolean(styleName(chosen.style.address)),
       questions: plan.questions, kept: plan.kept, broken: plan.broken, listProblems: plan.listProblems,
-      unprinted: plan.unprinted, twins: plan.twins, typedOver: waits ? [] : plan.typedOver, retracted: known.retracted, written: 0, listsWritten: 0, odd: [], stopped: false,
+      unprinted: plan.unprinted, unlisted: plan.unlisted, twins: plan.twins, texts: waits ? d.lists.map((l) => l.text) : plan.texts, typedOver: waits ? [] : typedOver, stays: waits || meanwhile ? [] : stays.filter((x) => x.isUnsure).map((x) => x.line),
+      retracted: known.retracted, written: 0, listsWritten: 0, odd: [], stopped: false,
     };
     const codes = new Map(plan.citations.map((w) => [w.index, w.code]));
     report.cites = waits ? null : citesOf(d.citations.map((c, i) => codes.get(i) || c.raw));       // null: it isn't done, so look again
@@ -272,13 +289,19 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
     const prefs = await saveSettings(d, chosen, formatter, { restyle, listStyle, reread: plan.reread, listed });
     ours.learn(plan.citations);
     const noteLists = written.plan(d.lists.map((l) => l.text), plan.lists.filter((l) => l.runs), { whole: listStyle, thorough, restyle });
+    // Before it is written: where the person types then, this stops, and the next Update has to know what is theirs.
+    if (!waits) {
+      plan.entries.forEach((e) => { if (e.paper || !wrote.has(nameOf(e.text))) wrote.set(nameOf(e.text), e); if (e.paper) inLists.add(e.paper); });
+      [...plan.stays, ...plan.typedOver.filter((x) => x.isOwn)].forEach(({ line, isUnsure }) => theirs.set(nameOf(line), theirs.get(nameOf(line)) || !isUnsure));
+    }
     const { laidOut, inFront, ...done } = await doc.applyPlan(d, plan, { onProgress, listStyle, meanwhile, isAsked: thorough || restyle, trial: partsOf(plan).some((part) => !proven.has(part)),
-      lookInFront: behindNames.map((w) => w.index) }).catch((err) => {
+      lookInFront: behindNames.map((w) => w.index) }).catch(async (err) => {
       if (err.ways) noteLists({ odd: [err], ways: err.ways });        // maybe nobody typed there, and Word can't do it this way
-      throw err;
+      throw err.isListBegun ? await alsoGone(err, report.typedOver, inList) : err;
     });
     noteLists(done);
-    if (!waits) plan.entries.forEach((e) => { if (e.paper || !wrote.has(nameOf(e.text))) wrote.set(nameOf(e.text), e); });
+    if (!waits) inLists = new Set(plan.entries.flatMap((e) => (e.paper ? [e.paper] : [])));
+    [...report.stays, ...report.typedOver.map((x) => x.line)].forEach((line) => { if (theirs.has(nameOf(line))) theirs.set(nameOf(line), true); });
     if (done.odd.length) proven.clear(); else partsOf(plan).forEach((part) => proven.add(part));
     const { citations, lists, layout, trips } = done.took;
     const each = citations >= SLOW && trips.length > 1 ? ` (${trips.join(" + ")})` : "";      // does Word get slower on the way?
@@ -289,7 +312,7 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
     }).length;
     if (laidOut) {
       prefs.style.bibliographyStyleHasBeenSet = true;
-      await doc.writeSettings({ properties: prefsProperties(prefs) });
+      try { await doc.writeSettings({ properties: prefsProperties(prefs) }); } catch (err) { throw await alsoGone(err, report.typedOver, inList); }
     }
     return { ...report, ...done };
   }
@@ -324,7 +347,7 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
       if (!typed || markers.problem || markers.left.length || !(done || before || noted)) return;
       await keep(d, { addresses: undefined, before: undefined, ...(before ? { instant: before === AT_EACH_CLICK ? "" : before } : {}) });
     };
-    const nothing = (done) => ({ total: 0, lists: d.lists.length, other: d.other, cites: "", unfinished: unfinished(), markers: told(done, markers) });
+    const nothing = (done) => ({ total: 0, lists: d.lists.length, other: d.other, cites: "", unfinished: unfinished(), markers: told(done, markers, meanwhile, d.lists.map((l) => l.text)) });
     if (isEmpty() && !work) {
       await settle(0);
       return nothing(0);
@@ -333,7 +356,7 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
     // With a citation that can't be read nothing is written, so no marker gets a number either.
     if (work && !leaveBroken && await isStuck(d)) {
       const wait = markers.ready.map(({ index }) => ({ text: d.markers[index].text, why: "it waits for the citation that can't be read" }));
-      return { ...(await run(d, chosen, { answers, leaveBroken })), unfinished: unfinished(), markers: told(0, { ...markers, left: [...markers.left, ...wait] }) };
+      return { ...(await run(d, chosen, { answers, leaveBroken })), unfinished: unfinished(), markers: told(0, { ...markers, left: [...markers.left, ...wait] }, meanwhile, d.lists.map((l) => l.text)) };
     }
     const done = work ? await convertTyped(d, markers, chosen, meanwhile) : 0;
     const isTurned = Date.now();
@@ -341,7 +364,7 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
     if (work) d = await open();
     if (isEmpty()) return nothing(done);
     const keepLists = meanwhile && markers.inList.length > 0;            // or a marker typed there would be gone without a word
-    const report = await run(d, chosen, { answers, leaveBroken, meanwhile, keepLists, thorough });
+    const report = await run(d, chosen, { answers, leaveBroken, meanwhile, keepLists, thorough, inList: markers.inList });
     const all = Date.now() - start;
     took = `reading ${isRead - start} ms, text markers ${isTurned - isRead} ms, ${took}, all of it ${all} ms`;
     if (done || report.written || report.listsWritten) {
@@ -354,7 +377,7 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
     const waited = Date.now() - (since || start);
     if (isLong && (meanwhile || after) && waited >= SLOW) slow = { times: slow.times + 1, ms: waited };
     const asks = isLong && !meanwhile && slow.times > 1 && d.extras.instant !== "off" && !d.extras.staysSlow && !report.questions.length;
-    return { ...report, unfinished: unfinished(), markers: told(done, markers), ...(asks ? { isSlow: { ms: slow.ms, isOn: d.extras.instant === "on" } } : {}) };
+    return { ...report, unfinished: unfinished(), markers: told(done, markers, meanwhile, report.texts), ...(asks ? { isSlow: { ms: slow.ms, isOn: d.extras.instant === "on" } } : {}) };
   }
   // The papers of citations that don't carry them, as those of an old Zotero, if Florilegium knows them: by ID.
   async function notCarried(d) {
@@ -373,7 +396,13 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
   // and those an Undo that stopped halfway has brought back beside their citation. `problem`: Word didn't search for them; the
   // citations are refreshed all the same.
   // No marker goes without a word: it becomes a citation, stays as text, or is named as `undone`.
-  const told = (done, { left, inList, problem = "" }) => ({ done, left, undone: untold.splice(0), inList, ...(problem ? { problem } : {}) });
+  // `texts`: what the lists say now. A marker that is still in one is named once (`stays`), any other as gone (`inList`).
+  function told(done, { left, inList, problem = "" }, meanwhile, texts) {
+    const still = inList.filter((text) => texts.some((all) => all.includes(text)));
+    const stays = meanwhile ? [] : still.filter((text) => !known.has(text));
+    stays.forEach((text) => known.add(text));
+    return { done, left, undone: untold.splice(0), inList: inList.filter((text) => !still.includes(text)), ...(stays.length ? { stays } : {}), ...(problem ? { problem } : {}) };
+  }
   // `meanwhile`: what an Undo has brought back stays as it is. `known`: Florilegium's data of these papers, if it has been asked already.
   async function readTyped({ markers: seen = [], strays = [], markerProblem: problem }, meanwhile = false, known = null) {
     const left = strays.filter((s) => !s.inList);
@@ -725,6 +754,24 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
 export const endnoteLine = (n) => `${some(n, "EndNote citation")} left alone. To change ${n === 1 ? "it" : "them"} into ` +
   "Florilegium's, close this document and choose Library > Convert a Word document… in Florilegium. It makes a copy.";
 
+// What an update took out of the reference list, in sentences: [{line, words, isOwn, isInRow}] (typedOver in plan.js). First what is most likely theirs.
+function takenOut(all) {
+  const [own, typed] = [all.filter((x) => x.isOwn && !x.isInRow).concat(all.filter((x) => x.isOwn && x.isInRow)), all.filter((x) => !x.isOwn)];
+  const more = (n) => (n > 3 ? ` and ${n - 3} more` : "");
+  return [
+    typed.length && `Somebody had typed into ${some(typed.length, "entry", "entries")} of the reference list. Florilegium has written ${typed.length === 1 ? "it" : "them"} anew, without ` +
+      `${typed.slice(0, 3).map(({ line, words }) => `"${words.slice(0, 80)}" in "${line.replace(/\s+/g, " ").slice(0, 40)}\u2026"`).join(", ")}${more(typed.length)}. ` +
+      "Undo in Word brings that back. To change an entry for good, change the reference in Florilegium.",
+    own.length && `${some(own.length, "line")} in the reference list fitted none of its entries, so Florilegium has taken ${own.length === 1 ? "it" : "them"} out: ` +
+      `${own.slice(0, 3).map(({ words }) => `"${words.slice(0, 80)}"`).join(", ")}${more(own.length)}. Undo in Word brings that back. A paper that isn't cited goes into the list with Cite and ` +
+      "\"Only in the reference list\".",
+  ].filter(Boolean);
+}
+
+const quote = (list) => list.slice(0, 3).map((x) => `"${String(x.text || x).slice(0, 80)}"`).join(", ") + (list.length > 3 ? ` and ${list.length - 3} more` : "");
+const stoodInList = (markers) => markers.length && `${some(markers.length, "text marker")} stood in the reference list, which Florilegium writes anew: ${quote(markers)}. ` +
+  `Put ${markers.length === 1 ? "it" : "them"} in the text instead.`;
+
 // ------------------------------------------------------------------ what happened, in words: [{text, kind}]
 export function describe(r) {
   const out = [];
@@ -738,8 +785,6 @@ export function describe(r) {
     else say("Word says that the document isn't saved yet, or that something in it has changed since. Click Update and Save again, or use Word's own Save.", "problem", isOfSaving);
   };
   const say = (text, kind = "", more = {}) => out.push({ text, kind, ...more });
-  const quote = (list) => list.slice(0, 3).map((x) => `"${String(x.text || x).slice(0, 80)}"`).join(", ") +
-    (list.length > 3 ? ` and ${list.length - 3} more` : "");
   const already = () => {
     if (!r.alreadyCited || !r.alreadyCited.length) return;
     say(`Cited in the text already, so ${r.alreadyCited.length === 1 ? "it is" : "they are"} in the reference list${r.later ? " after the next Update" : ""}: ` +
@@ -751,6 +796,9 @@ export function describe(r) {
       "takes it back.", "problem");
   };
   const unprinted = () => {
+    if (r.unlisted && r.unlisted.length) {
+      say(`The style has nothing to print in the reference list for ${quote(r.unlisted)}. Add title and authors in Florilegium, then click Update.`, "problem");
+    }
     if (!r.unprinted || !r.unprinted.length) return;
     say(`The style prints nothing for ${quote(r.unprinted)}, so its text stays.`, "problem");
   };
@@ -777,16 +825,17 @@ export function describe(r) {
     return out;
   }
   const other = r.other || {};
-  const { done = 0, left = [], undone = [], inList = [], problem = "" } = r.markers || {};
+  const { done = 0, left = [], undone = [], inList = [], stays = [], problem = "" } = r.markers || {};
   if (problem) say(`Word couldn't look for text markers ([[flor: …]]) this time, so they stay as text. Try again. (${problem})`, "problem");
   if (done) say(`Turned ${some(done, "text marker")} into ${done === 1 ? "a citation" : "citations"}.`, "ok");
   if (undone.length) {
     say(`Undo had brought back ${some(undone.length, "text marker")} beside ${undone.length === 1 ? "its citation" : "their citations"}. ` +
       `The ${undone.length === 1 ? "citation stays, the marker is" : "citations stay, the markers are"} gone: ${quote(undone)}.`, "problem");
   }
-  if (inList.length) {
-    say(`${some(inList.length, "text marker")} stood in the reference list, which Florilegium writes anew: ${quote(inList)}. Put ` +
-      `${inList.length === 1 ? "it" : "them"} in the text instead.`, "problem");
+  if (inList.length) say(stoodInList(inList), "problem");
+  if (stays.length) {
+    const [is, it] = stays.length === 1 ? ["stands", "it"] : ["stand", "them"];
+    say(`${some(stays.length, "text marker")} ${is} in the reference list, where Florilegium makes no citations: ${quote(stays)}. Put ${it} in the text instead.`, "problem");
   }
   const { gone = 0, kept: halfDone = [] } = r.unfinished || {};
   if (gone) say(`Took out ${some(gone, "unfinished citation")}, [?]. If a paper is missing there, cite it again. If it is the reference list, insert it again.`, "problem");
@@ -814,14 +863,11 @@ export function describe(r) {
   }
   already();
   wrong();
-  if (r.typedOver && r.typedOver.length) {
-    const all = r.typedOver;
-    const [own, isOne] = [all.every((x) => x.isOwn), all.length === 1];
-    say(`Somebody had typed ${own ? `${some(all.length, "line")} into` : `into ${some(all.length, "entry", "entries")} of`} the reference list. Florilegium has written ` +
-      `${own || isOne ? "it" : "them"} anew, without ` +
-      `${all.slice(0, 3).map(({ line, words, isOwn }) => `"${words.slice(0, 80)}" ${isOwn ? "(a line of its own)" : `in "${line.replace(/\s+/g, " ").slice(0, 40)}…"`}`).join(", ")}` +
-      `${all.length > 3 ? ` and ${all.length - 3} more` : ""}. Undo in Word brings that back. To change an entry for good, change the reference in Florilegium.` +
-      `${all.some((x) => x.isOwn) ? " A paper that isn't cited goes into the list with Cite and \"Only in the reference list\"." : ""}`, "problem");
+  takenOut(r.typedOver || []).forEach((text) => say(text, "problem"));
+  if (r.stays && r.stays.length) {
+    const [is, it] = r.stays.length === 1 ? ["fits", "it"] : ["fit", "them"];
+    say(`${some(r.stays.length, "line")} in the reference list ${is} none of its entries: ${quote(r.stays)}. Florilegium has left ${it} there, in case you typed ${it}. ` +
+      `Update takes ${it} out.`, "problem");
   }
   if (r.unstyled) {
     say("The reference list is written, but Word didn't take the style of its paragraphs. If it looks wrong, select it and " +

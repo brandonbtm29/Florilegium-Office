@@ -216,6 +216,23 @@ test("by paper: how often each is cited, where, and a way to cite it again", asy
   assert.deepEqual(said, [["show", "(2020)"], ["cite", A]]);
 });
 
+test("that Word keeps an open panel in the file is said until the person has read it on this computer", async () => {
+  dissertation();
+  const line = (t) => { const p = t.page.querySelector(".foot"); return p.hidden ? "" : p.textContent; };
+  const first = setUp();
+  await first.panel.open();
+  assert.match(line(first), /^Close this panel before the last save\..*no longer available.*Got it$/);
+  await first.page.click("Got it");
+  assert.equal(line(first), "");
+  assert.notEqual(line(setUp()), "", "nowhere to remember it: it is said again");
+  const kept = new Map();
+  globalThis.localStorage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) };
+  try {
+    await setUp().page.click("Got it");
+    assert.equal(line(setUp()), "");
+  } finally { delete globalThis.localStorage; }
+});
+
 test("what waits for Update is said, with the buttons for it, and goes when nothing waits", async () => {
   dissertation();
   const t = setUp();
