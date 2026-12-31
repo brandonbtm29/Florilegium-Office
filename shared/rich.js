@@ -133,5 +133,8 @@ export function placeRuns(actual, runs) {
     if (s[i] === "\r" && s[i + 1] === "\n") { extra += 1; continue; }
     shift.push(extra);
   }
-  return runs.map((r) => ({ ...r, start: r.start + (shift[r.start] || 0) }));
+  return runs.map((r) => {
+    const at = shift[r.start] || 0;
+    return { ...r, start: r.start + at, length: r.length + (shift[r.start + r.length - 1] ?? at) - at };     // one can go over a break
+  });
 }
