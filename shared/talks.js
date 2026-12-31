@@ -5,17 +5,19 @@
 // fit on one slide. Slides are counted from 0.
 
 // `perSlide`: {slide: [IDs cited on it, in order]} (markers.js, planDeck); `refSlides`: the slides that have a reference list.
-// `more`: those of refSlides that Refresh made for the rest of a long list: they stay with it when a slide has come in between.
+// `keys`: {slide: key} the slides that Refresh made for the rest of a long list have the key of its first slide: they stay with
+// it when a slide has come in between, but don't join another list. `gone`: slides that this Refresh takes out.
 // Returns the talks in order: [{from, to, lists, ids}]. `lists`: the slides of its list, none for what comes after the last
 // list; `ids`: by first use in the talk, so the paper with number n is ids[n - 1].
-export function talksOf(perSlide, refSlides = [], more = []) {
-  const rest = new Set(more.map(Number));
-  const lists = [];
-  for (const s of [...new Set(refSlides.map(Number))].sort((a, b) => a - b)) {
-    const last = lists[lists.length - 1];
-    if (last && (last[last.length - 1] === s - 1 || rest.has(s))) last.push(s); else lists.push([s]);
-  }
+export function talksOf(perSlide, refSlides = [], keys = {}, gone = new Set()) {
   const end = (list) => list[list.length - 1];
+  const next = (a, b) => { while (gone.has(a + 1)) a += 1; return a + 1 === b; };
+  const lists = [];
+  for (const s of [...new Set(refSlides.map(Number))].filter((x) => !gone.has(x)).sort((a, b) => a - b)) {
+    const last = lists[lists.length - 1];
+    const same = last && last.some((x) => keys[x] !== undefined && keys[x] === keys[s]);
+    if (last && (same || next(end(last), s))) last.push(s); else lists.push([s]);
+  }
   const talks = lists.length < 2 ? [{ from: 0, to: Infinity, lists: lists[0] || [] }]
     : [...lists.map((l, i) => ({ from: i ? end(lists[i - 1]) + 1 : 0, to: end(l), lists: l })),
       { from: end(lists[lists.length - 1]) + 1, to: Infinity, lists: [] }];

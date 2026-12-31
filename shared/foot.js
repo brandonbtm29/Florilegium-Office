@@ -11,6 +11,7 @@
 import { flatten, tidy } from "./rich.js?v=0.8.0";
 
 export const SOURCES = "FLOR_SOURCES";                       // shape: [[ID, text of its line], ...] (JSON)
+export const LINES = "FLOR_LINES";                           // presentation: the same, for all boxes as the last Refresh left them
 
 // The tag's value for the lines [{id, text}] of a box, and back. null: no tag, because nothing is left in the box. One that
 // has only the person's words left stays the slide's box ("[]").
@@ -152,6 +153,7 @@ export function readFoot(text, lines = [], elsewhere = []) {
   let rows = paragraphs(s).map((p) => ({ from: p.from, to: p.to, parts: [{ own: p.text }] }));
   const free = lines.map((l, k) => ({ ...l, k, want: even(l.text) })).filter((l) => l.want);
   const found = new Set();
+  if (rows.length === free.length && rows.every((r, i) => even(r.parts[0].own) === free[i].want)) elsewhere = [];      // as it was: the usual case
 
   // 1. Lines as they were, the longest first. Two records of one paper have equal lines: those go by their order, and a copy
   // too many belongs to the last. A line that also stands in a longer one, such as the title of a page that a paper has as
@@ -232,17 +234,18 @@ export const footIds = ({ rows }) => [...new Set(rows.flatMap((r) => r.parts.fil
 
 // What Refresh writes in a box. `read`: from readFoot; `add`: papers to cite as well; `entry(id, own)`: the pieces of
 // (rich.js) a paper's line, null where its data is missing (its line stays as it is then), `own`: the person's words that
-// share the line, or null where it shares it with other papers, so there is no use in making it fit. Returns:
+// share the line, or null where it shares it with other papers, so there is no use in making it fit. `said(id)`: what stands
+// for a new paper without data. Returns:
 //   edits    [{index, length, text}] last one first, for the text as it is now; none: nothing to write
 //   text     the box after that, with "\n" between its lines ("": nothing is left)
 //   lines    [{id, text}] for the tag
 //   runs     italics and bold (flatten) of the papers' own words in `text`; the person's words keep their look
 //   repairs  [{kind: "dropped" or "restored", ids, was, now}]
-export function writeFoot(text, read, { add = [], entry, scripts = true }) {
+export function writeFoot(text, read, { add = [], entry, scripts = true, said = () => "" }) {
   const s = String(text || "");
   const line = (part, own) => {
     const pieces = entry(part.id, own);
-    return pieces ? flatten([tidy(pieces)], { scripts }) : { text: part.text, runs: null };
+    return pieces ? flatten([tidy(pieces)], { scripts }) : { text: part.text || said(part.id), runs: null };
   };
   const back = (id) => add.includes(id) && Boolean(entry(id, ""));      // taken out and cited again at once
   const repairs = read.dropped.filter((d, i, all) => !back(d.id) && all.findIndex((x) => x.id === d.id) === i)

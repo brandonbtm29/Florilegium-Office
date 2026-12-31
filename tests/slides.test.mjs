@@ -1,73 +1,9 @@
 // Long reference lists, a list per talk, and the slide style without markers (shared/foot.js, shared/talks.js,
-// powerpoint/slide-styles.js) in the real refresh, on the desktop and on the web.
-import { test, afterEach } from "node:test";
+// powerpoint/slide-styles.js) in the real refresh, on the desktop and on the web. What can go wrong with them is in slides-odd.test.mjs.
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { Doc, Shape } from "./fake-powerpoint.mjs";
-import { lineCount } from "../shared/fit.js";
-import { roomIn } from "../powerpoint/slide-styles.js";
-
-const deck = await import("../powerpoint/deck.js");
-const { createDeckSession } = await import("../powerpoint/session.js");
-Object.assign(deck.timing, { settle: 0, wait: 0 });
-
-const SURNAMES = ["Abel", "Brun", "Carr", "Dole", "Egan", "Falk", "Gore", "Hahn", "Ives", "Jung"];
-const paper = (n) => ({ id: `P${n}`, type: "article-journal", title: `Sorption of made-up dye ${n} on carbon and on other things`,
-  author: [{ family: `${SURNAMES[n % 10]}${"abcdefgh"[Math.floor(n / 10)]}`, given: "J." }, { family: "Lee", given: "M." }],
-  "container-title": "Journal of Examples", volume: String(n + 1), page: `${n}1`, issued: { "date-parts": [[2000 + (n % 20)]] }, DOI: `10.1000/p${n}` });
-const LIBRARY = Object.fromEntries(Array.from({ length: 90 }, (_x, n) => [`P${n}`, paper(n)]));
-const read = (p) => readFileSync(new URL(p.split("?")[0], new URL("../powerpoint/", import.meta.url)), "utf8");
-const library = {
-  items: async (_base, ids) => ({ items: ids.filter((i) => LIBRARY[i]).map((i) => LIBRARY[i]), missing: ids.filter((i) => !LIBRARY[i]) }),
-  styles: async () => ({ default: "american-chemical-society", styles: [] }),
-  style: async (_base, id) => ({ id, xml: read(`../tests/fixtures/${id}.csl`) }),
-  locale: async () => null,
-};
-let doc;
-let session;
-const setup = (options, slides = 4) => {
-  doc = new Doc(Array.from({ length: slides }, (_x, i) => `Slide ${i} says this.`), options).install();
-  session = createDeckSession({ deck, library, fetchText: async (p) => read(p) });
-  session.connect("http://127.0.0.1");
-};
-afterEach(() => assert.deepEqual(doc.stray, []));             // nothing written on a slide that isn't open, on the web
-function both(name, fn, slides) {
-  test(name, async () => { setup({}, slides); await fn(); });
-  test(`${name} (web)`, async () => { setup({ web: true }, slides); await fn(); });
-}
-
-const open = (i) => { doc.open = doc.slides[i].id; };
-const feet = (i) => doc.slides[i].shapes.filter((s) => s.tags.has("FLOR_SOURCES"));
-const lists = () => doc.slides.flatMap((s, i) => (s.shapes.some((x) => x.tags.has("FLOR_REFLIST")) ? [i] : []));
-const listBox = (i) => doc.slides[i].shapes.find((x) => x.tags.has("FLOR_REFLIST"));
-const entries = (i) => listBox(i).string.split("\n").slice(1).filter((l) => l !== "\u00A0" && !l.startsWith("doi.org/"));
-const titles = async (...cites) => {
-  await session.changeStyle("slide-titles");
-  for (const [slide, ids] of cites) { open(slide); await session.insert(ids); }
-};
-const mark = async (slide, ids) => {                          // a citation at the end of a slide's text, as numbers
-  if (!doc.tags.has("FLOR_STYLE")) await session.changeStyle("american-chemical-society");
-  open(slide);
-  doc.at(doc.slides[slide].shapes[0], "this");
-  return session.insert(ids);
-};
-// How high a list comes out, its heading included.
-const high = (i) => {
-  const { text, width } = listBox(i);
-  let at = 0;
-  return 7.2 + text.toString().split("\r").reduce((sum, line) => {
-    const size = text.look("size", at, Math.max(1, line.length));
-    at += line.length + 1;
-    return sum + lineCount(line, roomIn(width), { size, font: doc.font }) * size * 1.2;
-  }, 0);
-};
-const quiet = async () => {                                   // a second Refresh writes nothing
-  await session.refresh();
-  doc.writes.length = doc.tagWrites.length = doc.opened.length = 0;
-  const r = await session.refresh();
-  assert.deepEqual([doc.writes, doc.tagWrites, doc.opened, r.repairs], [[], [], [], []]);
-  return r;
-};
+import { Shape } from "./fake-powerpoint.mjs";
+import { both, deck, doc, entries, feet, high, LIBRARY, listBox, lists, mark, open, paper, quiet, session, setup, titles } from "./slides-fake.mjs";
 
 // ------------------------------------------------------------------ the slide style
 both("titles at the foot: two papers on a slide, and a second Refresh writes nothing", async () => {
@@ -119,18 +55,17 @@ both("titles at the foot: a box pasted on another slide cites its papers there",
   await quiet();
 });
 
-both("titles at the foot: the References slide by name, the DOI small and gray", async () => {
+both("titles at the foot: the References slide by name, the DOI on a line of its own, smaller", async () => {
   await titles([0, ["P2"]], [1, ["P1"]]);
   await session.addReferences();
   const l = listBox(4);
   assert.deepEqual(l.string.split("\n").map((x) => x.slice(0, 19)), ["References", "Bruna, J.; Lee, M. ", "doi.org/10.1000/p1", "\u00A0", "Carra, J.; Lee, M. ", "doi.org/10.1000/p2"]);
   const size = (t) => l.text.look("size", l.string.indexOf(t), t.length);
   assert.deepEqual([size("References"), size("Bruna"), size("doi.org/10.1000/p1"), size("\u00A0"), size("Carra"), size("doi.org/10.1000/p2")], [21, 14, 12, 6, 14, 12]);
-  assert.equal(l.text.chars[l.string.indexOf("doi.org")].color, "#767676");
   await quiet();
   open(2);
   await session.insert(["P3"]);
-  assert.deepEqual([size("Bruna"), size("doi.org/10.1000/p1"), size("Dolea"), l.text.chars[l.string.indexOf("Dolea")].color], [14, 12, 14, undefined]);
+  assert.deepEqual([size("Bruna"), size("doi.org/10.1000/p1"), size("Dolea")], [14, 12, 14]);
   await quiet();
 });
 
@@ -268,10 +203,11 @@ both("from numbers to titles at the foot: the markers go out of the text, their 
 
 both("back to a style with citations in the text, once the lines at the foot are gone", async () => {
   await titles([0, ["P1"]]);
-  const text = feet(0)[0].text;
-  text.replace(0, text.chars.length, "Own photo, 2024");
-  await session.changeStyle("american-chemical-society");
   const [f] = feet(0);
+  f.text.replace(0, f.text.chars.length, "Own photo, 2024");
+  await assert.rejects(session.changeMarkers("numbers"), /choose another citation style first/);
+  await session.changeStyle("american-chemical-society");
+  assert.deepEqual([feet(0).length, f.string], [0, "Own photo, 2024"]);
   open(0);
   doc.at(f, "2024");                                           // a box that was the slide's own is one like any other
   await session.insert(["P2"]);
@@ -332,7 +268,7 @@ both("what is told: how many lists, and the papers behind the last one", async (
   r = await session.refresh();
   assert.deepEqual(lists(), [2, 4]);
   assert.deepEqual(r.news, ["Slide 6 comes after the last References slide, so the 2 references there are in no list. " +
-    "To give them a list, click slide 6, then Add References Slide."]);
+    "To give them a list, click the last slide of that talk, then Add References Slide."]);
   open(5); r = await session.addReferences();
   assert.deepEqual([lists(), r.news], [[2, 4, 6], []]);
   assert.equal(doc.slides[5].shapes[0].string, "Slide 3 says this [1, 2].");

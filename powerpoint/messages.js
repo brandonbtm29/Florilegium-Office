@@ -11,7 +11,7 @@ const slides = (numbers) => `${numbers.length === 1 ? "Slide" : "Slides"} ${list
 export function repairLines({ repairs = [], gone = [], cited = [] }, items) {
   const name = (id) => shortName(items[id]);
   const names = (ids, word = "and") => list([...new Set(ids.map(name))], word);
-  const lines = repairs.filter((r) => r.kind !== "moved").map((r) => {
+  const lines = repairs.filter((r) => !["moved", "stays"].includes(r.kind)).map((r) => {
     const say = (text, problem = false) => ({ text: `Slide ${r.slide}: ${text}`, problem });
     if (r.kind === "dropped" && r.foot) {
       return r.ids.every((id) => cited.includes(id)) ? say(`the line of ${names(r.ids)} isn't at the foot any more. It's still cited elsewhere in the presentation.`)
@@ -26,6 +26,7 @@ export function repairLines({ repairs = [], gone = [], cited = [] }, items) {
     }
     if (r.kind === "restored" && r.foot) return say(`the line of ${names(r.ids)} was changed by hand: “${r.was}”. It's as the style has it again.`);
     if (r.kind === "restored") return say(`“${r.was}” was changed by hand. It's ${r.now} again.`);
+    if (r.kind === "went") return say(`“${r.was}” went out of the text together with its citation. If you need your words in it, type them again.`, true);
     if (r.kind === "words") return say(`the words “${r.was}” were typed over a citation. They stay, and ${r.now} now comes after them.`);
     if (r.kind === "unsure") {
       return say(`a marker was deleted, and Florilegium can't tell whether “${r.was}” is ${names(r.ids, "or")}. It was left as it is: ` +
@@ -37,22 +38,35 @@ export function repairLines({ repairs = [], gone = [], cited = [] }, items) {
   if (moved.length) {
     lines.push({ text: `${slides(moved)}: the citations went out of the text and to the foot of the slide, as this presentation's style has them.`, problem: true, moved: true });
   }
+  const stays = repairs.filter((r) => r.kind === "stays");
+  if (stays.length) {
+    lines.push({ text: `${slides([...new Set(stays.map((r) => r.slide))])}: ${list([...new Set(stays.map((r) => r.was))], "and")} ${stays.length === 1 ? "stays" : "stay"} ` +
+      "in the text, because this file doesn't have all of the papers. Start Florilegium, then click Update Citations and References. If your library doesn't have " +
+      "them either, add them there and cite them again.", problem: true });
+  }
   if (gone.length) lines.push({ text: `No longer cited in this presentation: ${names(gone)}.`, problem: true });
   return lines;
 }
 
 // What isn't wrong, but good to know for a person who asks: one line each.
-export function newsLines({ unlisted = null, strange = [] }) {
+export function newsLines({ unlisted = null, strange = [], empty = [], removed = 0 }) {
   const lines = [];
   if (unlisted) {
     const { references: n, from, to } = unlisted;
     const where = from === to ? `Slide ${from} comes` : `Slides ${from} to ${to} come`;
     lines.push(`${where} after the last References slide, so ${n === 1 ? "the reference" : `the ${n} references`} there ${n === 1 ? "is" : "are"} in no list. ` +
-      `To give ${n === 1 ? "it" : "them"} a list, click slide ${to}, then Add References Slide.`);
+      `To give ${n === 1 ? "it" : "them"} a list, click the last slide of that talk, then Add References Slide.`);
+  }
+  if (empty.length) {
+    lines.push(`${slides(empty)}: nothing is left for the References list there, because the one before it has all papers of the talk. You can delete ` +
+      `${empty.length === 1 ? "that slide" : "those slides"}.`);
+  }
+  if (removed) {
+    lines.push(`A reference list is shorter now, so ${removed === 1 ? "a slide that only had the end of it was" : `${removed} slides that only had the end of it were`} deleted.`);
   }
   if (strange.length) {
-    lines.push(`${slides(strange)}: the references at the foot come from a presentation with another style. ` +
-      "They stay as they are, and this presentation's list doesn't have them. To cite them here, insert them again.");
+    lines.push(`${slides(strange)}: the references at the foot come from a presentation with another style. They stay as they are, and this presentation's ` +
+      "list doesn't have them. To cite them here, insert them again, then delete those lines at the foot.");
   }
   return lines;
 }
@@ -64,9 +78,12 @@ export function statusLine(r) {
   if (r.changedMeanwhile.length) {
     parts.push(`Slide ${r.changedMeanwhile.join(", ")} changed meanwhile and was left alone. Click Update Citations and References again.`);
   }
+  if (r.isFull) {
+    parts.push("A reference list is too long for its slide, and PowerPoint didn't open a new one for the rest. Click Update Citations and References again.");
+  }
   if (r.missing.length) {
     parts.push(`${count(r.missing.length, "cited reference isn't", "cited references aren't")} stored in this file. ` +
       "Start Florilegium, then click Update Citations and References.");
   }
-  return { text: parts.join(" "), problem: r.changedMeanwhile.length > 0 || r.missing.length > 0 };
+  return { text: parts.join(" "), problem: r.changedMeanwhile.length > 0 || r.isFull || r.missing.length > 0 };
 }

@@ -14,6 +14,9 @@ const SAMPLE = { type: "article-journal", title: "Sample", issued: { "date-parts
 export const markersIn = (data) => (data.markers === "author-year" && data.style && markersOf(data.style.xml) === "author-year"
   ? "author-year" : "numbers");
 
+const NO_WAY_BACK = "This presentation's citations are the lines at the foot of its slides, and the add-in can't tell where in the text they belong. For a " +
+  "style with citations in the text, delete those lines, choose the style, then cite the papers again.";
+
 // The slide style (slide-styles.js) a presentation has, or null. One with a citation style (CSL) has markers in the text.
 export const slideStyleOf = (data) => (data && data.style && data.style.foot ? slideStyle(data.style.id) : null);
 
@@ -56,8 +59,13 @@ export function createDeckSession({ deck, library, fetchText, links = () => true
     return { style, locale };
   }
 
-  async function refresh(data, add = []) {
+  async function refresh(data, add = [], on = null) {
     data = data || await deck.readDeckData();
+    // Slides with lines at the foot, copied into a new file: they bring no style, but it's clear which one they need.
+    if (!data.style && (await citedAtFoot()).length && await citesAtFoot(data)) {
+      await takeUsual(data);
+      await deck.writeDeckData(data);
+    }
     const { items } = data;
     const short = await formatter("slide-short", await file("../styles/slide-short.csl?v=0.8.0"), null);
     const list = data.style ? await formatter(data.style.id, data.style.xml, data.locale) : short;
@@ -73,6 +81,7 @@ export function createDeckSession({ deck, library, fetchText, links = () => true
         links: links(),
         slideStyle: own ? { style: own, foot: await formatter(`${data.style.id}|foot`, data.style.foot, null) } : null,
         add,
+        on,
         authorYear: byName ? { cite: (clusters, ids) => list.cite(clusters, ids, items), order: (ids) => list.order(ids, items) } : null,
         // References the file doesn't carry yet, such as those of a slide from another presentation.
         fill: base ? async (ids) => (await library.items(base, ids)).items : null,
@@ -81,7 +90,7 @@ export function createDeckSession({ deck, library, fetchText, links = () => true
       if (err && err.repairs && err.repairs.length) err.lines = repairLines({ repairs: err.repairs }, items);
       throw err;
     }
-    return { data, status: statusLine(r), repairs: repairLines(r, items), news: newsLines(r),
+    return { data, status: statusLine(r), repairs: repairLines(r, items), news: newsLines(r), missed: r.missed,
       already: add.length > 0 && add.every((id) => r.already.includes(id)) };
   }
 
@@ -93,17 +102,29 @@ export function createDeckSession({ deck, library, fetchText, links = () => true
       r.items.forEach((it) => { data.items[it.id] = itemForDocument(it); });
       if (r.missing && r.missing.length) throw new Error("Florilegium couldn't find some of these references.");
     }
-    if (!data.style) {
-      Object.assign(data, await styleData(await citesAtFoot(data) ? SLIDE_STYLES[0].id : (await library.styles(base)).default));
-      data.markers = markersOf(data.style.xml);
-    }
+    if (!data.style) await takeUsual(data, await citesAtFoot(data) ? null : (await library.styles(base)).default);
     await deck.writeDeckData(data);
-    if (slideStyleOf(data)) return refresh(data, ids);
+    if (slideStyleOf(data)) {
+      const repairs = [];
+      for (let n = 0, on = null; n < 3; n++) {         // again, if the person was just typing in the box
+        const done = await refresh(data, ids, on);
+        repairs.push(...done.repairs);
+        if (!done.missed) return { ...done, repairs };
+        on = done.missed;
+      }
+      throw new Error("The slide changed while the paper went in, so it isn't cited. Insert it again.");
+    }
     const place = await deck.insertCitation(ids, { items: data.items, links: links() });
     const done = await refresh(data);
     await deck.cursorAfter(place);
     return done;
   }
+
+  async function takeUsual(data, id) {
+    Object.assign(data, await styleData(id || SLIDE_STYLES[0].id));
+    data.markers = markersOf(data.style.xml);
+  }
+  const citedAtFoot = () => deck.citedIds({ atFoot: true });
 
   // Whether the next citation goes to the foot of its slide. A presentation without a style gets the usual slide style, unless
   // there are markers in its text already (slides from another file): those would go.
@@ -120,10 +141,7 @@ export function createDeckSession({ deck, library, fetchText, links = () => true
 
   async function changeStyle(id) {
     const data = await deck.readDeckData();
-    if (slideStyleOf(data) && !slideStyle(id) && (await deck.citedIds({ atFoot: true })).length) {
-      throw new Error("This presentation's citations are the lines at the foot of its slides, and the add-in can't tell where in the text " +
-        "they belong. For a style with citations in the text, delete those lines, choose the style, then cite the papers again.");
-    }
+    if (slideStyleOf(data) && !slideStyle(id) && (await citedAtFoot()).length) throw new Error(NO_WAY_BACK);
     const could = data.style && markersOf(data.style.xml) === "author-year";
     Object.assign(data, await styleData(id));
     // The style decides, except that numbers chosen with one author-year style stay with the next.
@@ -136,7 +154,11 @@ export function createDeckSession({ deck, library, fetchText, links = () => true
 
   async function changeMarkers(value) {
     const data = await deck.readDeckData();
-    if (!data.style || slideStyleOf(data)) return null;
+    if (!data.style) return null;
+    if (slideStyleOf(data)) {
+      throw new Error((await citedAtFoot()).length ? NO_WAY_BACK
+        : "With this presentation's style nothing stands in the text. For numbers, or author and year, choose another citation style first.");
+    }
     data.markers = value;
     await deck.writeDeckData({ markers: value });
     return refresh(data);
@@ -144,7 +166,7 @@ export function createDeckSession({ deck, library, fetchText, links = () => true
 
   async function addReferences() {
     const data = await deck.readDeckData();
-    const own = slideStyleOf(data);
+    const own = await citesAtFoot(data) ? slideStyleOf(data) || SLIDE_STYLES[0] : null;
     await deck.addReferencesSlide(own ? { body: own.list.size } : {});
     return refresh(data);
   }

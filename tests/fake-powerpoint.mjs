@@ -52,8 +52,13 @@ export class Text {
   }
 }
 
+// Every shape of a slide, what is inside groups included.
+export const allOf = (slide) => (slide.shapes || []).flatMap(function walk(s) { return [s, ...s.inside.flatMap(walk)]; });
+
 export class Shape {
   constructor(doc, slide, text, { top = 100, left = 50, width = 400, height = 100, type = "TextBox" } = {}) {
+    const taken = new Set(allOf(slide).map((s) => s.id));
+    while (taken.has(String(doc.nextId))) doc.nextId += 1;
     this.doc = doc; this.slide = slide; this.id = String(doc.nextId++); this.name = "TextBox " + this.id;
     this.top = top; this.left = left; this.width = width; this.height = height; this.type = type; this.tags = new Map(); this.inside = [];
     this.text = text === null ? null : new Text(text, doc.newline);
@@ -73,7 +78,7 @@ export class Shape {
     const s = new Shape(this.doc, slide, this.text ? "" : null, this);
     s.tags = new Map(this.tags);
     if (this.text) s.text.chars = this.text.chars.map((c) => ({ ...c }));
-    s.inside = this.inside.map((x) => x.copy(slide));
+    s.inside = this.inside.map((x) => Object.assign(x.copy({ shapes: [] }), { slide }));
     slide.shapes.push(s);
     return s;
   }
@@ -101,12 +106,15 @@ export class Doc {
   // `grows`: text boxes are as high as their text.
   constructor(texts, { version = 10, web = false, newline = "\r", grows = false } = {}) {
     Object.assign(this, { nextId: 2, version, newline, selected: null, web, tags: new Map(), slides: [], open: null, opened: [], syncs: 0,
-      writes: [], tagWrites: [], stray: [], fail: null, onOpen: null, stuck: false, shortLinks: false, ignoresLook: null,
-      grows, made: 0, moved: [], font: "Calibri" });
+      writes: [], tagWrites: [], stray: [], fail: null, failAt: 0, onSync: null, noSlides: false, onOpen: null, stuck: false, shortLinks: false, ignoresLook: null,
+      grows, made: 0, moved: [], font: "Calibri", selection: null, hangs: false, size: [960, 540], places: [], master: [] });
     texts.forEach((t) => this.addSlide(t));
     this.open = this.slides[0].id;
     this.cursor = { shape: null, pos: 0 };
   }
+  // `failAt`: the round trip that fails, counted in `syncs`; `onSync(n)`: called at each of them. `noSlides`: no slide can be added.
+  // `selection`: the slides selected in the list on the left, if they are more than the open one. `hangs`: setSelectedSlides never
+  // answers. `places`: what the layout of a new slide brings, [{kind, text}]; `master`: the shapes on the slide master.
   addSlide(text) {
     const s = { id: `${256 + this.made}#${1000 + this.made}`, tags: new Map(), shapes: [], master: "M1" };
     this.made += 1;
@@ -145,11 +153,16 @@ export class Doc {
     const done = (cb, value) => cb({ status: "succeeded", value });
     target.Office = {
       AsyncResultStatus: { Succeeded: "succeeded" }, CoercionType: { Text: "text" }, PlatformType: { OfficeOnline: "OfficeOnline" },
+      GoToType: { Index: "index" },
       context: {
         platform: doc.web ? "OfficeOnline" : "Mac",
         requirements: { isSetSupported: (_set, v) => Number(v.split(".")[1]) <= doc.version },
         document: {
           getSelectedDataAsync: (_type, cb) => done(cb, ""),
+          goToByIdAsync: (n, _type, cb) => {
+            if (doc.stuck) { cb({ status: "failed", error: new Error("not there") }); return; }
+            doc.opened.push(doc.slides[n - 1].id); doc.open = doc.slides[n - 1].id; done(cb);
+          },
           setSelectedDataAsync: (text, _options, cb) => {
             doc.cursor.shape.text.replace(doc.cursor.pos, 0, text);
             doc.cursor.pos += text.length;
@@ -170,6 +183,9 @@ class Context {
     this.queue = [];
     this.doc.syncs += 1;
     await null;
+    if (this.doc.onSync) this.doc.onSync(this.doc.syncs);
+    if (this.doc.syncs === this.doc.failAt) throw new Error("GeneralException");
+    if (this.waits) await new Promise(() => {});
     for (const f of todo) f();                               // one that fails stops the rest, and the caller hears it
   }
 }
@@ -330,6 +346,7 @@ class ShapeProxy extends Proxy_ {
   constructor(context, shape) {
     super(context, Object.fromEntries(["id", "name", "type", "top", "left", "width", "height"].map((n) => [n, () => shape()[n]])));
     this.shape = shape;
+    this.placeholderFormat = new Proxy_(context, { type: () => { need(context.doc, 8, "placeholderFormat"); return shape().kind; } });
     this.tags = new Tags(context, () => shape().tags);
     this.textFrame = new Frame(context, shape);
   }
@@ -348,7 +365,9 @@ class ShapeProxy extends Proxy_ {
       return this.shape().inside.map((s) => new ShapeProxy(this.context, () => s)); }) };
   }
   delete() {
-    this.context.queue.push(() => { const s = this.shape(); s.slide.shapes.splice(s.slide.shapes.indexOf(s), 1);
+    this.context.queue.push(() => { const s = this.shape();
+      const list = [s.slide.shapes, ...allOf(s.slide).map((x) => x.inside)].find((l) => l.includes(s));
+      list.splice(list.indexOf(s), 1);
       this.context.doc.changed({ slide: s.slide, id: null, text: s.text }, "delete"); });
   }
 }
@@ -400,20 +419,31 @@ class Presentation {
     this.slides.getItem = (id) => new SlideProxy(context, () => doc.slides.find((s) => s.id === id));
     // As Office's documentation has it: without a slideMasterId the last slide's master is used, and the layout must be one of its own.
     this.slides.add = ({ layoutId, slideMasterId } = {}) => context.queue.push(() => {
+      if (doc.noSlides) throw new Error("GeneralException");
       const master = slideMasterId || (doc.slides[doc.slides.length - 1] || { master: "M1" }).master;
       if (layoutId && layoutId !== `L9 of ${master}`) throw new Error(`InvalidArgument: layout ${layoutId} isn't one of master ${master}`);
-      doc.addSlide().master = master;
+      const slide = doc.addSlide();
+      slide.master = master;
+      doc.places.forEach(({ kind, text = "" }) => {
+        const place = new Shape(doc, slide, text, { type: "Placeholder", top: 20 });
+        slide.shapes.push(Object.assign(place, { kind }));
+      });
     });
-    this.pageSetup = new Proxy_(context, { slideWidth: () => { need(doc, 10, "pageSetup"); return 960; }, slideHeight: () => 540 });
-    this.slideMasters = { getItemAt: () => Object.assign(new Proxy_(context, { id: () => "M1" }), layoutsOf(context, () => "M1")) };
+    this.pageSetup = new Proxy_(context, { slideWidth: () => { need(doc, 10, "pageSetup"); return doc.size[0]; }, slideHeight: () => doc.size[1] });
+    const masterShapes = () => new List(context, () => doc.master.map((s) => new ShapeProxy(context, () => s)));
+    this.slideMasters = { getItemAt: () => Object.assign(new Proxy_(context, { id: () => "M1" }), layoutsOf(context, () => "M1"), { shapes: masterShapes() }) };
   }
   getSelectedSlides() {
     const { doc } = this.context;
-    return new List(this.context, () => doc.slides.filter((s) => s.id === doc.open).map((s) => new SlideProxy(this.context, () => s)));
+    // With several selected the open one comes last on the web (office-js #3618), and first elsewhere.
+    const open = (s) => (s.id === doc.open ? 1 : 0);
+    return new List(this.context, () => doc.slides.filter((s) => open(s) || (doc.selection || []).includes(s.id))
+      .sort((a, b) => (doc.web ? open(a) - open(b) : open(b) - open(a))).map((s) => new SlideProxy(this.context, () => s)));
   }
   setSelectedSlides([id]) {
     const { doc } = this.context;
-    this.context.queue.push(() => { doc.opened.push(id); if (doc.stuck) return; doc.open = id; if (doc.onOpen) doc.onOpen(id); });
+    if (doc.hangs) this.context.waits = true;
+    this.context.queue.push(() => { doc.opened.push(id); doc.selection = null; if (doc.stuck) return; doc.open = id; if (doc.onOpen) doc.onOpen(id); });
   }
   getSelectedTextRange() {                                   // as in PowerPoint: the word around the cursor
     const { doc } = this.context;

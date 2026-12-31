@@ -21,14 +21,15 @@ when there is something you need to know.
    and repairs markers that were changed by hand.
 4. **Add References Slide** adds a full list at the end. A list that is too long for one slide goes on to the next. A presentation can hold several
    talks, each with its own list: go to the last slide of a talk and click the button again. A list has the papers since the list before it,
-   and the numbers start at 1 in each talk.
+   and the numbers start at 1 in each talk. As long as there is only one list, it has all papers, wherever it stands.
 5. **Citation Style** sets how everything looks. With a style such as APA, *Citations in the Text* chooses between
    "(Kim et al., 2020)" and numbers.
 6. **Go to Florilegium** brings it to the front.
 
 With *Paper titles at the foot*, the lines at the foot of a slide are its citations: first author, title, journal, year. Delete a line to take
 that paper out, copy the box to another slide to cite its papers there, or write words of your own in it: they stay. A title that is too long for the line is
-cut. Going over from a style with markers takes them out of the text, and the add-in can't put them back, so it asks first.
+cut. Going over from a style with markers takes them out of the text, and the add-in can't put them back, so it asks first. If you want numbers, or
+author and year, in the text, choose such a style before the first citation: later you have to delete the lines and cite the papers again.
 
 The presentation keeps the references it cites and the style, so anyone it is shared with can Refresh it with
 the add-in, even without Florilegium.

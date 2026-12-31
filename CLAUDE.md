@@ -37,7 +37,17 @@ for everyone who has the add-in**.
   `readFoot` finds the lines again, `writeFoot` changes as little as it can. The other boxes at the foot (`FLOR_FOOTER`, styles with markers) are only written, never read.
   Nobody knows where in the text a line at the foot belongs, so there is no way back to markers while papers are cited (`changeStyle`), and `losesMarkers` asks before.
 - **A list per talk**: a References slide has what is cited since the one before it (`talksOf`); with one or none the file is one talk, wherever it stands. The slides Refresh
-  adds for a long list have the tag `FLOR_REFSLIDE` "2", and go again when it gets shorter and nothing else is on them. Numbers and the letters after a year start anew in each talk.
+  adds for a long list have the tag `FLOR_REFSLIDE` "2:" and the ID of the list's first slide (up to its "#"): slides of one list belong together also with something in between, and
+  never join another one. They go again when it gets shorter and nothing else is on them (`planTalks`, before anything is written; `hasOnlyList` looks again right before). Numbers and
+  the letters after a year start anew in each talk.
+- **What a Refresh in a slide style must never lose**: a marker whose paper has no data in the file stays, with the line the slide has for it (`waiting`); lines at the foot are written
+  before markers and boxes go, so a stop in between leaves a paper twice; a paper to insert whose box is being typed in is tried again on the same slide (`missed`, `on`).
+- PowerPoint for the web can lose the tag of a box that is cut and pasted (office-js #3784). So the presentation keeps the lines of all boxes (tag `FLOR_LINES`), and a text box with nothing
+  but such lines is a box at the foot again.
+- With several slides selected PowerPoint for the web gives the open one last (#3618), the desktop first: `openSlideId` gives none on the web then, and Insert asks for a click.
+  `setSelectedSlides` never answered in some builds of December 2026 (#7111): `select` waits 5 seconds in a `PowerPoint.run` of its own, then takes `goToByIdAsync`, from then on at once.
+- `top` and `height` of a shape go in two round trips (#6183). A box's text may be higher or lower than reckoned, so its lower edge is set after the text.
+- Random presentations found most of this: people's edits and all buttons in random order on the stand-in, and a model of what has to be there afterwards. `tests/slides-odd.test.mjs` has one test for each fault.
 - `word/`: `zotero.js` (Zotero's field format), `typed.js` (text markers, `[[flor: Kim 2020 #ID]]`), `richtext.js`, `cite.js` (citeproc), `plan.js` (what a Refresh writes), `noted.js` (what a citation's data says of its text), `byhand.js` (words typed into an entry of the list), `entries.js` (what of a reference list), `onepiece.js` (the list in one piece, in Word's XML, and what that says of its looks), `alone.js` (one citation by itself, for Number as you go),
   `shown.js` (in a sentence, without the year), `unformatted.js` (citations as text and back, papers only in the list), `instant.js`
   (updates while the person writes),
@@ -188,7 +198,9 @@ The stand-in can't show these; do them on the web first, with several slides, an
 8. *Paper titles at the foot*: the box fits its text and stands above the slide's lower edge, with one line and with three; the gaps in the References list look like gaps.
    Delete a line with its line break, and write words of your own behind another: Update keeps the look of the rest.
 9. A list of 40 papers goes on to a second slide right behind it, also with a second talk after it, and back when papers go. Slides stay in order on the web.
-10. In the short style, a web page with only an address (or a DOI) between two papers on one slide: its line is the address, and both papers have their own.
+10. On the web: cut a box at the foot and paste it on another slide; insert with several slides selected (it asks for a click). Anywhere: a slide with the date or a footer (the box
+   stands above it), 4:3 slides, and Undo after an insert.
+11. In the short style, a web page with only an address (or a DOI) between two papers on one slide: its line is the address, and both papers have their own.
 
 ## Versions and releases
 - Version kept equal in: `shared/version.js`, `<Version>` in both manifests (X.Y.Z.0) and

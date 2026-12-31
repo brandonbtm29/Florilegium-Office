@@ -17,10 +17,10 @@ import { TAGS, parseClusters, markerText, referenceLines, linkFor, sameText } fr
 import { NEW_MARKER, matchBox, planDeck, boxWork, placeForNew, parseTexts } from "../shared/markers.js?v=0.8.0";
 import { itemForDocument, itemsForDocument } from "../shared/private.js?v=0.8.0";
 import { flatten, placeRuns, signature } from "../shared/rich.js?v=0.8.0";
-import { SOURCES, footTag, parseFoot, readFoot, writeFoot, footIds } from "../shared/foot.js?v=0.8.0";
+import { SOURCES, LINES, footTag, parseFoot, readFoot, writeFoot, footIds } from "../shared/foot.js?v=0.8.0";
 import { talksOf, talkAt, numbersOf } from "../shared/talks.js?v=0.8.0";
 import { lineCount } from "../shared/fit.js?v=0.8.0";
-import { LINE, footEntries, footPlace, listPapers, listPages, listText, roomIn } from "./slide-styles.js?v=0.8.0";
+import { GONE, LINE, footEntries, footPlace, listPapers, listPages, listText, roomIn } from "./slide-styles.js?v=0.8.0";
 
 /* global Office, PowerPoint */
 
@@ -207,14 +207,28 @@ async function slideSize(context) {
     ps.load("slideWidth,slideHeight");
     await context.sync();
     if (ps.slideWidth > 0 && ps.slideHeight > 0) return { width: ps.slideWidth, height: ps.slideHeight };
-  } catch { /* older PowerPoint: assume 16:9 */ }
-  return { width: 960, height: 540 };
+  } catch { /* older PowerPoint */ }
+  // The usual size that is nearest to what stands on the slide master: its margins are the same left and right, and the date
+  // and the slide's number end 2% above the lower edge.
+  const [usual, ...others] = [[960, 540], [720, 540], [720, 405], [720, 450]].map(([width, height]) => ({ width, height }));
+  try {
+    const { shapes } = context.presentation.slideMasters.getItemAt(0);
+    shapes.load("items/left,items/top,items/width,items/height");
+    await context.sync();
+    const all = shapes.items;
+    if (!all.length) return usual;
+    const across = Math.min(...all.map((s) => s.left)) + Math.max(...all.map((s) => s.left + s.width));
+    const down = Math.max(...all.map((s) => s.top + s.height)) / 0.98;
+    const off = (s) => Math.abs(s.width - across) + Math.abs(s.height - down);
+    return others.reduce((best, s) => (off(s) < off(best) ? s : best), usual);
+  } catch { return usual; }
 }
 
-// Every cited ID in the deck, from the shape tags and the links, and with a slide style from the lines at the foot too.
+// Every ID cited in the text of the deck, from the shape tags and the links; `atFoot`: those of the lines at the foot instead.
 export async function citedIds({ atFoot = false } = {}) {
   const found = await PowerPoint.run((context) => collect(context, atFoot));
-  return planCitations(found, atFoot ? {} : null).order;
+  const { order } = planCitations(found, atFoot ? {} : null);
+  return atFoot ? [...new Set(found.feet.flatMap((f) => footIds(f.read)))] : order;
 }
 
 const LINK_TIP = "Florilegium citation";
@@ -289,6 +303,8 @@ async function allShapes(context, slides) {
 async function collect(context, atFoot = false) {
   const slides = context.presentation.slides;
   slides.load("items/id");
+  const before = context.presentation.tags.getItemOrNullObject(LINES);
+  before.load("value");
   await context.sync();
   const recs = await allShapes(context, slides);
   recs.forEach((r) => {
@@ -297,8 +313,9 @@ async function collect(context, atFoot = false) {
     r.foot = TAGS.FOOTER in r.raw;
     r.list = TAGS.REFLIST in r.raw;
     r.sources = atFoot && SOURCES in r.raw;
-    if (r.tagged || r.foot || r.list || r.sources) { r.range = r.shape.textFrame.textRange; r.range.load("text"); }
-    if (r.sources) { r.lines = parseFoot(r.raw[SOURCES]); r.font = r.range.font; r.font.load("size,name"); }
+    r.other = !atFoot && SOURCES in r.raw;                     // the box of a slide style, and the presentation has another
+    if (r.tagged || r.foot || r.list || r.sources || r.other) { r.range = r.shape.textFrame.textRange; r.range.load("text"); }
+    if (r.sources) { r.lines = parseFoot(r.raw[SOURCES]); r.font = fontOf(r.range); }
   });
   await context.sync();
 
@@ -310,7 +327,7 @@ async function collect(context, atFoot = false) {
       other.forEach((r) => { r.frame = r.shape.getTextFrameOrNullObject(); r.frame.load("hasText"); });
       if (other.length) await context.sync();
       const texts = other.filter((r) => !r.frame.isNullObject && r.frame.hasText);
-      texts.forEach((r) => { r.range = r.frame.textRange; r.range.load("text"); });
+      texts.forEach((r) => { r.range = r.frame.textRange; r.range.load("text"); if (atFoot) r.font = fontOf(r.range); });
       await read(recs.filter((r) => r.range && !r.foot && !r.list && !r.sources));
     } catch {
       other.forEach((r) => { delete r.range; });
@@ -324,12 +341,21 @@ async function collect(context, atFoot = false) {
   const byPlace = (a, b) => a.slide - b.slide || a.shape.top - b.shape.top || a.shape.left - b.shape.left;
   const lists = recs.filter((r) => r.list).sort(byPlace);
   const feet = recs.filter((r) => r.sources).sort((a, b) => a.slide - b.slide);      // on one slide the oldest first
-  // Boxes with a slide style's citations in a presentation that has another style: slides from another file, for example.
-  const strange = atFoot ? [] : recs.filter((r) => parseFoot(r.raw[SOURCES]).length);
-  // Slides that Refresh made for a list that goes on (tag REFSLIDE "2").
-  const more = slides.items.flatMap((s, i) => (s.tags.items.some((t) => t.key === TAGS.REFSLIDE && t.value === "2") ? [i] : []));
-  return { slides, recs, boxes, lists, feet, more, strange };
+  // Boxes with a slide style's citations in a presentation that has another style: slides from another file, for example. Without
+  // any of its lines such a box is one like any other.
+  const others = recs.filter((r) => r.other).map((r) => ({ ...r, ids: footIds(readFoot(r.range.text, parseFoot(r.raw[SOURCES]))) }));
+  const strange = others.filter((r) => r.ids.length);
+  // The slides that Refresh made for a list that goes on (tag REFSLIDE "2:" and the ID of the list's first slide), and what
+  // keeps the slides of a list together, for talksOf.
+  const tagOf = (s) => (s.tags.items.find((t) => t.key === TAGS.REFSLIDE) || { value: "" }).value;
+  const more = slides.items.flatMap((s, i) => (tagOf(s).startsWith("2:") ? [i] : []));
+  const keys = Object.fromEntries(slides.items.map((s, i) => [i, more.includes(i) ? tagOf(s).slice(2) : shortId(s.id)]));
+  return { slides, recs, boxes, lists, feet, more, keys, strange, plain: others.filter((r) => !r.ids.length),
+    before: atFoot && !before.isNullObject ? parseFoot(before.value) : [] };
 }
+
+const fontOf = (range) => { const { font } = range; font.load("size,name"); return font; };
+const shortId = (id) => String(id).split("#")[0];            // the rest isn't the same everywhere
 
 // ------------------------------------------------------------------ italics and bold
 const LOOKS = () => (has("1.8") ? { italic: "italic", bold: "bold", sup: "superscript", sub: "subscript" }
@@ -368,7 +394,6 @@ async function applyLooks(context, jobs) {
       placeRuns(j.range.text, j.sizes).forEach((z) => {
         const { font } = j.range.getSubstring(z.start, z.length);
         font.size = z.size;
-        if (z.color) font.color = z.color;
       });
       await context.sync();
     } catch { /* all lines in one size, then */ }
@@ -389,7 +414,7 @@ async function applyLooks(context, jobs) {
 // PowerPoint for the web (Dec 2026) draws a change to a text box of another slide on the open slide, in the box with
 // the same ID (IDs repeat on every slide), and a later edit can save it there. So there, a slide is opened before
 // anything on it is changed. Desktop PowerPoint changes the right slide either way.
-export const timing = { settle: 400, wait: 100, tries: 30 };       // ms, ms, times
+export const timing = { settle: 400, wait: 100, tries: 30, answer: 5000 };       // ms, ms, times, ms
 const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 function onTheWeb() {
@@ -397,17 +422,40 @@ function onTheWeb() {
   return Office.context.platform === web;
 }
 
+// null: none, or several are selected and nobody can tell which one is open: the first by Microsoft's description, but the
+// last on the web (office-js #3618).
 async function openSlideId(context) {
   const sel = context.presentation.getSelectedSlides();
   sel.load("items/id");
   await context.sync();
-  return sel.items.length ? sel.items[0].id : null;
+  return sel.items.length === 1 || (sel.items.length && !onTheWeb()) ? sel.items[0].id : null;
+}
+
+// In a run of its own, and not waited for longer than `timing.answer`: in some builds of PowerPoint for the web (December 2026,
+// office-js #7111) it never answers, and the older way to go to a slide still works.
+let isDeaf = false;
+async function select(id) {
+  if (!isDeaf) {
+    let timer;
+    const late = new Promise((resolve) => { timer = setTimeout(resolve, timing.answer, "late"); });
+    const run = PowerPoint.run(async (own) => { own.presentation.setSelectedSlides([id]); await own.sync(); });
+    run.catch(() => {});                                     // when it comes too late, nobody listens any more
+    const first = await Promise.race([run, late]).finally(() => clearTimeout(timer));
+    if (first !== "late") return;
+    isDeaf = true;
+  }
+  await PowerPoint.run(async (own) => {
+    const { slides } = own.presentation;
+    slides.load("items/id");
+    await own.sync();
+    const at = slides.items.findIndex((s) => s.id === id);
+    if (at >= 0) await commonApi(Office.context.document.goToByIdAsync, at + 1, Office.GoToType.Index).catch(() => {});        // openSlide looks
+  });
 }
 
 async function openSlide(context, id) {
   if (await openSlideId(context) === id) return;
-  context.presentation.setSelectedSlides([id]);
-  await context.sync();
+  await select(id);
   for (let n = 0; n < timing.tries; n++) {
     if (await openSlideId(context) === id) { await pause(timing.settle); return; }
     await pause(timing.wait);
@@ -423,9 +471,9 @@ async function openSlide(context, id) {
 //   links          link each marker to its paper
 //   authorYear     null for numbers, or {cite(clusters, ids) -> [text or null], order(ids) -> the style's order}
 //   slideStyle     {style (slide-styles.js), foot: formatter of its foot CSL}: no markers, the lines at the foot of a slide are
-//                  its citations; `add`: IDs to cite on the open slide
+//                  its citations; `add`: IDs to cite on the slide with the ID `on`, or on the open one
 export async function refresh({ items, footerEntries, listEntries, numeric, links = true, authorYear = null, fill = null,
-  slideStyle = null, add = [] }) {
+  slideStyle = null, add = [], on = null }) {
   return PowerPoint.run(async (context) => {
     const cited = context.presentation.tags.getItemOrNullObject(TAGS.CITED);
     cited.load("value");
@@ -434,7 +482,7 @@ export async function refresh({ items, footerEntries, listEntries, numeric, link
     let deck = await collect(context, Boolean(slideStyle));
     await dropRemarks(context, carried);
     const size = await slideSize(context);
-    const target = slideStyle && add.length ? await openSlideId(context) : null;        // a new citation goes on the open slide
+    const target = slideStyle && add.length ? on || await openSlideId(context) : null;
     const plan = () => planCitations(deck, slideStyle ? { add, at: citingSlide(deck, target, add) } : null);
     let { found, perSlide, order, already } = plan();
 
@@ -466,25 +514,29 @@ export async function refresh({ items, footerEntries, listEntries, numeric, link
     const look = slideStyle ? slideStyle.style.list : { size: 12, gap: 0 };
 
     // A list that is too long for its slides gets more of them, right behind, before anything else is written.
-    let talks = talksOf(perSlide, deck.lists.map((x) => x.slide), deck.more);
-    let lists = await planLists(context, deck, talks, { papersOf, look, size });
+    const arrange = () => planTalks(context, deck, perSlide, { papersOf, look, size });
+    let { talks, lists, spare } = await arrange();
     const short = lists.filter((l) => l.lacks);
+    let isFull = false;                                      // a list goes on, and PowerPoint gave it no slide
     if (short.length) {
       if (web) start = await openSlideId(context);
-      for (const l of short.reverse()) {                     // the last talk first, so the others keep their places
-        for (let n = 0; n < l.lacks; n++) await addListSlide(context, { behind: l.last + n, like: l.first, size, more: true });
-      }
+      try {
+        for (const l of short.reverse()) {                   // the last talk first, so the others keep their places
+          for (let n = 0; n < l.lacks; n++) {
+            await addListSlide(context, { behind: l.last + n, like: l.first, size, body: l.boxes[0].body, more: deck.keys[l.first.slide] });
+          }
+        }
+      } catch (err) { console.warn(err); isFull = true; }    // the citations go in all the same
       deck = await collect(context, Boolean(slideStyle));
       ({ found, perSlide, order } = plan());
-      talks = talksOf(perSlide, deck.lists.map((x) => x.slide), deck.more);
-      lists = await planLists(context, deck, talks, { papersOf, look, size });
+      ({ talks, lists, spare } = await arrange());
     }
     const { slides, recs, boxes, feet } = deck;
 
     // What each slide needs.
     const work = new Map();
     const need = (i) => {
-      if (!work.has(i)) work.set(i, { boxes: [], feet: [], lists: [], looks: [], repairs: [] });
+      if (!work.has(i)) work.set(i, { boxes: [], feet: [], lists: [], looks: [], plain: [], repairs: [] });
       return work.get(i);
     };
     // The numbers start at 1 in every talk, and so do the letters after a year.
@@ -513,36 +565,64 @@ export async function refresh({ items, footerEntries, listEntries, numeric, link
       looksToCheck.push({ slide: rec.slide, shape: rec.shape, range: rec.range, runs, only: was === now, tried: was === now + "?" });
     };
 
+    deck.plain.forEach((r) => need(r.slide).plain.push(r.shape));      // without a line it is no slide style's box any more
+
     // A slide style's boxes: the lines in them are the citations.
+    const waiting = new Set();                               // slides on which a marker stays
+    const lines = [];                                        // of all boxes at the foot, once this is done
+    // For a paper without data: the line it has in another box is all that is known.
+    const lineOf = new Map(feet.flatMap((f) => f.lines).map((l) => [l.id, l.text]));
+    const said = (id) => lineOf.get(id) || GONE;
     if (slideStyle) {
       const at = citingSlide(deck, target, add);
       const adds = {};                                       // by slide: what its box still has to get
       const put = (i, ids) => { adds[i] = [...(adds[i] || []), ...ids]; };
       if (at >= 0) put(at, add);
-      // Markers go out of the text, and their papers to the foot. Those that can't be told apart stay.
+      // Markers go out of the text, and their papers to the foot. Those that can't be told apart stay, and those with a paper
+      // whose data isn't here, because nobody could say any more which one it was.
+      const goes = (ids) => ids.every((id) => items[id]);
       boxes.forEach((b, i) => {
-        const w = boxWork(b, found[i], () => "", null);
+        const w = boxWork(b, found[i], (ids) => (goes(ids) ? "" : null), null);
         const texts = w.texts.map((e) => (/[ \u00A0]/.test(b.text[e.index - 1] || "") ? { ...e, index: e.index - 1, length: e.length + 1 }
-          : !e.index && b.text[e.length] === " " ? { ...e, length: e.length + 1 } : e));
-        need(b.slide).boxes.push({ ...b, ...w, texts, links: [], after: [], others: [] });
-        const ids = found[i].marks.flatMap((m) => m.ids);
-        need(b.slide).repairs.push(...foundIn(b, found[i], w, ids.length ? [{ kind: "moved", ids }] : []));
+          : !e.index && b.text[e.length] === " " && !w.texts.some((o) => o.index === e.length + 1) ? { ...e, length: e.length + 1 } : e));
+        const [gone, stays] = [true, false].map((yes) => found[i].marks.filter((m) => goes(m.ids) === yes));
+        const goal = tagValues(w.after.filter((c) => !goes(c.ids)), []);
+        if (texts.length || w.unlink.length || Object.keys(goal).some((key) => (b.raw[key] ?? null) !== goal[key])) {
+          need(b.slide).boxes.push({ ...b, ...w, texts, links: [], after: w.after.filter((c) => !goes(c.ids)), others: [] });
+        }
+        if (stays.length) waiting.add(b.slide);
+        const ids = gone.flatMap((m) => m.ids);
+        // What the person had typed into a marker goes with it: they have to know.
+        const typed = w.repairs.filter((r) => r.kind === "restored" && !r.now && /\p{L}/u.test(r.was)).map((r) => ({ ...r, kind: "went" }));
+        need(b.slide).repairs.push(...foundIn(b, found[i], w, [...(ids.length ? [{ kind: "moved", ids }] : []), ...typed,
+          ...stays.map((m) => ({ kind: "stays", ids: m.ids, was: b.text.substr(m.index, m.length) }))]));
         put(b.slide, ids);
       });
       const firsts = new Map();
       feet.forEach((f) => { if (!firsts.has(f.slide)) firsts.set(f.slide, f); });
-      // A box pasted right over the slide's own becomes part of it.
-      const over = feet.filter((f) => firsts.get(f.slide) !== f && overlap(f.shape, firsts.get(f.slide).shape) > 0.5
-        && f.read.rows.every((r) => r.parts.every((p) => p.id || !p.own.trim())));
-      over.forEach((f) => { put(f.slide, footIds(f.read)); need(f.slide).feet.push({ ...f, was: f.range.text, text: "", edits: [] }); });
+      const workOn = (f) => footWork(f, { slideStyle, items, add: firsts.get(f.slide) === f ? adds[f.slide] || [] : [], options, said });
+      const told = (f, list) => need(f.slide).repairs.push(...list.map((r) => ({ ...r, foot: true, slide: f.slide + 1 })));
+      // A box over the slide's own becomes part of it, unless the person has written in it: one that was pasted there, or one that
+      // the slide's own reaches when it gets its new lines.
+      const over = [];
+      const isOver = (f) => overlap(f.shape, grown(firsts.get(f.slide).shape, workOn(firsts.get(f.slide)).more)) > 0.5;
+      const others = feet.filter((f) => firsts.get(f.slide) !== f && f.read.rows.every((r) => r.parts.every((p) => p.id || !p.own.trim())));
+      for (let f; (f = others.find((x) => !over.includes(x) && isOver(x)));) {
+        over.push(f);
+        put(f.slide, footIds(f.read));
+        need(f.slide).feet.push({ ...f, was: f.range.text, text: "", edits: [] });
+        told(f, footWork(f, { slideStyle, items, options, said }).repairs.filter((r) => r.kind !== "dropped" || r.ids.some((id) => !(perSlide[f.slide] || []).includes(id))));
+      }
       feet.filter((f) => !over.includes(f)).forEach((f) => {
-        const w = footWork(f, { slideStyle, items, add: firsts.get(f.slide) === f ? adds[f.slide] || [] : [], options });
+        const w = workOn(f);
         const goal = footTag(w.lines, w.text);     // a box with only the person's words stays the slide's box
+        lines.push(...w.lines);
         if (w.edits.length || !w.text || f.raw[SOURCES] !== goal) need(f.slide).feet.push({ ...f, ...w, goal });
         else check(f, w.runs);
-        if (w.repairs.length) need(f.slide).repairs.push(...w.repairs.map((r) => ({ ...r, foot: true, slide: f.slide + 1 })));
+        if (w.repairs.length) told(f, w.repairs);
       });
-      Object.keys(adds).map(Number).filter((i) => adds[i].length && !firsts.has(i)).forEach((i) => need(i).feet.push({ fresh: true, add: adds[i] }));
+      Object.keys(adds).map(Number).filter((i) => adds[i].length && !firsts.has(i)).forEach((i) => need(i).feet.push({ fresh: true, add: adds[i],
+        around: recs.filter((r) => r.slide === i && !r.foot && !r.list).map((r) => r.shape) }));
     }
 
     const fEntries = new Map();                              // by talk: the letter after a year is the talk's own
@@ -550,19 +630,16 @@ export async function refresh({ items, footerEntries, listEntries, numeric, link
     slides.items.forEach((_s, i) => {
       const old = recs.filter((x) => x.slide === i && x.foot);
       const talk = talkAt(talks, i);
-      const lines = perSlide[i] && !slideStyle ? referenceLines(perSlide[i], entriesOf(talk), place(talk.ids)) : [];
-      if (!old.length && !lines.length) return;
-      const footer = flatten(lines, options);
-      if (old.length === 1 && lines.length && sameText(old[0].range.text, footer.text)) { check(old[0], footer.runs); return; }
-      Object.assign(need(i), { oldFooters: old, footer: { ...footer, count: lines.length } });
+      const entries = perSlide[i] && !slideStyle ? referenceLines(perSlide[i], entriesOf(talk), place(talk.ids)) : [];
+      if ((!old.length && !entries.length) || waiting.has(i)) return;      // a marker that stays keeps its line at the foot
+      const footer = flatten(entries, options);
+      if (old.length === 1 && entries.length && sameText(old[0].range.text, footer.text)) { check(old[0], footer.runs); return; }
+      Object.assign(need(i), { oldFooters: old, footer: { ...footer, count: entries.length } });
     });
-    const spare = [];                                        // slides Refresh made for a list that is shorter now
+    const empty = [];                                        // slides with a second list, for which nothing is left
     for (const l of lists) {
       l.boxes.forEach(({ rec: x, page, sizes: had, body }) => {
-        if (!page.length && x.slide !== l.first.slide && deck.more.includes(x.slide) && recs.filter((r) => r.slide === x.slide).length === 1) {
-          spare.push(x.slide);
-          return;
-        }
+        if (!page.length && x.slide !== l.first.slide) empty.push(x.slide);
         const t = listText(page, { size: body, gap: look.gap }, options);
         const [move, text] = [HEADING.length + 1, t.text ? `${HEADING}\n${t.text}` : HEADING];
         const runs = t.runs.map((r) => ({ ...r, start: r.start + move }));       // the heading has its own look, once
@@ -579,7 +656,7 @@ export async function refresh({ items, footerEntries, listEntries, numeric, link
 
     // One slide at a time; the open one first, so often no other has to be opened. A slide that only has something to
     // report isn't opened.
-    const writes = (i) => { const w = work.get(i); return w.boxes.length || w.feet.length || w.footer || w.lists.length || w.looks.length; };
+    const writes = (i) => { const w = work.get(i); return w.boxes.length || w.feet.length || w.footer || w.lists.length || w.looks.length || w.plain.length; };
     if (web && !start && [...work.keys()].some(writes)) start = await openSlideId(context);
     const isStart = (i) => (slides.items[i].id === start ? 0 : 1);
     let linked = 0;
@@ -598,9 +675,11 @@ export async function refresh({ items, footerEntries, listEntries, numeric, link
       await context.sync();
       if (same.some(([range, text]) => range.text !== text)) { changedMeanwhile.push(i + 1); continue; }
 
-      linked += await writeBoxes(context, w.boxes);
+      // The lines at the foot come first: if PowerPoint stops in between, a paper stands there twice, and the next Refresh sees to it.
       const looks = w.looks.slice();
-      looks.push(...await writeFeet(context, w.feet, slides.items[i], { slideStyle, items, options, size }));
+      looks.push(...await writeFeet(context, w.feet, slides.items[i], { slideStyle, items, options, size, said, lines }));
+      linked += await writeBoxes(context, w.boxes);
+      w.plain.forEach((shape) => shape.tags.delete(SOURCES));
       if (w.footer) {
         w.oldFooters.forEach((x) => x.shape.delete());
         if (w.footer.count) {
@@ -617,55 +696,104 @@ export async function refresh({ items, footerEntries, listEntries, numeric, link
       await applyLooks(context, looks);
       repairs.push(...w.repairs);
     }
+    // Slides that a shorter list leaves behind, if nothing has come onto them in the meantime.
+    const kept = [];
+    for (const i of spare) if (!await hasOnlyList(context, slides.items[i])) kept.push(i);
+    spare = spare.filter((i) => !kept.includes(i));
     spare.forEach((i) => slides.items[i].delete());
     await context.sync();
+    const nowAt = (n) => n - spare.filter((i) => i < n - 1).length;      // a slide's number (from 1) without those
     if (web && start && !spare.some((i) => slides.items[i].id === start) && await openSlideId(context) !== start) {
-      context.presentation.setSelectedSlides([start]);
-      await context.sync();
+      await select(start);
     }
+
+    // The slide to cite on was left alone: the papers stand nowhere.
+    const missed = target && already.length < add.length && changedMeanwhile.includes(slides.items.findIndex((s) => s.id === target) + 1) ? target : null;
+    if (missed) ({ perSlide, order } = planCitations(deck, {}));
 
     // References that left the deck in a way no text box can tell, such as a deleted slide.
     const before = cited.isNullObject ? [] : parseList(cited.value);
-    const told = new Set(repairs.filter((r) => r.kind === "dropped").flatMap((r) => r.ids));
-    const gone = before.filter((id) => !order.includes(id) && !told.has(id));
-    if (JSON.stringify(before) !== JSON.stringify(order)) {
-      context.presentation.tags.add(TAGS.CITED, JSON.stringify(order));
-      await context.sync();
+    const named = new Set(repairs.filter((r) => r.kind === "dropped").flatMap((r) => r.ids));
+    const gone = before.filter((id) => !order.includes(id) && !named.has(id));
+    if (cited.isNullObject || before.length !== order.length || before.some((id) => !order.includes(id))) context.presentation.tags.add(TAGS.CITED, JSON.stringify(order));
+    if (slideStyle) {
+      const all = new Map([...lines, ...changedMeanwhile.flatMap((n) => feet.filter((f) => f.slide === n - 1).flatMap((f) => f.lines))]
+        .map((l) => [JSON.stringify([l.id, l.text]), l]));
+      const goal = footTag([...all.keys()].sort().map((k) => all.get(k)), "-");
+      if (goal !== footTag(deck.before, "-")) context.presentation.tags.add(LINES, goal);
     }
+    await context.sync();
     return { references: order.length, slides: Object.keys(perSlide).length, missing: order.filter((id) => !items[id]),
-      cited: order, linked, changedMeanwhile, hasList: lists.length > 0, lists: lists.length, numbered: !authorYear,
-      unlisted: lists.length > 1 ? unlisted(talks[talks.length - 1], perSlide) : null, already, gone,
-      strange: [...new Set(deck.strange.map((r) => r.slide + 1))],
-      repairs: repairs.sort((x, y) => x.slide - y.slide) };
+      cited: order, linked, changedMeanwhile: changedMeanwhile.map(nowAt), hasList: lists.length > 0, lists: lists.length, numbered: !authorYear,
+      unlisted: lists.length > 1 ? unlisted(talks[talks.length - 1], perSlide, nowAt) : null, already, missed, gone, isFull,
+      strange: [...new Set(deck.strange.filter((r) => r.ids.some((id) => !(perSlide[r.slide] || []).includes(id))).map((r) => nowAt(r.slide + 1)))],
+      empty: [...empty, ...kept].sort((x, y) => x - y).map((i) => nowAt(i + 1)), removed: spare.length,
+      repairs: repairs.map((r) => ({ ...r, slide: nowAt(r.slide) })).sort((x, y) => x.slide - y.slide) };
   });
 }
 
 // What is cited behind the last of several lists: {references, from, to} (slides from 1), or null.
-function unlisted(talk, perSlide) {
+function unlisted(talk, perSlide, nowAt) {
   if (talk.lists.length || !talk.ids.length) return null;
   const slides = Object.keys(perSlide).map(Number).filter((s) => s >= talk.from);
-  return { references: talk.ids.length, from: Math.min(...slides) + 1, to: Math.max(...slides) + 1 };
+  return { references: talk.ids.length, from: nowAt(Math.min(...slides) + 1), to: nowAt(Math.max(...slides) + 1) };
+}
+
+// The talks and their lists: {talks, lists (planLists), spare}. `spare`: the slides that Refresh once made for the rest of a list and
+// that nobody needs now. They count for nothing, so what stands between the pages of a list belongs to the next talk then.
+async function planTalks(context, deck, perSlide, how) {
+  const spare = new Set();
+  for (;;) {
+    const talks = talksOf(perSlide, deck.lists.map((x) => x.slide), deck.keys, spare);
+    const lists = await planLists(context, { ...deck, lists: deck.lists.filter((x) => !spare.has(x.slide)) }, talks, how);
+    const free = lists.flatMap((l) => l.boxes.filter((b) => !b.page.length && b.rec.slide !== l.first.slide && deck.more.includes(b.rec.slide)))
+      .map((b) => b.rec.slide);
+    let n = 0;
+    for (const i of free) if (await hasOnlyList(context, deck.slides.items[i])) { spare.add(i); n += 1; }
+    if (!n) return { talks, lists, spare: [...spare].sort((a, b) => a - b) };
+  }
+}
+
+// Whether a slide has nothing on it but a reference list. What its layout brings doesn't count: an empty place for a title, the date,
+// the number.
+async function hasOnlyList(context, slide) {
+  try {
+    slide.shapes.load("items/id,items/type");
+    await context.sync();
+    const all = slide.shapes.items;
+    all.forEach((s) => s.tags.load("items/key"));
+    const places = all.filter((s) => s.type === "Placeholder");
+    places.forEach((s) => { s.textFrame.load("hasText"); if (has("1.8")) s.placeholderFormat.load("type"); });
+    await context.sync();
+    const free = places.filter((s) => !s.textFrame.hasText || (has("1.8") && /^(Date|Footer|Header|SlideNumber)$/.test(s.placeholderFormat.type)));
+    return all.every((s) => free.includes(s) || s.tags.items.some((t) => t.key === TAGS.REFLIST));
+  } catch { return false; }
 }
 
 // Who is cited where: {found: planDeck's work for each box, perSlide, order}. `cite`: for a slide style, {add, at}: the papers
 // to add and the index of the slide they go on; `already`: those of them that stand there.
-function planCitations({ recs, boxes, feet }, cite) {
+function planCitations({ recs, boxes, feet, before }, cite) {
   const { boxes: found, perSlide: marked, order: numbered } = planDeck(boxes);
   if (!cite) return { found, perSlide: marked, order: numbered, already: [] };
   const { add = [], at = -1 } = cite;
   const perSlide = {};
-  // A line pasted where there was no box makes a text box without our tag: known by its text, if it has nothing else in it.
-  const known = feet.flatMap((f) => f.lines);
-  const shortest = Math.min(...known.map((l) => l.text.length));
-  recs.filter((r) => r.range && !r.sources && !r.list && !r.foot && !r.tagged && r.range.text.length >= shortest).forEach((r) => {
+  // A line pasted where there was no box makes a text box without our tag, and PowerPoint for the web can lose the tag of a box
+  // that is cut and pasted (office-js #3784): known by its text, if it has nothing else in it. `before`: the line it was cut
+  // from may be gone.
+  const known = [...feet.flatMap((f) => f.lines), ...before];
+  const words = (s) => s.replace(/\s+/g, " ").trim();
+  const texts = [...new Set(known.map((l) => words(l.text)))];
+  recs.filter((r) => r.range && !r.sources && !r.list && !r.foot && !r.tagged).forEach((r) => {
+    const own = words(r.range.text);
+    if (!texts.some((t) => own.includes(t))) return;
     const { rows } = readFoot(r.range.text, [], known);
     if (!rows.every((row) => row.parts.some((p) => p.id) || !row.parts.some((p) => p.own.trim())) || !footIds({ rows }).length) return;
-    Object.assign(r, { sources: true, lines: [], font: { size: null, name: "" } });
+    Object.assign(r, { sources: true, isNew: true, lines: [] });
     feet.push(r);
   });
   const put = (slide, ids) => { if (ids.length) perSlide[slide] = [...new Set([...(perSlide[slide] || []), ...ids])]; };
   feet.forEach((f) => {
-    f.read = readFoot(f.range.text, f.lines, feet.filter((o) => o !== f).flatMap((o) => o.lines));
+    f.read = readFoot(f.range.text, f.lines, [...feet.filter((o) => o !== f).flatMap((o) => o.lines), ...(f.isNew ? before : [])]);
     put(f.slide, footIds(f.read));
   });
   Object.keys(marked).forEach((s) => put(Number(s), marked[s]));       // markers from before the style was chosen
@@ -680,7 +808,8 @@ function citingSlide({ slides, lists }, id, add) {
   if (!add.length) return -1;
   const at = slides.items.findIndex((s) => s.id === id);
   if (at < 0) throw new Error("Click the slide that the paper belongs to first.");
-  if (lists.some((x) => x.slide === at)) throw new Error("This is a References slide. Click the slide that the paper belongs to first.");
+  const isMade = slides.items[at].tags.items.some((t) => t.key === TAGS.REFSLIDE);      // a poster can have the list beside the rest
+  if (isMade && lists.some((x) => x.slide === at)) throw new Error("This is a References slide. Click the slide that the paper belongs to first.");
   return at;
 }
 
@@ -699,22 +828,29 @@ async function planLists(context, { slides, lists }, talks, { papersOf, look, si
       const body = had.body || (had.head && (heading ? had.head : Math.round(had.head / 1.5))) || look.size;
       return { had, body, head: (heading && heading.look) || had.head || Math.round(body * 1.5) };
     };
-    const { body } = looks(first);
-    const room = (x) => {
+    // A box that fits its text is as high as that; the slide says how high it may be. `margin`: what stays free below it.
+    const room = (x, margin = MARGIN) => {
       const { had, head } = looks(x);
-      // A box that fits its text is as high as that; the slide says how high it may be.
-      const height = had.grows ? size.height - x.shape.top - 30 : Math.min(x.shape.height, size.height - x.shape.top);
+      const height = had.grows ? size.height - x.shape.top - margin : Math.min(x.shape.height, size.height - x.shape.top);
       return { width: x.shape.width, height: height - head * LINE, font: had.font || "" };
     };
-    let rest = papersOf(t.ids, body);
+    const { body, had } = looks(first);
+    const fresh = listPlace(size, first);                    // the slides that addListSlide makes
+    const after = { width: fresh.width, height: fresh.height - Math.round(body * 1.5) * LINE, font: had.font || "" };
+    const inSize = new Map();                                // a slide's letters can be larger than those of the others
+    const papersIn = (points) => { if (!inSize.has(points)) inSize.set(points, papersOf(t.ids, points)); return inSize.get(points); };
     const pages = [];
-    for (let k = 0; k < recs.length || rest.length; k++) {
-      const page = rest.length ? listPages(rest, room((recs[k] || recs[0])[0]), look)[0] : [];
-      pages.push(page);
-      rest = rest.slice(page.length);
+    // A list that just fits on its one slide stays there.
+    const isOne = papersIn(body).length && listPages(papersIn(body), room(first, 6), look).length === 1;
+    for (let k = 0, done = 0; k < recs.length || done < t.ids.length; k++) {
+      const [rec] = recs[k] || [];
+      const rest = papersIn(rec ? looks(rec).body : body).slice(done);
+      pages.push(isOne || !rest.length ? rest : listPages(rest, rec ? room(rec) : after, look)[0]);
+      done += pages[k].length;
     }
-    // Without moveTo a slide can only be added at the end, where it goes on with the last list of the file.
-    const can = has("1.8") || last === Math.max(...lists.map((x) => x.slide));
+    // Without moveTo a slide can only be added at the end, where it goes on with the last list of the file. A box put low on its
+    // slide, or beside it, isn't one to go on from.
+    const can = (has("1.8") || last === Math.max(...lists.map((x) => x.slide))) && room(first).height >= 5 * body * LINE;
     const lacks = can ? pages.length - recs.length : 0;
     if (pages.length > recs.length) pages.splice(recs.length - 1, Infinity, pages.slice(recs.length - 1).flat());
     return { first, last, lacks, boxes: recs.flatMap((xs, k) => xs.map((rec) => ({ rec, page: pages[k], sizes: looks(rec).had, body: looks(rec).body }))) };
@@ -722,30 +858,42 @@ async function planLists(context, { slides, lists }, talks, { papersOf, look, si
 }
 
 // What Refresh does to a slide style's box: see writeFoot. `was`: its text now; `more`: how many lines it gains.
-function footWork(f, { slideStyle, items, add = [], options }) {
+function footWork(f, { slideStyle, items, add = [], options, said }) {
   const { style, foot } = slideStyle;
   const was = f.range.text;
   const look = { width: f.shape.width, size: f.font.size || style.foot.size, font: f.font.name || "" };
   const ids = [...new Set([...footIds(f.read), ...add])];
-  const w = writeFoot(was, f.read, { add, entry: footEntries(ids, items, foot, look), scripts: options.scripts });
+  const w = writeFoot(was, f.read, { add, entry: footEntries(ids, items, foot, look), scripts: options.scripts, said });
   const high = (t) => (t ? t.split(/\r\n|[\r\n\v]/).reduce((n, l) => n + lineCount(l, roomIn(look.width), look), 0) : 0);
   return { ...w, was, more: (high(w.text) - high(was)) * look.size * LINE };
 }
 
-// How much of the smaller of two shapes lies over the other, from 0 to 1.
+// How much of the smaller of two boxes lies on the other, 0 to 1.
 function overlap(a, b) {
   const side = (from, long) => Math.max(0, Math.min(a[from] + a[long], b[from] + b[long]) - Math.max(a[from], b[from]));
   return (side("left", "width") * side("top", "height")) / Math.max(1, Math.min(a.width * a.height, b.width * b.height));
 }
 
+// Where a box at the foot is once it is `more` points higher: its lower edge stays.
+const grown = ({ left, top, width, height }, more) => ({ left, width, top: top - more, height: Math.max(1, height + more) });
+
+// The upper edge of what stands at the foot of a slide already, where the box would go: the date, a picture.
+function edgeAt(shapes, at, size) {
+  const low = shapes.filter((s) => /^(Placeholder|Image|TextBox|Group)$/.test(s.type) && s.top >= size.height * 0.85 && s.top < at.top + at.height
+    && s.left < at.left + at.width && s.left + s.width > at.left);
+  return low.length ? Math.min(...low.map((s) => s.top)) : Infinity;
+}
+
 // Writes the boxes at the foot of one slide (the open one, on the web), and gives those whose looks are to be seen to.
-async function writeFeet(context, feet, slide, { slideStyle, items, options, size }) {
+// `lines`: gets the lines of the new ones. A box that goes, because another has its papers now, goes last.
+async function writeFeet(context, feet, slide, { slideStyle, items, options, size, said, lines }) {
   const jobs = [];
-  for (const f of feet) {
+  const goes = (f) => !f.fresh && !f.text;
+  for (const f of [...feet.filter((x) => !goes(x)), ...feet.filter(goes)]) {
     let w = f;
     if (f.fresh) {                                           // made first: only then its font is known, and where to cut a title
       const { style } = slideStyle;
-      const at = footPlace(style, size, 1);
+      const at = footPlace(style, size, 1, edgeAt(f.around, footPlace(style, size, 1), size));
       const shape = slide.shapes.addTextBox("\u00A0", at);
       shape.name = "Florilegium sources";
       const range = shape.textFrame.textRange;
@@ -756,12 +904,15 @@ async function writeFeet(context, feet, slide, { slideStyle, items, options, siz
       shape.load("top,height,width");
       await context.sync();
       const box = { shape, range, font: range.font, lines: [], read: readFoot(range.text, []), raw: {} };
-      w = { ...box, ...footWork(box, { slideStyle, items, add: f.add, options }) };
+      w = { ...box, ...footWork(box, { slideStyle, items, add: f.add, options, said }) };
       w.goal = footTag(w.lines);
+      lines.push(...w.lines);
     }
     if (!w.text) { w.shape.delete(); await context.sync(); continue; }
     const { top, height } = w.shape;
-    w.edits.forEach((e) => { w.range.getSubstring(e.index, e.length).text = e.text; });
+    // Of a box without letters PowerPoint may not know a part, nor the size of what comes in.
+    w.edits.forEach((e) => { (w.was ? w.range.getSubstring(e.index, e.length) : w.range).text = e.text; });
+    if (!w.was) w.range.font.size = w.font.size || slideStyle.style.foot.size;
     if (w.goal !== w.raw[SOURCES]) w.shape.tags.add(SOURCES, w.goal);
     await context.sync();
     if (Math.abs(w.more) > 1) {                              // the lower edge stays, whether PowerPoint has fitted the box or not
@@ -769,9 +920,9 @@ async function writeFeet(context, feet, slide, { slideStyle, items, options, siz
       await context.sync();
       const now = Math.abs(w.shape.height - height) < 1 ? height + w.more : w.shape.height;
       const want = Math.max(0, top + height - now);
-      if (Math.abs(w.shape.height - now) >= 1) w.shape.height = now;
-      if (Math.abs(w.shape.top - want) >= 1) w.shape.top = want;
-      await context.sync();
+      const isLow = Math.abs(w.shape.height - now) >= 1;
+      if (Math.abs(w.shape.top - want) >= 1) { w.shape.top = want; await context.sync(); }       // one at a time: see office-js #6183
+      if (isLow) { w.shape.height = now; await context.sync(); }
     }
     jobs.push({ shape: w.shape, range: w.range, runs: w.runs });
   }
@@ -893,9 +1044,16 @@ function addFooter(slide, footer, size) {
   return box;
 }
 
-// A slide for a list. `behind`: the index of the slide it goes behind (null: at the end); `like`: a list whose place and
-// size it takes over; `more`: the list of the slide before goes on here.
-async function addListSlide(context, { behind = null, like = null, size, more = false, body = 12 }) {
+const MARGIN = 30;                                           // points that stay free below a list
+// Where the box of a new slide's list goes. `like`: the first box of the list that goes on there.
+const listPlace = (size, like = null) => {
+  const { left, top, width } = like ? like.shape : { left: 40, top: 30, width: size.width - 80 };
+  return { left, top, width, height: size.height - top - MARGIN };
+};
+
+// A slide for a list, returns its ID. `behind`: the index of the slide it goes behind (null: at the end); `like`: a list whose
+// place and size it takes over; `more`: the key (talksOf) of the list that goes on here.
+async function addListSlide(context, { behind = null, like = null, size, more = null, body = 12 }) {
   const { slides } = context.presentation;
   slides.load("items/id");
   await context.sync();
@@ -914,28 +1072,43 @@ async function addListSlide(context, { behind = null, like = null, size, more = 
   }
   if (layout) slides.add(layout); else slides.add();
   await context.sync();
-  slides.load("items/id");
-  await context.sync();
-  const slide = slides.items.find((s) => !had.includes(s.id));
-  if (has("1.8") && behind !== null && behind < had.length - 1) slide.moveTo(behind + 1);
-  await context.sync();
-  if (onTheWeb()) {
-    try { await openSlide(context, slide.id); } catch (err) { slide.delete(); await context.sync(); throw err; }
+  const added = async () => {
+    slides.load("items/id");
+    await context.sync();
+    return slides.items.find((s) => !had.includes(s.id));
+  };
+  let slide = null;
+  try {
+    slide = await added();
+    if (has("1.8") && behind !== null && behind < had.length - 1) slide.moveTo(behind + 1);
+    await context.sync();
+    if (onTheWeb()) await openSlide(context, slide.id);
+    slide.tags.add(TAGS.REFSLIDE, more ? `2:${more}` : "1");
+    const box = slide.shapes.addTextBox(HEADING, listPlace(size, like));
+    box.name = "Florilegium reference list";
+    box.textFrame.textRange.font.size = body;
+    box.tags.add(TAGS.REFLIST, "1");
+    await context.sync();
+  } catch (err) {                                            // no empty slide stays behind, if PowerPoint still answers
+    try { (slide || await added()).delete(); await context.sync(); } catch { /* it does */ }
+    throw err;
   }
-  slide.tags.add(TAGS.REFSLIDE, more ? "2" : "1");
-  const at = like ? { left: like.shape.left, top: like.shape.top, width: like.shape.width, height: size.height - like.shape.top - 30 }
-    : { left: 40, top: 30, width: size.width - 80, height: size.height - 60 };
-  const box = slide.shapes.addTextBox(HEADING, at);
-  box.name = "Florilegium reference list";
-  box.textFrame.textRange.font.size = body;
-  box.tags.add(TAGS.REFLIST, "1");
-  await context.sync();
+  try {                                                      // nor an empty place for a title
+    slide.shapes.load("items/type");
+    await context.sync();
+    const places = slide.shapes.items.filter((s) => s.type === "Placeholder");
+    places.forEach((s) => s.textFrame.load("hasText"));
+    if (places.length) await context.sync();
+    places.filter((s) => !s.textFrame.hasText).forEach((s) => s.delete());
+    if (places.length) await context.sync();
+  } catch { /* it stays */ }
+  return slide.id;
 }
 
 // A References slide (filled by Refresh): at the end, or behind the open slide if there is one already. That one is the
 // list of the talk up to there then. A blank layout is used if the deck has one.
 export async function addReferencesSlide({ body = 12 } = {}) {
-  await PowerPoint.run(async (context) => {
+  const id = await PowerPoint.run(async (context) => {
     const { slides, lists } = await collect(context);
     const size = await slideSize(context);
     let behind = null;
@@ -951,6 +1124,7 @@ export async function addReferencesSlide({ body = 12 } = {}) {
         throw new Error("This PowerPoint can only add a slide at the end. Click the last slide first.");
       }
     }
-    await addListSlide(context, { behind, size, body });
+    return addListSlide(context, { behind, size, body });
   });
+  if (!onTheWeb()) await select(id).catch(() => {});         // there it is open already; the person sees where the list is
 }

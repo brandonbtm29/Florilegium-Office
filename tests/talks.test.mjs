@@ -33,8 +33,22 @@ test("References slides right behind each other are one list that goes on", () =
 
 test("a slide put between two slides of one list doesn't make them two", () => {
   const cited = { 1: ["A"], 4: ["B"], 7: ["C"] };
-  assert.deepEqual(talksOf(cited, [3, 5, 8], [5]).map((t) => [t.from, t.to, t.lists, t.ids]), [[0, 5, [3, 5], ["A", "B"]], [6, 8, [8], ["C"]]]);
-  assert.equal(talksOf(cited, [3, 5, 8]).length, 3, "a list the person made is one of its own");
+  assert.deepEqual(talksOf(cited, [3, 5, 8], { 3: "a", 5: "a", 8: "b" }).map((t) => [t.from, t.to, t.lists, t.ids]), [[0, 5, [3, 5], ["A", "B"]], [6, 8, [8], ["C"]]]);
+  assert.equal(talksOf(cited, [3, 5, 8], { 3: "a", 5: "c", 8: "b" }).length, 3, "a list the person made is one of its own");
+});
+
+test("the rest of a list whose first slide is gone doesn't join the list before it", () => {
+  const cited = { 1: ["A"], 4: ["B"], 7: ["C"] };
+  assert.deepEqual(talksOf(cited, [2, 5, 6], { 2: "a", 5: "gone", 6: "gone" }).map((t) => [t.lists, t.ids]), [[[2], ["A"]], [[5, 6], ["B"]], [[], ["C"]]]);
+  assert.deepEqual(talksOf(cited, [2, 5, 8], { 2: "a", 5: "gone", 8: "gone" }).map((t) => t.lists), [[2], [5, 8]]);
+});
+
+test("slides that go count for nothing: what stood between the pages of a list belongs to the next talk", () => {
+  const cited = { 1: ["A"], 3: ["B"], 6: ["C"] };
+  const keys = { 2: "a", 4: "a", 5: "a", 7: "b" };
+  assert.deepEqual(talksOf(cited, [2, 4, 7], keys).map((t) => [t.lists, t.ids]), [[[2, 4], ["A", "B"]], [[7], ["C"]]]);
+  assert.deepEqual(talksOf(cited, [2, 4, 7], keys, new Set([4])).map((t) => [t.lists, t.ids]), [[[2], ["A"]], [[7], ["B", "C"]]]);
+  assert.equal(talksOf({ 1: ["A"] }, [2, 3, 4], {}, new Set([3])).length, 1, "2 and 4 stand next to each other then");
 });
 
 test("slide numbers as text, as the keys of an object are", () => {

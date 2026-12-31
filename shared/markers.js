@@ -302,7 +302,7 @@ export function planDeck(boxes) {
   return { boxes: matched, order, number, perSlide };
 }
 
-// What Refresh does to one text box. `textFor(ids)`: the marker's text (null: leave it as it is); `addressFor(ids)`:
+// What Refresh does to one text box. `textFor(ids)`: the marker's text (null: leave it as it is, "": take it out); `addressFor(ids)`:
 // its link (null: links are off). Returns:
 //   unlink  places in the program's list of links to remove, last first, before anything else
 //   texts   [{index, length, text}] last one first, for the text as it is now
@@ -336,7 +336,7 @@ export function boxWork(box, match, textFor, addressFor) {
     // a text box is one that PowerPoint may not know.
     if (changed && !m.length && m.index) texts.unshift({ index: m.index - 1, length: 1, text: text[m.index - 1] + lead + want });
     else if (changed) texts.unshift({ index: m.index, length: m.length, text: lead + want });
-    if (m.link && !m.link.exact && (address || m.state === "words")) unlink.push(...m.link.parts);
+    if (m.link && !m.link.exact && (address || !want || m.state === "words")) unlink.push(...m.link.parts);
     const setLink = Boolean(address) && (changed || !linked);
     if (setLink) links.push({ index: m.index + shift + lead.length, length: want.length, address, n: after.length });
     if (m.state === "words") repairs.push({ kind: "words", was: m.words, now: want, ids: m.ids });

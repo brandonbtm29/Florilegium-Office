@@ -201,8 +201,8 @@ test("the References slide: a line for the address, a small line between papers"
   const papers = listPapers(["journal", "book", "thesis"], LIST.rich(IDS, ITEMS), ITEMS, TITLES.list);
   const { text: all, runs, sizes } = listText(papers, TITLES.list);
   assert.deepEqual(all.split("\n").map((l) => l.slice(0, 20)), ["Kim, J. H.; Lee, M.;", "doi.org/10.1000/a1", "\u00A0", "Odin, G. Principles ", "\u00A0", "Smith, A. Porous net", "example.org/thesis"]);
-  assert.deepEqual(sizes.map((x) => [all.substr(x.start, x.length), x.size, x.color]), [
-    ["doi.org/10.1000/a1\n", 12, "#767676"], ["\u00A0\n", 6, undefined], ["\u00A0\n", 6, undefined], ["example.org/thesis", 12, "#767676"]]);
+  assert.deepEqual(sizes.map((x) => [all.substr(x.start, x.length), x.size]), [
+    ["doi.org/10.1000/a1\n", 12], ["\u00A0\n", 6], ["\u00A0\n", 6], ["example.org/thesis", 12]]);
   assert.deepEqual(runs.filter((r) => r.bold).map((r) => all.substr(r.start, r.length)), ["2020"]);
   assert.deepEqual(listText([], TITLES.list), { text: "", runs: [], sizes: [] });
 });

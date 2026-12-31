@@ -7,13 +7,13 @@ import { widthOf, lineCount, withoutTitles, titlePlace, cutTitle } from "../shar
 // The first one is the usual one: a presentation without a style takes it with its first citation.
 // `foot` and `list`: `csl`: the add-in's file for its lines; `size` in points. Places are parts of the slide, so they fit
 // 16:9 and 4:3: `left` and `width` of its width, `bottom` (the lower edge of the box, which grows upward) of its height.
-// `small`: the DOI's line in the list, in a gray that can be read on white and on black.
+// `small`: the DOI's line in the list. It has the letters' own color: no gray can be read on every design.
 export const SLIDE_STYLES = [{
   id: "slide-titles",
   title: "Paper titles at the foot",
   marks: false,                                              // nothing in the text: the lines at the foot are the citations
   foot: { csl: "../styles/titles-foot.csl?v=0.8.0", size: 12, left: 0.041, width: 0.87, bottom: 0.967 },
-  list: { csl: "../styles/titles-list.csl?v=0.8.0", size: 14, small: 12, smallColor: "#767676", gap: 6 },
+  list: { csl: "../styles/titles-list.csl?v=0.8.0", size: 14, small: 12, gap: 6 },
 }];
 export const slideStyle = (id) => SLIDE_STYLES.find((s) => s.id === id) || null;
 
@@ -22,7 +22,7 @@ const SPARE = 0.99;                                          // for what the wid
 export const LINE = 1.22;                                           // the height of a line in letter sizes: Calibri's, Arial's is less
 export const roomIn = (width) => (width - 2 * INSET) * SPARE;                // for a line, in a text box that wide
 
-const GONE = "(not in this file: insert it again from Florilegium)";
+export const GONE = "(not in this file: insert it again from Florilegium)";
 
 // The lines at the foot, as writeFoot (shared/foot.js) asks for them: a function (id, own) that gives a paper's pieces, its
 // title cut where the line would be wider than the box. `ids`: the papers of this box only, `formatter`: cite.js, with the
@@ -43,11 +43,11 @@ export function footEntries(ids, items, formatter, { width, size, font = "" }) {
   };
 }
 
-// Where the box at the foot goes for so many lines: {left, top, width, height} in points.
-export function footPlace(style, slide, lines) {
+// Where the box at the foot goes for so many lines: {left, top, width, height} in points. `above`: what it must not reach down to.
+export function footPlace(style, slide, lines, above = Infinity) {
   const { size, left, width, bottom } = style.foot;
   const height = Math.ceil(lines * size * LINE + INSET);
-  return { left: Math.round(slide.width * left), top: Math.max(0, Math.round(slide.height * bottom) - height),
+  return { left: Math.round(slide.width * left), top: Math.max(0, Math.round(Math.min(slide.height * bottom, above)) - height),
     width: Math.round(slide.width * width), height };
 }
 
@@ -59,16 +59,16 @@ export function addressOf(item) {
   return item && item.URL && !inPrint.test(item.type) ? String(item.URL).trim().replace(/^https?:\/\//i, "").replace(/\/$/, "") : "";
 }
 
-// The papers of a reference list, each with its lines: [{id, lines: [{pieces, size, color}]}]. `ids`: in the list's order;
+// The papers of a reference list, each with its lines: [{id, lines: [{pieces, size}]}]. `ids`: in the list's order;
 // `entries`: their pieces by ID, or their text. `list`: a slide style's `list`; one with just a size gives what a citation
 // style (CSL) writes, a line for each paper. Papers whose data is missing come last, with what `said` has for them (their
 // line at the foot), so nobody takes the list for complete.
-export function listPapers(ids, entries, items, { size, small = 0, smallColor }, said = {}) {
+export function listPapers(ids, entries, items, { size, small = 0 }, said = {}) {
   const missing = ids.filter((id) => !entries[id]).map((id) => ({ id, lines: [{ pieces: [{ t: said[id] || GONE }], size }] }));
   return ids.filter((id) => entries[id]).map((id) => {
     const found = small ? addressOf(items[id]) : "";
     const address = plain(entries[id]).toLowerCase().includes(found.toLowerCase()) ? "" : found;      // some have only that
-    return { id, lines: [{ pieces: tidy(entries[id]), size }, ...(address ? [{ pieces: [{ t: address }], size: small, color: smallColor }] : [])] };
+    return { id, lines: [{ pieces: tidy(entries[id]), size }, ...(address ? [{ pieces: [{ t: address }], size: small }] : [])] };
   }).concat(missing);
 }
 
@@ -92,8 +92,8 @@ export function listPages(papers, box, list) {
 }
 
 // The text of one slide's list, without its heading. PowerPoint has no space between paragraphs for add-ins, so a small line
-// with a no-break space in it stands between two papers. Returns {text, runs (see flatten), sizes: [{start, length, size,
-// color}] of the lines that aren't in the list's own size, each with the line break after it}.
+// with a no-break space in it stands between two papers. Returns {text, runs (see flatten), sizes: [{start, length, size}]
+// of the lines that aren't in the list's own size, each with the line break after it}.
 export function listText(papers, { size, gap = 0 }, { scripts = true } = {}) {
   const lines = papers.flatMap((p, k) => (k && gap ? [{ pieces: [{ t: "\u00A0" }], size: gap }, ...p.lines] : p.lines));
   const { text, runs } = flatten(lines.map((l) => l.pieces), { scripts });
@@ -101,7 +101,7 @@ export function listText(papers, { size, gap = 0 }, { scripts = true } = {}) {
   let start = 0;
   (text ? text.split("\n") : []).forEach((t, k) => {
     const length = t.length + (k < lines.length - 1 ? 1 : 0);
-    if (lines[k].size !== size) sizes.push({ start, length, size: lines[k].size, ...(lines[k].color ? { color: lines[k].color } : {}) });
+    if (lines[k].size !== size) sizes.push({ start, length, size: lines[k].size });
     start += length;
   });
   return { text, runs, sizes };

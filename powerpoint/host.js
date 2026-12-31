@@ -95,11 +95,7 @@ const changeMarkers = (value) => async () => {
   works();
   await connect();
   const { can, value: now } = await session.markers(await deck.readDeckData());
-  if (now === "none") {
-    throw new Error("With this presentation's style nothing stands in the text: the citations are the lines at the foot of the slides. For numbers, or author " +
-      "and year, choose another citation style first.");
-  }
-  if (value === "author-year" && !can) {
+  if (now !== "none" && value === "author-year" && !can) {
     throw new Error("This presentation's style numbers its citations. For author and year, choose a style such as APA first.");
   }
   const done = await session.changeMarkers(value);

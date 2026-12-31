@@ -32,6 +32,13 @@ for (const app of ["powerpoint", "word"]) {
     assert.equal(new Set(ids).size, ids.length);
   });
 
+  test(`${app}: every button and every item of a menu has a picture in all sizes (Word for Mac draws a dark blue one otherwise, also on dark gray)`, () => {
+    for (const part of xml.split(/<(?:Item|Control) /).slice(1)) {
+      const own = part.slice(0, part.search(/<Action|<Items>/));
+      assert.deepEqual([...own.matchAll(/<bt:Image size="(\d+)" resid="\w+\.\1"/g)].map((m) => Number(m[1])), [16, 20, 24, 32, 40, 48, 64, 80], /id="([^"]+)"/.exec(part)[1]);
+    }
+  });
+
   test(`${app}: every button has something to do in the add-in's page`, () => {
     const wanted = [...new Set([...xml.matchAll(/<FunctionName>(\w+)</g)].map((m) => m[1]))];
     const block = /connectRibbon\(\{([\s\S]*?)\n\}, Promise/.exec(read(`${app}/host.js`))[1];

@@ -89,7 +89,7 @@ test("the usual slide style: a new presentation's citations go to the foot, and 
   await office.click("insertSelected");                        // again on the same slide: nothing changes, so that is said
   assert.match(problemOf(office.window), /cited on this slide already/);
   await office.click("citeNumbers");
-  assert.match(problemOf(office.window), /nothing stands in the text/);
+  assert.match(problemOf(office.window), /can't tell where in the text/);
   const s = await office.click("styleMore");
   assert.deepEqual([s.data.current, s.data.markers.value, s.data.styles[0]], ["slide-titles", "none", { id: "slide-titles", title: "Paper titles at the foot (for slides)", own: true }]);
   assert.equal(s.data.styles.length, 1 + Object.keys(styles).length);
