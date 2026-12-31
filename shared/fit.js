@@ -2,7 +2,7 @@
 // tested. PowerPoint doesn't tell an add-in how wide text is, and the page the add-in runs in often has other fonts than
 // PowerPoint does, so the widths are looked up here. They are close, not exact: a line that is still too long wraps.
 
-import { asPieces, plain, tidy } from "./rich.js?v=0.6.5";
+import { asPieces, plain, tidy } from "./rich.js?v=0.8.0";
 
 // The widths of the characters from " " to "~", in thousandths of the letter size, of the regular face. Calibri as in
 // Carlito and Arial as in Liberation Sans, the free fonts made to the same measures.

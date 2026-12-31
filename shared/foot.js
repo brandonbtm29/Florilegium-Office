@@ -8,7 +8,7 @@
 // - A box copied to another slide brings its tag, and a line copied into another such box is known by its text.
 // - Lines stay in the order the person gives them. New ones go to the end.
 
-import { flatten, tidy } from "./rich.js?v=0.6.5";
+import { flatten, tidy } from "./rich.js?v=0.8.0";
 
 export const SOURCES = "FLOR_SOURCES";                       // shape: [[ID, text of its line], ...] (JSON)
 

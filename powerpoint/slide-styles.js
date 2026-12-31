@@ -3,8 +3,8 @@
 //
 // deck.js and session.js don't use this yet: they follow once the new Word tab is on main.
 
-import { plain, tidy, flatten } from "../shared/rich.js?v=0.6.5";
-import { widthOf, lineCount, withoutTitles, titlePlace, cutTitle } from "../shared/fit.js?v=0.6.5";
+import { plain, tidy, flatten } from "../shared/rich.js?v=0.8.0";
+import { widthOf, lineCount, withoutTitles, titlePlace, cutTitle } from "../shared/fit.js?v=0.8.0";
 
 // `foot` and `list`: `csl`: the add-in's file for its lines; `size` in points. Places are parts of the slide, so they fit
 // 16:9 and 4:3: `left` and `width` of its width, `bottom` (the lower edge of the box, which grows upward) of its height.
@@ -13,8 +13,8 @@ export const SLIDE_STYLES = [{
   id: "slide-titles",
   title: "Paper titles at the foot",
   marks: false,                                              // nothing in the text: the lines at the foot are the citations
-  foot: { csl: "../styles/titles-foot.csl?v=0.6.5", size: 12, left: 0.041, width: 0.87, bottom: 0.967 },
-  list: { csl: "../styles/titles-list.csl?v=0.6.5", size: 14, small: 12, smallColor: "#767676", gap: 6 },
+  foot: { csl: "../styles/titles-foot.csl?v=0.8.0", size: 12, left: 0.041, width: 0.87, bottom: 0.967 },
+  list: { csl: "../styles/titles-list.csl?v=0.8.0", size: 14, small: 12, smallColor: "#767676", gap: 6 },
 }];
 export const slideStyle = (id) => SLIDE_STYLES.find((s) => s.id === id) || null;
 
