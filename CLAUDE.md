@@ -115,7 +115,8 @@ for everyone who has the add-in**.
   know which is which, and `listStyles` asks for the names of the list's own styles. And `getRange("Start").style` may be the character style of a letter there (Strong): that says nothing of the paragraph (`endStyles`).
 - A new entry in the XML looks like most of the others (`usual` in `onePiece`), never like the first one, which may have a page break in front of it.
 - The first paragraph of a list and the last one stay whatever becomes of it, so a paper that comes to stand there gets the style of the one before it, and a new entry written by itself gets that of the
-  entry in front of it. So also with Cite `evenStyle` looks at those (`placedIn`), and only at those, by name and not by row: all others are as the person has them until Update, also one with a new text.
+  entry in front of it. So also with Cite `evenStyle` looks at the entries of papers that are new in the list (`newEntries` in `byhand.js`, by paper and not by row), and only at those: all others are as the person has
+  them until Update. Doing more than that (whichever paper comes to stand first or last, whichever has moved) took styles away that the person had given.
   That step comes after everything that is compared (`check`, `sameEntries`): what the person types from then on is no mistake of Word's. Without a click on Update it says nothing if it fails.
 - An offer of Number as you go (`isSlow` in `session.js`, `offerFor` in `host.js`) comes after the second slow update that nobody asked for with Update, and never while the person writes: a
   window takes the keyboard. No key chooses in it, for the same reason. It counts as asked only once it is shown (`onOffered`). `staysSlow` in the document: don't ask.
@@ -131,10 +132,11 @@ for everyone who has the add-in**.
   line (`wrote` in `session.js`: the text of each entry and its paper; `inLists`: the papers of the last list), and whatever is new was typed: a word in an entry, though the reference may
   know it too, or a line of the person's own, however much it looks like an entry. The best pairs of line and entry come first. In a list that this session hasn't written yet, an entry counts
   as typed into only if it is nearly the style's (its words, or its numbers): a paper by the same people looks much the same.
-- A number in front of an entry isn't compared (`nameOf`): it is the list's own. Only in a style without numbers it was typed by the person (`isCounted`), unless this session has written that entry with
-  one, or most lines of a list from before have one. A new style that stopped before the list was written leaves the old one's numbers there. So the lines that this session knows say which style the list
-  is in (`votes`), then what it did last (`hasNumbers`), and only then that text of the entry which is most like the line (`isListed`). Words may also stand in front of the list's own number
-  (`withoutOwn`): that one goes, and the words stay. With the entry of a paper that is cited no more such a number goes without a word.
+- A number in front of an entry isn't compared (`nameOf`). Whether it is the list's own is told by how the list writes it (`numberIn`): `wrote` has all numbers that this session has put in front of a text, as
+  they stood there (`fronts`, "3." and a tab), and nobody types one just like that. So this holds in whatever style the list is just now: a new style that stopped leaves the old one's numbers there, and an Undo brings
+  them back. Only for a number that isn't quite the same the other lines say whether the list has any (`votes`), and then that text of the entry which is most like the line. In a list that this session hasn't written,
+  numbers are its own if the style has them or most lines do. Words may also stand in front of the list's own number: that one goes, and the words stay. A title may begin with a number too (`areNumbered`).
+  With the entry of a paper that is cited no more such a number goes without a word.
 - A line that fits no entry is the person's own (`entry: null`): Cite leaves it where it is, Update takes it out and says so. The same for an entry with words typed into it whose paper is
   cited no more. In a list that this session hasn't written yet such a line may also be just the entry of a paper that is cited no more, and nobody can tell: a reference pasted by hand looks
   the same. So nothing goes without a word. Cite leaves it and says so once (`stays`, `theirs`), Update names it. Only a line whose number fits the row it stands in is surely an entry. Asking

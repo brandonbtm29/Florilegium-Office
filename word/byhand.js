@@ -26,7 +26,14 @@ const wordsIn = (data) => wordsOf(textsIn(data).join(" ").replace(/<[^>]*>/g, ""
 // The lines of a list's text. A manual line break (\v) is part of its line.
 export const textLines = (text) => text.replace(/[\r\n\v]+$/, "").split(/\r\n?|\n/);
 const unnumbered = (line) => line.replace(NUMBER, "");
-const formOf = (line) => (NUMBER.exec(line) || [""])[0].replace(/\d+/, "#");      // "#." and a tab, say, or ""
+const frontOf = (line) => (NUMBER.exec(line) || [""])[0];                         // "3." and a tab, say, or ""
+const formOf = (front) => front.replace(/\d+/, "#");
+// Whether the entries of a list have numbers in front: a title may begin with one too ("2020 census results"). `most`: the highest that there can be.
+export const areNumbered = (texts, most = texts.length) => 2 * texts.map((t) => Number((/\d+/.exec(frontOf(t)) || [0])[0])).filter((n) => n && n <= most).length > texts.length;
+// The list's own number in front of an entry's text, as it is written.
+export const writtenFront = (text, isNumbered) => (isNumbered ? frontOf(text) : "");
+// How many pieces of a few letters a text has that aren't in the line.
+const lacksOf = (line, text) => { const [is, all] = [line, text].map((x) => bare(unnumbered(x))); return [...all].filter((_, i) => i + 4 <= all.length && !is.includes(all.slice(i, i + 4))).length; };
 const wordsOfLine = (line) => wordsOf(unnumbered(line));
 const isNumber = (w) => /^\p{N}/u.test(w);
 const namesIn = (data) => new Set(data.flatMap((d) => wordsIn({ of: [d.author, d.editor, d["container-author"], d.translator] })));
@@ -56,8 +63,9 @@ function partOf(words, has, without = new Set()) {
 // The same (`isUnsure`) for words typed into the entry of a paper that is no longer cited, and for an entry that is changed in several places.
 // `theirs`: Map of the names of the lines that were left before -> whether the person has been told; `isOther`: the list is in a style that isn't known.
 // `near`: the words with some letters around them, without spaces: as long as the list has that, they are still there (`isStill`).
-// `hasNumbers`: whether this session has left the list with numbers, null if it doesn't know. In `wrote`, `isBoth`: it has written this text with a number and without.
-export function typedInto(text, entries, about, { wrote = new Map(), last = new Set([...wrote.values()].map((x) => x.paper)), isAsked = false, theirs = new Map(), isOther = false, hasNumbers = null } = {}) {
+// `isNumbered`: whether the style puts numbers in front of the entries. In `wrote`, `fronts`: all numbers that this session has written in front of that text, as they stood there ("" for none).
+export function typedInto(text, entries, about, { wrote = new Map(), last = new Set([...wrote.values()].map((x) => x.paper)), isAsked = false, theirs = new Map(), isOther = false,
+  isNumbered = areNumbered(entries.map(({ runs }) => plainText(runs))) } = {}) {
   const lines = textLines(text);
   const texts = entries.map(({ runs }) => plainText(runs));
   const isKnown = wrote.size > 0;                      // this session has written the list
@@ -65,31 +73,33 @@ export function typedInto(text, entries, about, { wrote = new Map(), last = new 
   // The entries whose text a line may be, by name: -1 for one that isn't among them any more.
   const places = new Map([...wrote].map(([name, { paper }]) => [name, placeOf.get(paper) ?? -1]));
   texts.forEach((t, entry) => [t, ...textLines(t)].forEach((x) => places.set(nameOf(x), entry)));
-  const isNumbered = texts.some((t) => NUMBER.test(t));
   // A number alone, or what an empty list shows.
   const isNothing = (line) => { const [all, n = "0"] = /^[[(]?(\d*)[\])]?\.?$/.exec(bare(line)) || []; return all === undefined ? bare(line) === "{Bibliography}" : !all || (isNumbered && Number(n) <= Math.max(lines.length, last.size)); };
   // Two entries with the paragraph mark between them gone.
   const isJoined = (line) => { const all = nameOf(line); return [...places.keys()].some((x) => x && all.startsWith(x) && [all.slice(x.length), all.slice(x.length).replace(/^[[(]?\d+[\])]?\.?/, "")].some((y) => places.has(y))); };
   const isNew = (line) => !isNothing(line) && !places.has(nameOf(line)) && !isJoined(line);
-  // A number in front of an entry, in a style without any: the person typed it, unless this session has written it. When the change from a style with numbers stops before the list is written, the
-  // list still has those. Its other lines tell (`inNumbers`: null if they don't agree, as in a list that is half done), and if nobody has left them as they were, what this session did last. In a
-  // list that it hasn't written, not if most lines have one: that is another style's.
+  // Is a number in front of an entry the list's own, or did the person type it? The list may still be in the old style when a change of style has stopped, or be in it again after an Undo. Its other
+  // lines tell whether it has numbers now (`inNumbers`: null if they don't agree, as in a list that is half done), and if they don't, that text of the entry which is most like the line.
+  const frontsOf = (own) => own.fronts || [frontOf(own.text)];
+  const ownFronts = new Map();                         // a paper -> all numbers that its entry has had
+  [...wrote.values(), ...entries.map(({ paper }, i) => ({ paper, fronts: [writtenFront(texts[i], isNumbered)] }))]
+    .forEach((own) => ownFronts.set(own.paper, [...new Set([...(ownFronts.get(own.paper) || []), ...frontsOf(own)])]));
   const isMost = lines.filter((line) => NUMBER.test(line)).length >= lines.length / 2;
-  const isAsWritten = (line, own) => !NUMBER.test(own.text) || formOf(line) === formOf(own.text);
-  const votes = new Set(lines.map((line) => [line, wrote.get(nameOf(line))]).filter(([line, own]) => own && !own.isBoth && isAsWritten(line, own)).map(([, own]) => NUMBER.test(own.text)));
-  const inNumbers = votes.size ? (votes.size === 1 ? votes.has(true) : null) : hasNumbers;
+  // Whether a text of an entry has a number of the list's own in front: null if this session has written it with one and without.
+  const hasFront = (t) => { const all = wrote.has(nameOf(t)) ? frontsOf(wrote.get(nameOf(t))) : [writtenFront(t, isNumbered)]; return all.includes("") && all.some(Boolean) ? null : all.some(Boolean); };
+  const isAsWritten = (line) => (wrote.has(nameOf(line)) ? frontsOf(wrote.get(nameOf(line))) : texts.includes(line) ? [writtenFront(line, isNumbered)] : []).includes(frontOf(line));
+  const votes = new Set(lines.filter(isAsWritten).map(hasFront).filter((x) => x !== null));
+  const inNumbers = !isKnown ? isNumbered || isMost : votes.size === 1 ? votes.has(true) : null;
+  const nearest = (line, all) => all.map((t) => ({ t, isOther: hasFront(t) !== isMost, lacks: lacksOf(line, t) })).sort((a, b) => a.lacks - b.lacks || a.isOther - b.isOther)[0].t;
+  // The list's own number in a line of the paper's, with the entry's texts `all`: {from, to}, or null.
+  const ownNumber = (line, paper, all) => (NUMBER.test(line) && all.some((t) => hasFront(t) === false && frontOf(t) === frontOf(line)) ? null
+    : numberIn(line, ownFronts.get(paper) || [], all, inNumbers ?? (hasFront(nearest(line, all)) ?? isMost ? null : false)));
   const isCounted = (line) => {
-    if (isNumbered || !NUMBER.test(line)) return false;
-    const own = wrote.get(nameOf(line));
-    if (!isKnown) return !isMost;
-    // Of a line in the old style that Cite has left as it was, the list's own number has gone by now.
-    return own && !own.isBoth ? !NUMBER.test(own.text) || (inNumbers === false && !isAsWritten(line, own)) : inNumbers === false;
+    if (!NUMBER.test(line) || (!isKnown && inNumbers)) return false;
+    const [own, entry] = [wrote.get(nameOf(line)), places.get(nameOf(line))];
+    const all = [...(own ? [own.text] : []), ...(entry >= 0 ? [texts[entry]] : [])];
+    return all.length > 0 && !all.some((t) => bare(t) === bare(line)) && !ownNumber(line, own && own.paper ? own.paper : entry >= 0 ? entries[entry].paper : null, all);
   };
-  // Whether a line with words of theirs in it, the entry `e`, has a number of the list's own. If nothing else tells, that text of the entry does which is most like the line, and where both
-  // styles print it alike, most lines.
-  const nearest = (line, e) => e.texts.map((t) => ({ t, isOther: NUMBER.test(t) !== isMost, ...between(unnumbered(line), unnumbered(t)) }))
-    .sort((a, b) => a.words.length - b.words.length || a.isOther - b.isOther)[0];
-  const isListed = (line, e) => isNumbered || (!isKnown ? isMost : inNumbers === null ? NUMBER.test(nearest(line, e).t) : inNumbers);
   if (!lines.some((line) => isNew(line) || isCounted(line))) return [];
   // With the document's own data, if the library has other data by now: those are entries too.
   const older = entries.map(({ id }) => (isKnown || isOther ? [] : about(id).texts));
@@ -172,7 +182,7 @@ export function typedInto(text, entries, about, { wrote = new Map(), last = new 
     // Written by hand after that paper's entry had gone, or that entry with more in it.
     if (e.entry === null) { if (!last.has(e.paper) || isTyped(line, e, like, without)) later.push({ line, at, isUnsure: last.has(e.paper) }); continue; }
     entryAt.set(at, e.entry);
-    if ((NUMBER.test(line) && !isListed(line, e)) || isTyped(line, e, like, without)) typed.push({ line, at, e });
+    if ((NUMBER.test(line) && !e.texts.some((t) => frontOf(t) === frontOf(line)) && !ownNumber(line, e.paper, e.texts)) || isTyped(line, e, like, without)) typed.push({ line, at, e });
   }
   // Whether a line has a word that its entry hasn't, neither now nor in that one of its earlier texts that is most like the line (`like`). "J. Am. Chem. Soc." is typed too, though the
   // reference knows that name.
@@ -209,8 +219,10 @@ export function typedInto(text, entries, about, { wrote = new Map(), last = new 
   for (const x of typed) {
     if (isProgram && byProgram.includes(x)) continue;
     const { line, at, e } = x;
-    const { is, front } = isListed(line, e) ? withoutOwn(line, e.texts) : { is: line, front: "" };
-    const { words, from } = between(is, unnumbered(nearest(line, e).t));
+    const number = ownNumber(line, e.paper, e.texts);
+    const [is, front] = number ? [line.slice(0, number.from) + line.slice(number.to), number.from ? line.slice(0, number.to) : ""] : [line, ""];
+    const like = nearest(line, e.texts);
+    const { words, from } = between(is, hasFront(like) === false ? like : unnumbered(like));
     const near = front ? bare(front) : bare(is.slice(0, from)).slice(-12) + bare(words);
     const cut = `${/\S*$/.exec(is.slice(0, from))[0]}${/^\S*/.exec(is.slice(from))[0]}`;      // only letters taken out: the word they were in
     found.push({ entry: e.entry, at, line, is, words: words.trim() || cut, near: from ? near : near + bare(is.slice(from + words.length)).slice(0, 12) });
@@ -230,18 +242,24 @@ export function typedInto(text, entries, about, { wrote = new Map(), last = new 
   return found.sort((a, b) => a.at - b.at);
 }
 
-// A line without the list's own number, and `front`: all up to that number, if something was typed in front of it. `texts`: what the entry says. The list's own number looks as it does there ("3." and a
-// tab, say) and is the first thing in the line, or stands right in front of the entry: "See 3.", but also "77. 3.".
-function withoutOwn(line, texts) {
-  const forms = texts.map(formOf).filter(Boolean);
+// Where the list's own number stands in a line, {from, to}, or null: "3." and a tab, but also behind what somebody has typed in front of it, "See 3." or "77. 3.". `fronts`: the numbers that the
+// entry has had, as they stood there; `texts`: what the entry says; `inNumbers`: whether the list has numbers now, null if nobody knows. One of its numbers with the tab behind it is the list's,
+// whatever `inNumbers` says. Any other has to look like them. Only if the list has numbers for sure, the first thing in the line may also be one that the person has changed.
+function numberIn(line, fronts, texts, inNumbers) {
+  const known = fronts.filter(Boolean);
+  const all = [...line.matchAll(/(^|[^\p{L}\p{N}])([[(]?\d+[\])]?\.?)(?=([\s\u00a0]+))/gu)].map((m) => ({ from: m.index + m[1].length, to: m.index + m[0].length + m[3].length }))
+    .map((x) => ({ ...x, front: line.slice(x.from, x.to) }));
+  const isSame = ({ front }) => known.includes(front);
+  const isAlike = ({ front }) => known.some((x) => formOf(x) === formOf(front));
+  const hasTab = ({ front }) => front.includes("\t");
+  const sure = all.find((x) => isSame(x) && hasTab(x));
+  if (sure || inNumbers === false) return sure || null;
+  const words = new Set(texts.flatMap(wordsOfLine));
   const starts = texts.map((t) => bare(unnumbered(t)).slice(0, 12)).filter(Boolean);
-  for (const m of line.matchAll(/(^|[\s\u00a0])([[(]?\d+[\])]?\.?)(?=([\s\u00a0]+))/g)) {
-    const [from, to] = [m.index + m[1].length, m.index + m[0].length + m[3].length];
-    if (!forms.includes(formOf(line.slice(from, to)))) continue;
-    if (!from) break;
-    if (starts.some((t) => bare(line.slice(to, to + 60)).startsWith(t))) return { is: line.slice(0, from) + line.slice(to), front: line.slice(0, to) };
-  }
-  return { is: unnumbered(line), front: "" };
+  const isInFront = ({ to }) => starts.some((t) => bare(line.slice(to, to + 60)).startsWith(t));
+  const early = all.filter((x) => isAlike(x) && !wordsOf(line.slice(0, x.from)).some((w) => words.has(w)));
+  return early.find(hasTab) || early.find((x) => isSame(x) && isInFront(x)) || early.find(isInFront) || early.find(isSame) || early.find(({ from }) => !from)
+    || (inNumbers && all.find(({ from, front }) => !from && NUMBER.test(front))) || null;
 }
 
 // Not if most entries have the same words in the place of others ("https", "org"): that was another program, or an older style.
@@ -282,8 +300,8 @@ function between(is, was) {
 }
 
 // The style's text of an entry (`runs`) with the person's words in it: what `is` says, the line without the list's own number, with the entry's number.
-export function withTheirs(runs, is) {
-  const own = withoutNumber(runs);
+export function withTheirs(runs, is, isNumbered = true) {
+  const own = isNumbered ? withoutNumber(runs) : runs;
   const was = plainText(own);
   const { front, back } = between(is, was);
   const cut = (from, to) => {
@@ -304,6 +322,23 @@ export function typedBetween(is, was) {
   return { line: linesIn(was)[linesIn(was.slice(0, front)).length - 1], words: newIn(is, was).replace(/\s+/g, " ").trim() };
 }
 const linesIn = (text) => text.split(/\r\n?|\n/);
+// The entries of papers that a list hasn't had until now, as the names of their lines. `text`: the list as Word has it; `entries`: [{paper, runs}], what it is going to have; `wrote`: see typedInto. If
+// this session doesn't know whose entry a line is, one that is much like a new entry is the same: a year may get a letter or lose it, and a title be corrected.
+export function newEntries(text, entries, wrote) {
+  const lines = textLines(text).filter((line) => bare(line));
+  if (!lines.length) return [];
+  const were = new Map(lines.map((line) => [nameOf(line), (wrote.get(nameOf(line)) || {}).paper]));
+  const papers = new Set([...were.values()].filter(Boolean));
+  const all = entries.map(({ paper, runs }) => ({ paper, names: textLines(plainText(runs)).map(nameOf).filter(Boolean), words: countOf(wordsOfLine(plainText(runs))) }));
+  const fresh = all.filter(({ paper, names }) => !papers.has(paper) && !names.some((name) => were.has(name)));
+  const now = new Set(all.flatMap(({ names }) => names));
+  const gone = lines.filter((line) => !now.has(nameOf(line)) && !were.get(nameOf(line))).map((line) => countOf(wordsOfLine(line)));
+  const same = new Set();
+  const pairs = gone.flatMap((words) => fresh.map((e) => ({ words, e, part: Math.max(partOf(words, e.words), partOf(e.words, words)) }))).filter(({ part }) => part >= 0.6).sort((a, b) => b.part - a.part);
+  for (const { words, e } of pairs) if (!same.has(words) && !same.has(e)) [words, e].forEach((x) => same.add(x));
+  return fresh.filter((e) => !same.has(e)).flatMap(({ names }) => names);
+}
+
 // Which of `lines` is the entry `line`, maybe with another number, letter or name in it: its place, or -1.
 export function entryLike(line, lines) {
   const [words, ...all] = [line, ...lines].map((x) => countOf(wordsOf(String(x || "").replace(NUMBER, ""))));

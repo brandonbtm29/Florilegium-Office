@@ -7,8 +7,8 @@ All notable changes to the Florilegium add-ins are listed here, newest first. Ve
 
 ### Fixed
 
-- Word: a paper that Cite puts behind an entry in another paragraph style, or in the place of the first or the last one, gets the style of the
-  list right away. Before, it got the style of that entry until the next Update. Entries that you gave another style keep it with Cite.
+- Word: a new paper that Cite puts beside an entry in another paragraph style gets the style of the list right away, also as the last one.
+  Before, it got the style of that entry until the next Update. All other entries stay as you have them until Update.
 - Word: you type words into an entry, choose a style without numbers, and the change stops because you go on typing. The next Update
   names the words you typed. Before, it named the whole beginning of the entry, with its old number.
 - Word: a number or a word typed in front of an entry's own number stays with Cite, and Update names it. Before, the entry ended up with two numbers, or

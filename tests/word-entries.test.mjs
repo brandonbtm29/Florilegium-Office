@@ -128,7 +128,7 @@ test("a list with little in common with the old one is written as a whole, and s
 
 // ------------------------------------------------------------------ in Word
 const idOf = (i) => `RAB12CD${String(i).padStart(2, "0")}`;
-const PAPERS = Object.fromEntries(Array.from({ length: 42 }, (_, i) => {
+const PAPERS = Object.fromEntries(Array.from({ length: 46 }, (_, i) => {
   const id = idOf(i);
   return [id, { id, type: "article-journal", title: i % 4 ? `Paper ${id}` : `Paper on H<sub>2</sub>O <i>in</i> ${id}`, "container-title": `Journal ${i % 5}`,
     author: [{ family: `${String.fromCharCode(65 + ((i * 7) % 26))}author${i}`, given: "A." }], volume: String(i + 1), issued: { "date-parts": [[1990 + i]] } }];
@@ -1026,20 +1026,18 @@ inXml("an entry in another paragraph style: Update puts it right though nothing 
   }
 });
 
-inXml("a list's first or last entry in another paragraph style: with Cite, the paper that comes to stand there gets that of the list, and all others are as the person has them", async () => {
+inXml("an entry in another paragraph style: with Cite, a new paper beside it gets that of the list, also as the first or the last, and all others are as the person has them until Update", async () => {
   const styles = (n) => marksOf().slice(0, n + 1).map((x) => x.style[0]).join("");       // those of the list, and that of the paragraph behind it
   const B = (n) => "B".repeat(n);
   for (const [count, way, can] of [[10, "few", 1.3], [10, "few", 1.4], [41, "one", 1.4]]) {
-    const cite = async (act, options = {}) => {
+    const cite = async (act) => {
       ways = [];
       act();
-      if (options.meanwhile) await session.look();
-      const r = await session.refresh(options);
+      const r = await session.refresh();
       assert.deepEqual([r.odd, r.unstyled, ways.map((x) => x.way)], [[], "", [way]]);
     };
     const start = async () => { beforeEachTime(); word.can.WordApiDesktop = can; await documentWith(ids(count)); };
     for (const local of [{}, { Bibliography: "Literaturverzeichnis", Normal: "Standard" }]) {
-      const options = local.Normal ? { meanwhile: true } : {};
       await start();
       word.local = local;
       const [first, last] = [() => { marksOf()[0].style = "Normal"; }, (n) => { marksOf()[n - 1].style = "Normal"; }];
@@ -1048,25 +1046,23 @@ inXml("a list's first or last entry in another paragraph style: with Cite, the p
       await cite(() => addSentence(idOf(41), count));
       assert.ok(word.log.asked - asked < 20, `${word.log.asked - asked} questions about ${count + 1} entries`);
       last(count + 1);
-      await cite(() => deleteSentence(0));             // the last one is the same paper
+      await cite(() => deleteSentence(0));             // no new one
       assert.equal(styles(count), `${B(count - 1)}NN`);
       word.refuseStyle = false;
-      await cite(() => deleteSentence(count - 1), options);
-      assert.equal(styles(count - 1), `${B(count - 1)}N`);
+      await cite(() => addSentence(idOf(0), count));
+      assert.equal(styles(count + 1), `${B(count + 1)}N`);
       marksOf()[4].style = "Normal";
-      last(count - 1);
-      await cite(() => addSentence(idOf(41), count - 1));
-      assert.equal(styles(count), `BBBBN${B(count - 5)}N`);                                // the one in the middle waits for Update
+      await cite(() => addSentence(idOf(42), 5));      // behind that one
+      assert.equal(styles(count + 2), `BBBBNB${B(count - 4)}N`);
       first();
-      await cite(() => deleteSentence(count - 1));
-      assert.equal(styles(count - 1), `NBBBN${B(count - 6)}N`);
-      await cite(() => addSentence(idOf(0), 0));
-      assert.equal(styles(count), `B${way === "few" ? "N" : "B"}BBBN${B(count - 6)}N`);    // the one that was first keeps its own, but in one piece nobody knows of it
-      first();
-      await cite(() => deleteSentence(0), options);
-      assert.equal(styles(count - 1), `BBBBN${B(count - 6)}N`);
-      await cite(() => addSentence(idOf(0), 5));       // behind that one
-      assert.equal(styles(count), `BBBBNB${B(count - 6)}N`);
+      await cite(() => addSentence(idOf(43), 0));
+      assert.equal(styles(count + 3), `B${way === "few" ? "N" : "B"}BBBNB${B(count - 4)}N`);       // the one that was first (or last) keeps its own, but in one piece nobody knows of it
+      last(count + 3);
+      marksOf()[count + 1].style = "Normal";
+      await cite(() => addSentence(idOf(44), count + 3));                                         // three of them at the end, the last one new
+      assert.equal(styles(count + 4), `B${way === "few" ? "N" : "B"}BBBNB${B(count - 6)}N${way === "few" ? "N" : "B"}BN`);
+      await session.refresh({ thorough: true });
+      assert.equal(styles(count + 4), `${B(count + 4)}N`);
     }
     // Words of the person's behind the list, in the same paragraph: that one is theirs.
     await start();
@@ -1080,7 +1076,7 @@ inXml("a list's first or last entry in another paragraph style: with Cite, the p
     beforeEachTime();
     await documentWith(ids(6));
     marksOf()[5].style = "Normal";
-    deleteSentence(5);
+    addSentence(idOf(41), 6);
     word.refuseStyle = true;
     const { unstyled, odd, listsWritten } = await session.refresh({ thorough });
     assert.match(unstyled, thorough ? /InvalidArgument at Paragraph\.style/ : /^$/);
@@ -1088,7 +1084,7 @@ inXml("a list's first or last entry in another paragraph style: with Cite, the p
   }
 });
 
-inXml("with Cite, an entry keeps the paragraph style that the person gave it when only its text changes, and so does a line of their own; a paper that moves gets that of the list", async () => {
+inXml("with Cite, an entry keeps the paragraph style that the person gave it when only its text changes, and so does a line of their own", async () => {
   const looks = (n) => marksOf().slice(0, n).map((x) => x.style[0]).join("");
   const own = new Map(Object.entries(PAPERS));
   try {
@@ -1113,6 +1109,30 @@ inXml("with Cite, an entry keeps the paragraph style that the person gave it whe
     addSentence(idOf(30), 5);
     await session.refresh();
     assert.equal(looks(8), "BBBNBBBB");
+    // The other of two papers goes and the letter with it; a preprint has come out under another title; and one with the same text as the first entry, whose own style stays. Also after Word was closed,
+    // but for the preprint: nobody can tell then that these two are one paper.
+    for (const isNew of [false, true]) {
+      const twin = { ...own.get(idOf(3)), id: "RAB12CD92", title: "Zebra" };
+      const preprint = { ...own.get(idOf(3)), title: "Fast self-healing gels", "container-title": "bioRxiv" };
+      for (const [style, before, after, act, line] of [
+        ["apa", { RAB12CD92: twin }, {}, () => deleteSentence(8), /\(1993\)/],
+        ...(isNew ? [] : [["nature", { [idOf(3)]: preprint }, { [idOf(3)]: { ...preprint, title: "Dynamic bonds let hydrogels recover", "container-title": "Nature Materials", volume: "22" } }, () => addSentence(idOf(26), 8), /Dynamic bonds/]]),
+        ["nature", { RAB12CD92: { ...twin, title: own.get(idOf(3)).title } }, {}, () => addSentence(idOf(28), 9), /Vauthor3/],
+      ]) {
+        beforeEachTime();
+        own.forEach((paper, id) => { PAPERS[id] = paper; });
+        Object.assign(PAPERS, before);
+        await documentWith([...ids(8), ...(before.RAB12CD92 ? ["RAB12CD92"] : [])], style);
+        const at = () => lines().findIndex((x) => x.includes("Vauthor3") && !x.includes("Zebra"));
+        marksOf()[at()].style = "Normal";
+        Object.assign(PAPERS, after);
+        act();
+        if (isNew) newSession();
+        await session.refresh();
+        assert.match(lines()[at()], line);
+        assert.deepEqual([marksOf()[at()].style, looks(lines().length).split("N").length], ["Normal", 2], `${line} ${isNew}`);
+      }
+    }
   } finally { Object.keys(PAPERS).forEach((id) => { if (own.has(id)) PAPERS[id] = own.get(id); else delete PAPERS[id]; }); }
   beforeEachTime();
   await documentWith(ids(6));
@@ -1121,12 +1141,31 @@ inXml("with Cite, an entry keeps the paragraph style that the person gave it whe
   deleteSentence(0);
   await session.refresh();
   assert.deepEqual([lines()[0], looks(6)], ["Primary sources", "NBBBBB"]);
-  beforeEachTime();
-  await documentWith(ids(8));
-  marksOf()[1].style = "Normal";
-  addSentence(idOf(5), 2);                               // cited further in front now, behind that entry
-  await session.refresh();
-  assert.deepEqual([lines()[2].includes("Jauthor5"), looks(8)], [true, "BNBBBBBB"]);
+});
+
+inXml("Word fails once while Cite looks at the paragraph styles, and the list has no layout yet: Cite says nothing of an error of its own, and the next one sets the layout", async () => {
+  const isLaidOut = () => [...word.properties.values()].join("").includes('bibliographyStyleHasBeenSet="1"');
+  let without = 0;
+  for (let k = 1; ; k += 1) {
+    beforeEachTime();
+    await documentWith(ids(8));
+    for (const [key, v] of word.properties) word.properties.set(key, v.replace('bibliographyStyleHasBeenSet="1"', 'bibliographyStyleHasBeenSet="0"'));
+    assert.ok(!isLaidOut());
+    marksOf()[7].style = "Normal";
+    addSentence(idOf(20), 8);
+    const { syncs } = word.log;
+    word.beforeSync = (n) => { if (n === syncs + k) throw Object.assign(new Error("GeneralException"), { code: "GeneralException" }); };
+    const r = await session.refresh().catch((err) => err);
+    word.beforeSync = null;
+    if (word.log.syncs - syncs < k) break;
+    assert.doesNotMatch(r instanceof Error ? r.message : r.unstyled, /of null|NotLoaded/, `${k}`);
+    if (r instanceof Error || isLaidOut()) continue;
+    without += 1;
+    addSentence(idOf(21), 9);
+    await session.refresh();
+    assert.ok(isLaidOut(), `${k}`);
+  }
+  assert.ok(without > 0);
 });
 
 inXml("whatever the person does in the list once Cite has written it: no window calls that a mistake of Word's or says that it stopped, and each entry keeps its own paragraph style", async () => {
@@ -1844,9 +1883,12 @@ test("numbers typed in front of entries, before or after a change of style: Cite
     await assert.rejects(session.changeStyle(style), /document changed/);
     word.beforeSync = null;
   };
+  const census = { id: idOf(0), type: "report", title: "2020 census results", publisher: "Census Bureau", issued: { "date-parts": [[2021]] } };
+  const undoTo = (isBack) => { while (!isBack()) word.undo(1); };
   // With numbers and without, the entries of these two are alike.
   STYLES.plain = STYLES["american-chemical-society"].replace(/(<bibliography[^>]*>\s*<layout>\s*)<text variable="citation-number"[^>]*\/>/, "$1");
   assert.notEqual(STYLES.plain, STYLES["american-chemical-society"]);
+  STYLES.space = STYLES.nature.replace(/ second-field-align="flush"/, "").replace('<text variable="citation-number" suffix="."/>', '<text variable="citation-number" suffix=". "/>');
   const cases = {
     // "(n.d.)" has gone, which only the new style prints: nothing in this line says which style it is in, and the other lines do.
     "a paper without a year": [async () => {
@@ -1885,6 +1927,84 @@ test("numbers typed in front of entries, before or after a change of style: Cite
       await documentWith(ids(5), "american-chemical-society");
       await stopped("plain", () => type(`Paper ${idOf(3)}`, " my own"));
     }, /^Vauthor3, A\. Paper RAB12CD03 my own\./, [/^my own/]],
+    // Something else typed behind the list's own number, or right in front of it.
+    "stopped, a number in front of the old style's and a star behind it": [async () => {
+      await documentWith(ids(5));
+      await stopped("apa", () => edit("", "3.\tOauthor2", "77. 3.\t*Oauthor2"));
+    }, /^77\. \*Oauthor2, A\./, [/^77\. \*Oauthor2,$/]],
+    "stopped, a number in front of the old style's and a word in the name": [async () => {
+      await documentWith(ids(5));
+      await stopped("apa", () => edit("", "3.\tOauthor2, A. ", "77. 3.\tOauthor2, A. my "));
+    }, /^77\. Oauthor2, A\. my Paper/, [/^77\. Oauthor2, A\. my$/]],
+    "a star in front of the list's own number": [async () => {
+      await documentWith(ids(5));
+      edit("", "3.\tOauthor2", "*3.\tOauthor2");
+    }, /^3\.\t\*Oauthor2, A\./, [/^\*Oauthor2,$/]],
+    "a number in front of the list's own and a star behind it": [async () => {
+      await documentWith(ids(5));
+      edit("", "3.\tOauthor2", "77. 3.\t*Oauthor2");
+    }, /^3\.\t77\. \*Oauthor2, A\./, [/^77\. \*Oauthor2,$/]],
+    "in a style with a space behind the number": [async () => {
+      await documentWith(ids(5), "space");
+      edit("", "3. Oauthor2", "77. 3. Oauthor2");
+    }, /^3\. 77\. Oauthor2, A\./, [/^77\.$/]],
+    // More than one change of style, by this session, by Undo, or by somebody else.
+    "stopped by a number between two styles that differ in the numbers only": [async () => {
+      await documentWith(ids(5), "american-chemical-society");
+      await stopped("plain", () => edit("", "(3)\tOauthor2", "77. (3)\tOauthor2"));
+    }, /^77\. Oauthor2, A\./, [/^77\. /]],
+    "stopped twice, on the way to a third style": [async () => {
+      PAPERS[idOf(0)] = own;
+      await documentWith(ids(5));
+      await stopped("american-chemical-society", () => edit("", "1.\tAauthor0", "77. 1.\tAauthor0"));
+      await stopped("apa", () => type(`Paper ${idOf(3)}`, " my own"));
+    }, /^77\. Aauthor0, A\./, [/^77\.$/, /^my own/]],
+    "typed without a number in front, a change to a style with numbers stopped, and back": [async () => {
+      await documentWith(ids(5), "apa");
+      edit("", "Oauthor2", "77. Oauthor2");
+      await stopped("nature", () => type(`Paper ${idOf(3)}`, " my own"));
+      await stopped("apa", () => type("my own", " words"));
+    }, /^77\. Oauthor2, A\./, [/^77\.$/, /^my own words/]],
+    "another session has changed the style": [async () => {
+      await documentWith(ids(5));
+      const mine = session;
+      newSession();
+      await session.changeStyle("apa");
+      session = mine;
+      edit("", "Oauthor2", "7. Oauthor2");
+    }, /^7\. Oauthor2, A\./, [/^7\.$/]],
+    "a change of style undone, one paper": [async () => {
+      await documentWith(ids(1));
+      word.past = [];
+      const before = shown(list());
+      await session.changeStyle("apa");
+      undoTo(() => shown(list()) === before);
+      type(`in ${idOf(0)}`, " my own");
+    }, /^Aauthor0, A\..* my own/, [/^my own/]],
+    "a change of style half undone": [async () => {
+      await documentWith(ids(5));
+      word.past = [];
+      await session.changeStyle("apa");
+      undoTo(() => lines()[0].startsWith("1.\t"));
+      type(`in ${idOf(0)}`, " my own");
+    }, /^Aauthor0, A\..* my own/, [/^my own/]],
+    // A title may begin with a number too.
+    "a title that begins with a number": [async () => {
+      PAPERS[idOf(0)] = census;
+      await documentWith(ids(5), "apa");
+      edit("", "Oauthor2", "7. Oauthor2");
+    }, /^7\. Oauthor2, A\./, [/^7\.$/]],
+    "words in that entry": [async () => {
+      PAPERS[idOf(0)] = census;
+      await documentWith(ids(5), "apa");
+      type("2020 census", " my own");
+    }, /^2020 census my own results/, [/^my own$/]],
+    "that paper is cited no more, and one other is left": [async () => {
+      PAPERS[idOf(0)] = census;
+      await documentWith(ids(2), "apa");
+      deleteSentence(0);
+      edit("", "Hauthor1", "7. *Hauthor1");
+    }, /^7\. \*Hauthor1, A\./, [/^7\. \*Hauthor1,$/]],
   };
   try {
     for (const [name, [start, stays, named]] of Object.entries(cases)) {
@@ -1902,7 +2022,7 @@ test("numbers typed in front of entries, before or after a change of style: Cite
         if (/differ/.test(name)) assert.ok(!lines().some((x) => /^\(\d\)/.test(x)), now);
       }
     }
-  } finally { PAPERS[idOf(0)] = was; delete STYLES.plain; }
+  } finally { PAPERS[idOf(0)] = was; delete STYLES.plain; delete STYLES.space; }
 });
 
 inXml("a word that the person takes out of the list while an update runs: when that stops before it has written the list, the window doesn't say that Florilegium took it out", async () => {
