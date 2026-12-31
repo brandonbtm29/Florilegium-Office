@@ -18,9 +18,10 @@ export const isOpen = (props) => !props.plainCitation && String(props.formattedC
 // The numbers that `text` has where `noted` leaves them open: ["3", "5"], or null if anything else is different. Kinds of space don't count: Word
 // changes some on their way in.
 const SPACES = "[\\s\\u00a0\\u200b\\u200e\\u200f]";
+const patternOf = (noted, number = "(\\d+)") => noted.split(OPEN)
+  .map((part) => part.split(new RegExp(`${SPACES}+`)).map((s) => s.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")).join(`${SPACES}*`)).join(number);
 function numbersOf(noted, text) {
-  const parts = noted.split(OPEN).map((part) => part.split(new RegExp(`${SPACES}+`)).map((s) => s.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")).join(`${SPACES}*`));
-  const m = new RegExp(`^${parts.join("(\\d+)")}${SPACES}*$`).exec(String(text || ""));
+  const m = new RegExp(`^${patternOf(noted)}${SPACES}*$`).exec(String(text || ""));
   return m && m.slice(1);
 }
 
@@ -29,6 +30,15 @@ function numbersOf(noted, text) {
 export function isAsNoted(props, text) {
   if (props.plainCitation) return sameText(props.plainCitation, text);
   return !isOpen(props) || Boolean(numbersOf(plainText(rtfRuns(props.formattedCitation)), text));
+}
+
+// What `text` still has of the noted text, when the person has typed something beside it or into its brackets: "[see 2]" -> "2". null if that isn't in it, or
+// if it could be in more than one place.
+export function notedIn(props, text) {
+  const noted = (isOpen(props) ? plainText(rtfRuns(props.formattedCitation)) : props.plainCitation || "").replace(/^[^\p{L}\d#]+|[^\p{L}\d#]+$/gu, "");
+  if (!noted) return null;
+  const all = [...String(text || "").matchAll(new RegExp(`(^|[^\\p{L}\\d])(${patternOf(noted, isOpen(props) ? "\\d+" : OPEN)})(?![\\p{L}\\d])`, "gu"))];
+  return all.length === 1 ? all[0][2] : null;
 }
 
 // The noted text as runs, with the numbers that the citation shows, `text`.

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as doc from "../word/document.js";
 import { createSession } from "../word/session.js";
-import { isAsNoted, isOpen, notedRuns } from "../word/noted.js";
+import { isAsNoted, isOpen, note, notedIn, notedRuns } from "../word/noted.js";
 import { makeDocumentFormatter } from "../word/cite.js";
 import { ITEM_URI, citationCode, newCitation, newPrefs, parseCitation, prefsProperties } from "../word/zotero.js";
 import { FakeWord, look, shown } from "./word-fake.mjs";
@@ -22,6 +22,16 @@ const library = {
   style: async (_b, id) => ({ id, title: id, xml: STYLES[id], parent: "", default_locale: "" }),
   locale: async (_b, lang) => ({ lang, xml: locales["en-US"] }),
 };
+
+test("what a text still has of the noted one, when the person has typed something beside it or into its brackets", () => {
+  for (const [text, open, now, has] of [["2", "#", "see 2", "2"], ["[2, p. 5]", "[#, p. 5]", "[see 14, p. 5; and more]", "14, p. 5"], ["3\u20135", "#\u2013#", "see 3\u20135!", "3\u20135"],
+    ["2", "#", "7,2", null], ["2", "#", "", null], ["(2)", null, "(cf. 2)", "2"], ["(2)", null, "(cf. 21)", null], ["(Lo #2)", null, "(see Lo #2)", "Lo #2"], ["2", "#", "S2", null]]) {
+    const props = {};
+    note(props, [{ text }], open && [{ text: open }]);
+    assert.equal(notedIn(props, now), has, `${text} in ${now}`);
+  }
+  assert.equal(notedIn({}, "2"), null);
+});
 
 let word;
 let session;

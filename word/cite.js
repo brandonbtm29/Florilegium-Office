@@ -14,6 +14,12 @@ const usual = (html) => html.replace(/[\ufdd0-\ufdd9]/g, (c) => c.charCodeAt(0) 
 // With a "#" for each number, or null if there is none, or a "#" of the person's own.
 const open = (html) => (/[\ufdd0-\ufdd9]/.test(html) && !html.replace(/&#?\w+;/g, "").includes("#") ? html.replace(/[\ufdd0-\ufdd9]+/g, "#") : null);
 
+// The letters of "2020a" come out as a mark for each paper when they are asked for with these numbers: characters for private use, from U+E000. Every
+// second number, or citeproc-js would make a range of them.
+const MARK = 1e6;
+const { format: letter } = CSL.Util.Suffixator.prototype;
+CSL.Util.Suffixator.prototype.format = function format(n) { return n >= MARK ? String.fromCharCode(0xe000 + (n - MARK) / 2) : letter.call(this, n); };
+
 // One formatter per style. `style`: {id, xml}; `locales`: language -> locale XML (en-US must be there, it is the
 // fallback); `lang` prints in another language than the style's own.
 export function makeDocumentFormatter(style, { locales = {}, lang = null } = {}) {
@@ -60,7 +66,22 @@ export function makeDocumentFormatter(style, { locales = {}, lang = null } = {})
 
   const engine = start({});
   const prints = (variable) => engine.citation.tokens.some((t) => (t.variables_real || []).includes(variable));
-  const hasLabels = prints("citation-label");
+  const hasLetters = Boolean(engine.opt["disambiguate-add-year-suffix"]);
+  // How a citation puts papers of one author and year together: "2020a, b" if the style wants that, and "2020a, 2020b".
+  const own = engine.citation.opt.collapse;
+  const isRanged = own === "year-suffix-ranged";
+  const structures = /^year-suffix/.test(own || "") ? [own, "year"] : [own];
+  const cluster = (made, k, structure) => {
+    const { citationreg: { citationByIndex: cited } } = made.registry;
+    made.citation.opt.collapse = structure;
+    try { return CSL.getCitationCluster.call(made, cited[k].sortedItems, cited[k]); } finally { made.citation.opt.collapse = own; }
+  };
+  const withMarks = (made, ids, job) => {
+    const all = ids.map((id) => made.registry.registry[id].disambig);
+    const were = all.map((d) => d.year_suffix);
+    all.forEach((d, k) => { d.year_suffix = String(MARK + 2 * k); });
+    try { return job(); } finally { all.forEach((d, k) => { d.year_suffix = were[k]; }); }
+  };
   return {
     format,
     // The citation when its papers have these numbers: {html, open}, as `format` gives them. `numbers`: Map of ID -> number; `data`: ID -> CSL-JSON.
@@ -72,15 +93,14 @@ export function makeDocumentFormatter(style, { locales = {}, lang = null } = {})
       return { html, open: isOpen };
     },
     // The citation `i` of `citations`, with other letters behind the years ("2020a") than an Update would give: html. `choose(made)` says which:
-    // Map of ID -> 1 for a, 0 for none. `made`: {texts: the citations' html, papers: for each citation the IDs of those with a letter, in the order of
-    // its text, mates(id): the papers that differ only by such letters, letterOf(id), entries: the list's, hasLabels: it prints "KiLe20a"}.
+    // Map of ID -> 1 for a, 0 for none. `made`: {ids: the papers of citation `i`, mates(id): the papers that differ only by such letters, itself
+    // among them, cite(k, structure): citation k with a mark for each paper's letter, {html, ids: whose mark each is}, entries(ids): the list with marks for
+    // these papers, isRanged: it prints "2020a–c"}. `structure`: see `structures`.
     withLetters(citations, i, data, uncited, choose) {
-      const { engine: made, texts: printed } = print(citations, data, uncited);
-      const texts = printed.map(usual);
+      const { engine: made, texts } = print(citations, data, uncited);
+      if (!hasLetters) return usual(texts[i]);
       const { registry, ambigcites, citationreg: { citationByIndex: cited } } = made.registry;
-      const hasLetter = (id) => Boolean(registry[id]) && registry[id].disambig.year_suffix !== false;
-      const papers = cited.map((c) => c.sortedItems.map(([, item]) => String(item.id)).filter(hasLetter));
-      if (!papers[i].length) return texts[i];
+      const idsOf = (k) => [...new Set(cited[k].sortedItems.map(([, item]) => String(item.id)))];
       // More names or a first name may tell two groups of "Kim et al., 2020" apart, and each has a letter a then.
       const bare = new Map();
       const withoutLetter = (id) => {
@@ -88,12 +108,22 @@ export function makeDocumentFormatter(style, { locales = {}, lang = null } = {})
         made.tmp.disambig_request = false;
         return bare.get(id);
       };
-      const letters = choose({ texts, papers, letterOf: (id) => Number(registry[id].disambig.year_suffix) + 1, hasLabels,
-        mates: (id) => ambigcites[registry[id].ambig].filter((x) => hasLetter(x) && withoutLetter(x) === withoutLetter(id)),
-        entries: (list(made) || { entries: [] }).entries });
+      const letters = choose({ ids: idsOf(i), isRanged,
+        mates: (id) => ambigcites[registry[id].ambig].filter((x) => withoutLetter(x) === withoutLetter(id)),
+        cite: (k, structure) => ({ html: withMarks(made, idsOf(k), () => cluster(made, k, structure)), ids: idsOf(k) }),
+        entries: (ids) => withMarks(made, ids, () => (list(made) || { entries: [] }).entries) });
       for (const [id, n] of letters) registry[id].disambig.year_suffix = n ? String(n - 1) : false;
-      return usual(CSL.getCitationCluster.call(made, cited[i].sortedItems, cited[i]));
+      // "2020a, b" has no place for a paper without a letter.
+      const isPlain = idsOf(i).some((id) => letters.get(id) === 0);
+      return usual(cluster(made, i, isPlain ? structures[structures.length - 1] : structures[0]));
     },
+    // One citation by itself with such marks, as `cite` gives it.
+    marked(citation, data, structure) {
+      const { engine: made } = print([citation], data);
+      const ids = [...new Set(citation.citationItems.map((it) => String(it.id)))];
+      return { html: withMarks(made, ids, () => cluster(made, 0, structure)), ids };
+    },
+    structures, hasLetters,
     // Not `update_mode`: it says something else for a style that also looks at where a citation stands.
     isNumbered: prints("citation-number"),
     hasList: Boolean(engine.bibliography && engine.bibliography.tokens.length),

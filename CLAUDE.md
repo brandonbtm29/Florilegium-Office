@@ -30,7 +30,7 @@ for everyone who has the add-in**.
   text, so it asks the host for everything that touches the document. `taskpane.*` is the old panel, for manifests from
   before 0.6.0: remove it once nobody has one.
 - `powerpoint/`: `deck.js` (the presentation), `session.js` (what the buttons do), `messages.js` (what is said afterwards).
-- `word/`: `zotero.js` (Zotero's field format), `typed.js` (text markers, `[[flor: Kim 2020 #ID]]`), `richtext.js`, `cite.js` (citeproc), `plan.js` (what a Refresh writes), `noted.js` (what a citation's data says of its text), `entries.js` (what of a reference list), `onepiece.js` (the list in one piece, in Word's XML), `alone.js` (one citation by itself, for Number as you go),
+- `word/`: `zotero.js` (Zotero's field format), `typed.js` (text markers, `[[flor: Kim 2020 #ID]]`), `richtext.js`, `cite.js` (citeproc), `plan.js` (what a Refresh writes), `noted.js` (what a citation's data says of its text), `byhand.js` (words typed into an entry of the list), `entries.js` (what of a reference list), `onepiece.js` (the list in one piece, in Word's XML), `alone.js` (one citation by itself, for Number as you go),
   `shown.js` (in a sentence, without the year), `unformatted.js` (citations as text and back, papers only in the list), `instant.js`
   (updates while the person writes),
   `document.js` (the only file with Word API calls), `session.js` (what the buttons do). Hand test:
@@ -55,14 +55,16 @@ for everyone who has the add-in**.
 - **Number as you go** (`instant` is "off" in the document): Cite and Edit Citation write one citation and nothing else. Its numbers are read from what the
   document shows (`word/alone.js`), and nothing about the order is stored: an Undo, a deleted citation or Zotero would make such a note wrong. "off" together
   with `before` means that all citations are text just now, and only then Cite puts in text markers (`isText` and `waits` in `session.js`). One citation into
-  text sets no `before`. Letters of a year go the same way as numbers: "2020b" stays, a new paper gets the next free letter. Choosing another setting
+  text sets no `before`. Letters of a year go the same way as numbers: "2020b" stays, a new paper gets the next free letter.
+  Whose letter is whose isn't guessed from the text: `cite.js` prints the citation once more with a mark in the place of each letter (it changes citeproc's `Suffixator`), and
+  `alone.js` makes a pattern of that. Choosing another setting
   runs an Update at once: nothing would say later that the numbers are out of order.
 - The fields this call has just put in don't count when `insertPieces` looks whether the cursor is inside a citation: in a style with italics in its
   citations (Science, Harvard) the second piece was refused because of the first.
 - `document.save("Prompt")` only for a document that has no file yet, and plain `save()` only for one that has: Microsoft says that "Prompt" has no effect
   for the others, and Word names a new document itself without it. `Office.context.document.url` is the address from when the page started, so
   a new document that has got a name is known by `getFilePropertiesAsync` (`isNamed`). Not saved is always said in a window, but not for a new
-  document that Word has just asked the name of: Word for Mac answers while its own window is still open, and ours stood in front of it. So what an
+  document that Word has just asked the name of: Word for Mac answers while its own window is still open, with a GeneralException, and ours stood in front of it. So what an
   update has to say comes before Word asks. And `saved` is loaded in the same round trip as the saving: a letter typed later makes it false.
 - A click that comes while another job runs and must not be left out (`always` in `shared/host.js`) runs right after it, whatever became of the first
   job, and one window tells what both have to say. A second one of its kind while it runs (a double click) is left out. Before Word opens a window
@@ -99,6 +101,11 @@ for everyone who has the add-in**.
   has done it right once in this session (`isTrusted`) the list's look is compared too, and a fault goes back with one `document.undo(1)`. So it needs
   WordApiDesktop 1.4, and While You Write uses it only when it is trusted: an Undo there would take the person's letters. Seen in Word for Windows
   only as a measurement (2026-12-31), on the Mac not at all yet.
+- `getOoxml` of a list gives its last paragraph without its mark, and Word for Mac then gives no style for it (2026-12-31). In a list of one
+  paragraph that is the only one, and all entries of a list inserted again looked like body text. So `onePiece` takes no look from there (`first`), and
+  `evenStyle` looks at such a list once more.
+- Words typed into an entry (`byhand.js`): only what the person asked for with Update writes over them, and says so (`typedOver`). Everything else passes
+  `byHand: "keep"` to `planRefresh`. A word counts as typed only if neither the style nor the reference has it, or a corrected title would never get into the list.
 - Text that replaces the end of a field may land behind it. So the last entry gets its new text in front of the old one, which goes then.
 - When a window of the add-in closes while the citations panel is open, Word for Mac gives the keyboard to the panel. `onClosed` in
   `shared/dialog.js` and `backToText` in `document.js` give it back to the text. Whoever moves the cursor after a window has closed may do it

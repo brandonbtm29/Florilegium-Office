@@ -6,9 +6,10 @@ import * as doc from "../word/document.js";
 import { changesOf, linesOf } from "../word/entries.js";
 import { onePiece } from "../word/onepiece.js";
 import { plainText } from "../word/richtext.js";
-import { createSession } from "../word/session.js";
+import { typedInto } from "../word/byhand.js";
+import { createSession, describe } from "../word/session.js";
 import { newPrefs, parsePrefs, prefsProperties } from "../word/zotero.js";
-import { FakeWord, look, shown } from "./word-fake.mjs";
+import { FakeWord, LAYOUT, look, shown } from "./word-fake.mjs";
 
 // Numbers that look random and are the same in every run.
 function numbers(seed) {
@@ -104,7 +105,7 @@ test("a list with little in common with the old one is written as a whole, and s
 
 // ------------------------------------------------------------------ in Word
 const idOf = (i) => `RAB12CD${String(i).padStart(2, "0")}`;
-const PAPERS = Object.fromEntries(Array.from({ length: 40 }, (_, i) => {
+const PAPERS = Object.fromEntries(Array.from({ length: 42 }, (_, i) => {
   const id = idOf(i);
   return [id, { id, type: "article-journal", title: i % 4 ? `Paper ${id}` : `Paper on H<sub>2</sub>O <i>in</i> ${id}`, "container-title": `Journal ${i % 5}`,
     author: [{ family: `${String.fromCharCode(65 + ((i * 7) % 26))}author${i}`, given: "A." }], volume: String(i + 1), issued: { "date-parts": [[1990 + i]] } }];
@@ -586,11 +587,111 @@ test("while the person writes, the look before counts: the document isn't read a
   assert.deepEqual([markers.done, markers.left], [2, []]);
 });
 
-// ------------------------------------------------------------------ in one piece (word/onepiece.js)
+// ------------------------------------------------------------------ words that somebody typed into an entry (word/byhand.js)
 const inXml = (name, work) => test(`in one piece: ${name}`, async () => {
   givesXml = true;
   try { beforeEachTime(); await work(); } finally { givesXml = false; }
 });
+const type = (behind, words) => word.body.nodes.splice(word.body.find(behind) + 1, 0, ...[...words].map((c) => ({ t: "ch", c, fmt: { highlight: true } })));
+const typed = () => word.body.nodes.filter((n) => n.fmt && n.fmt.highlight).map((n) => n.c).join("");
+
+for (const isMany of [false, true]) {
+  const name = `a word typed into an entry stays with Cite and While You Write, with another number, ${isMany ? "in one piece" : "entry by entry"}; Update takes it out and says so`;
+  (isMany ? inXml : test)(name, async () => {
+    const cited = ids(isMany ? 40 : 12);
+    await documentWith(cited);
+    type("Paper RAB12CD05", " my own words");
+    type("Paper RAB12CD07", "!* ");
+    // Papers no other test has: While You Write leaves a marker alone that the add-in has seen before.
+    for (const [id, at, options] of [[idOf(isMany ? 0 : 40), 0, {}], [idOf(isMany ? 1 : 41), 2, { meanwhile: true }]]) {
+      if (isMany) { deleteSentence(at); cited.splice(at, 1); } else { addSentence(id, at); cited.splice(at, 0, id); }
+      const r = await session.refresh(options);
+      assert.deepEqual([r.odd, r.typedOver, typed()], [[], [], " my own words!* "]);
+      assert.equal(ways[0].way, isMany && !options.meanwhile ? "one" : "few");       // the second time fewer than 40 numbers change
+      assert.match(shown(list()), new RegExp(`\\r${cited.indexOf(idOf(5)) + 1}\\.\\t[^\\r]*Paper RAB12CD05 my own words\\. Journal`));
+    }
+    newSession();                                      // Word was closed in between
+    deleteSentence(0);
+    cited.shift();
+    await session.refresh();
+    assert.equal(typed(), " my own words!* ");
+    const r = await session.refresh({ thorough: true });
+    assert.deepEqual(r.typedOver.map((x) => x.words), ["my own words.", "RAB12CD07!*"]);
+    assert.match(describe(r).find((x) => /typed into 2 entries/.test(x.text)).text, /"my own words\." in "\d+\.? \w+author5, A\. Paper/);
+    assert.deepEqual([r.odd, typed(), look(list())], [[], "", (await whole(cited))[0]]);
+    assert.deepEqual((await session.refresh({ thorough: true })).typedOver, []);
+  });
+}
+
+test("a word typed into an entry whose reference has changed too, and one typed into a list of one: they stay until Update", async () => {
+  const { title } = PAPERS[idOf(3)];
+  try {
+    await documentWith(ids(6));
+    type("Paper RAB12CD03", " typed");
+    PAPERS[idOf(3)].title = "Paper with another title";
+    addSentence(idOf(20), 0);
+    await session.refresh();
+    assert.match(shown(list()), /5\.\tVauthor3, A\. Paper RAB12CD03 typed\./);
+    assert.deepEqual((await session.refresh({ thorough: true })).typedOver.map((x) => x.words), ["RAB12CD03 typed."]);
+    assert.match(shown(list()), /5\.\tVauthor3, A\. Paper with another title\./);
+  } finally { PAPERS[idOf(3)].title = title; }
+  beforeEachTime();
+  await documentWith(ids(1, 1));
+  type("Paper RAB12CD01", " typed");
+  addSentence(idOf(20), 0);
+  await session.refresh();
+  assert.match(look(list()), /2\.\tHauthor1, A\. Paper RAB12CD01 typed\. <i>Journal 1<\/i> <b>2<\/b>/);
+});
+
+test("what isn't typed by anybody is no reason to leave an entry alone: a corrected reference, other letters and dashes, a list by another program", () => {
+  const entries = (...all) => all.map((text, id) => ({ id, runs: [{ text }] }));
+  const about = (texts = [], data = [{}]) => () => ({ texts, data });
+  const words = (was, is, ...more) => typedInto(was, entries(...is), about(...more)).map((x) => x.words);
+  const [a, b] = ["Kim, S. (2020b). Some gels. J. Gels.", "Lee, A. (2019). More gels. J. Gels."];
+  assert.deepEqual(words(`${a}\r${b}`, [a.replace("2020b", "2020c"), b]), []);
+  assert.deepEqual(words(`${a}\r${b}`, [a.replace("Some", "Other"), b]), ["Some"]);
+  assert.deepEqual(words(`${a}\r${b}`, [a.replace("Some", "Other"), b], [a]), []);
+  assert.deepEqual(words(`${b}\r${a}`, [b, a.replace("Kim, S.", "\u2014\u2014\u2014.")], [], [{ author: [{ family: "Kim", given: "Sun" }] }]), []);
+  assert.deepEqual(words(`${a}\r${b}`, [a, b.replace(" More", "")]), ["More"]);
+  assert.deepEqual(words(`${a}\r${b}`, [a.replace("gels", "gels and more"), b]), []);              // somebody took words out
+  const others = Array.from({ length: 9 }, (_, i) => `Kim, S. (200${i}). Paper ${"xyz".repeat(i + 1)}. J. Gels.`);
+  assert.deepEqual(words(others.map((x, i) => (i % 3 ? x.replace("Paper", "Article") : x)).join("\r"), others), []);
+  assert.deepEqual(words(`${a}\r${b} See [[flor: Kim 2020 #RAB12CD34E]].`, [a, b]), []);           // Update says that of a marker itself
+});
+
+test("a list that was deleted and inserted again: each entry has the look of the list's style, not that of the line it is put in", async () => {
+  for (const xml of ["", "styled", "unstyled"]) {        // the last: Word gives no style for the only paragraph of the list, whatever is asked
+    const isMany = xml !== "";
+    givesXml = isMany;
+    try {
+      beforeEachTime();
+      const cited = ids(isMany ? 40 : 8);
+      await documentWith(cited);
+      Object.assign(word.styles.Bibliography, { firstLineIndent: -20, leftIndent: 20 });              // the person's own
+      const { nodes } = word.body;
+      const [from, to] = ["begin", "end"].map((t) => nodes.findIndex((n) => n.t === t && n.f === list()));
+      nodes.splice(from, to + 1 - from);
+      word.styles.Normal = { firstLineIndent: 36 };
+      const mark = nodes.slice(from).find((n) => n.c === "\r");
+      Object.assign(mark, { style: "Normal", own: { lineSpacing: 24 } });
+      word.selection = word.body.range(from, from);
+      word.badXml = xml;
+      await session.addList();
+      word.badXml = null;
+      const marks = nodes.filter((n) => n.t === "ch" && n.c === "\r").slice(cited.length, 2 * cited.length);
+      assert.equal(ways[0].way, isMany ? "one" : "whole");
+      assert.deepEqual(marks.map((n) => [n.style, { ...LAYOUT, ...word.styles[n.style], ...n.own }]),
+        cited.map(() => ["Bibliography", { ...LAYOUT, ...word.styles.Bibliography }]));
+      assert.deepEqual([word.styles.Bibliography.leftIndent, look(list())], [20, (await whole(cited))[0]]);
+      const cite = idOf(isMany ? 0 : 20);                                                             // and one more at its end
+      addSentence(cite, cited.length);
+      await session.refresh();
+      assert.ok(nodes.filter((n) => n.t === "ch" && n.c === "\r").slice(cited.length + 1, -1).every((n) => n.style === "Bibliography"));
+    } finally { givesXml = false; }
+  }
+});
+
+// ------------------------------------------------------------------ in one piece (word/onepiece.js)
 
 for (const style of ["nature", "apa"]) {
   inXml(`${style}: whatever comes, goes or moves, the list is the same as one written step by step`, async () => {

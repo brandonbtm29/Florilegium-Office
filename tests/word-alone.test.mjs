@@ -365,6 +365,115 @@ test("a style with labels: [KiLe20a]", () => {
   assert.equal(added(doc, b), "[KiLe20b]");            // from the list
 });
 
+// Papers of one name and year, and what the citation at `at` becomes with `says` in it. `more`: for each of its papers.
+const [LA, LB, LC, BA, BB, TA, TB] = ["Lo 2020 Alpha", "Lo 2020 Beta", "Lo 2020 Gamma", "Berg 2020 Alpha", "Berg 2020 Beta", "Tan 2020 Alpha", "Tan 2020 Beta"];
+const change = (doc, formatter, at, says, ...more) => {
+  const data = citing(says);
+  more.forEach((x, k) => Object.assign(data.citationItems[k], x));
+  const text = plainText(writeAlone(data, { ...doc, at, formatter }));
+  doc.citations[at] = { raw: citationCode(data), text, noteIndex: 0 };
+  return text;
+};
+const type = (doc, at, from, to) => { const c = doc.citations[at]; doc.citations[at] = { ...c, text: c.text.replace(from, to) }; };
+const collapsing = (how, delimiter = ",") => own(`<citation disambiguate-add-year-suffix="true" collapse="${how}" year-suffix-delimiter="${delimiter}"><layout prefix="(" suffix=")" delimiter="; ">
+  <group delimiter=", "><group delimiter=" "><names variable="author"><name form="short" and="text"/></names><date variable="issued"><date-part name="year"/></date></group>
+  <group delimiter=" "><label variable="locator" form="short" strip-periods="true"/><text variable="locator"/></group></group></layout></citation>`,
+  `<sort><key variable="title"/></sort><layout><names variable="author"/><date variable="issued" prefix=" "><date-part name="year"/></date><text variable="title" prefix=" "/></layout>`);
+
+test("an edit takes no paper's letter away: papers that change places, one that is taken out, one that leaves out its year", () => {
+  let doc = document(apa, citing(`${LA}; ${LB}`));
+  assert.equal(change(doc, apa, 0, `${LB}; ${LA}`, PAGE_5), "(Lo, 2020b, p. 5, 2020a)");
+  assert.equal(added(doc, LB), "(Lo, 2020b)");
+
+  doc = document(apa, citing(LA));
+  assert.deepEqual([`${BA}; ${LB}`, BB].map((says) => added(doc, says)), ["(Berg, 2020; Lo, 2020b)", "(Berg, 2020b)"]);
+  assert.equal(change(doc, apa, 1, BA), "(Berg, 2020)");
+  doc = document(apa, citing(`${LA}; ${LB}; ${LC}`));
+  assert.equal(change(doc, apa, 0, `${LA}; ${LC}`), "(Lo, 2020a, 2020c)");
+
+  doc = document(apa, citing(LB));
+  assert.deepEqual([LA, `${LB}; ${TA}`].map((says) => added(doc, says)), ["(Lo, 2020b)", "(Lo, 2020; Tan, 2020)"]);
+  assert.equal(change(doc, apa, 2, `${LB}; ${TA}`, {}, { "author-only": false }), "(Lo, 2020; Tan)");
+  assert.equal(added(doc, LB), "(Lo, 2020)");
+  assert.equal(change(doc, apa, 2, `${TA}; ${LA}`, { "author-only": false }, PAGE_5), "(Lo, 2020b, p. 5; Tan)");
+  assert.deepEqual([LA, TA].map((says) => added(doc, says)), ["(Lo, 2020b)", "(Tan, 2020)"]);
+});
+
+test("the last paper of its author and year keeps its letter, and a letter that still stands there is given to no other", () => {
+  const doc = withList(document(apa, citing(LA), citing(LB)));
+  doc.citations.shift();
+  assert.deepEqual([LB, LC].map((says) => added(doc, says)), ["(Lo, 2020b)", "(Lo, 2020c)"]);
+  doc.citations.splice(1);
+  doc.lists = [];
+  doc.put(0, citing(LB));
+  assert.equal(added(doc, LC), "(Lo, 2020c)");
+  assert.equal(doc.shows(), "(Lo, 2020b) | (Lo, 2020b) | (Lo, 2020c)");
+  // Only in the list, without a letter: that is one too.
+  const other = withList(document(apa, citing(LA)));
+  other.citations = [];
+  assert.deepEqual([LB, LA].map((says) => added(other, says)), ["(Lo, 2020b)", "(Lo, 2020)"]);
+});
+
+test("in a citation of several papers each letter is read as its own paper's", () => {
+  let doc = document(apa, citing(TA));
+  assert.deepEqual([`${BA}; ${LA}; ${TB}`, LB, TB].map((says) => added(doc, says)), ["(Berg, 2020; Lo, 2020; Tan, 2020b)", "(Lo, 2020b)", "(Tan, 2020b)"]);
+  doc = document(apa, citing(LA));
+  added(doc, `${BA}; ${LB}`);
+  doc.citations.shift();
+  assert.deepEqual([BB, BA].map((says) => added(doc, says)), ["(Berg, 2020b)", "(Berg, 2020)"]);
+});
+
+test("2020a,b and 2020a\u2013c: every paper is there, also one without a letter, and all letters are read", () => {
+  for (const [how, all] of [["year-suffix", "(Lo 2020a,b,c)"], ["year-suffix-ranged", "(Lo 2020a\u2013c)"]]) {
+    const style = collapsing(how);
+    let doc = document(style, citing(LA));
+    assert.deepEqual([LB, `${LB}; ${LA}`, `${LA}; ${LB}`, LA].map((says) => added(doc, says)), ["(Lo 2020b)", "(Lo 2020b, 2020)", "(Lo 2020, 2020b)", "(Lo 2020)"]);
+    doc = document(style, citing(`${LA}; ${LB}; ${LC}`));
+    assert.equal(doc.shows(), all);
+    assert.deepEqual([LC, LB, LA, "Lo 2020 Delta"].map((says) => added(doc, says)), ["(Lo 2020c)", "(Lo 2020b)", "(Lo 2020a)", "(Lo 2020d)"]);
+    // "p 5" is a page and no letter p.
+    doc = document(style, citing(LA));
+    added(doc, `${LB}; ${BA}`);
+    assert.equal(change(doc, style, 1, `${LB}; ${BA}`, PAGE_5), "(Lo 2020b, p 5; Berg 2020)");
+    assert.deepEqual([BB, BA, LB].map((says) => added(doc, says)), ["(Berg 2020b)", "(Berg 2020)", "(Lo 2020b)"]);
+  }
+});
+
+test("pages and words of the person's own hide no letter: page 2020, figure b, something typed into the citation", () => {
+  for (const [more, shows] of [[{ locator: "b", label: "figure" }, "(Lo, 2020b, Figure b)"], [{ locator: "2020", label: "page" }, "(Lo, 2020b, p. 2020)"],
+    [{ prefix: "in 2020c or" }, "(in 2020c or Lo, 2020b)"], [{ suffix: ", 2020a too" }, "(Lo, 2020b, 2020a too)"]]) {
+    const doc = document(apa, citing(LA));
+    added(doc, LB);
+    assert.equal(change(doc, apa, 1, LB, more), shows);
+    assert.deepEqual([LB, LC].map((says) => added(doc, says)), ["(Lo, 2020b)", "(Lo, 2020c)"], shows);
+    type(doc, 1, "Lo", "Lo and others");
+    doc.citations.splice(2);
+    assert.deepEqual([LB, LC].map((says) => added(doc, says)), ["(Lo, 2020b)", "(Lo, 2020c)"], `${shows}, changed`);
+  }
+  const doc = document(apa, citing(LA));
+  added(doc, LB);
+  type(doc, 1, "2020b", "2020c");                      // the letter itself: that isn't Beta's, but no other paper gets it
+  assert.deepEqual([LB, LC].map((says) => added(doc, says)), ["(Lo, 2020d)", "(Lo, 2020e)"]);
+});
+
+test("a number in a citation that the person typed something into still counts", () => {
+  for (const [formatter, first, typed, same, next] of [[nature, "2", "see 2", "2", "3"], [withPages, "[2", "[see 2", "[2]", "[3]"]]) {
+    const doc = document(formatter, citing(LA), citing(BA));
+    type(doc, 1, first, typed);
+    assert.deepEqual([BA, TA].map((says) => added(doc, says)), [same, next]);
+    doc.citations.shift();                             // and where it is the only one left of the two
+    doc.citations.splice(1);
+    assert.deepEqual([TA, BA].map((says) => added(doc, says)), [next, same]);
+  }
+});
+
+test("more than 26 papers of one name and year: 2020z, 2020aa, 2020ab", () => {
+  const all = Array.from({ length: 28 }, (_, k) => `EPA 2020 Report ${String(k + 1).padStart(2, "0")}`);
+  const doc = document(apa, ...all.map((says) => citing(says)));
+  assert.equal(doc.citations[27].text, "(EPA, 2020ab)");
+  assert.deepEqual([all[27], all[25], "EPA 2020 Report 99"].map((says) => added(doc, says)), ["(EPA, 2020ab)", "(EPA, 2020z)", "(EPA, 2020ac)"]);
+});
+
 test("a page that isn't printed, and is the paper's own number", () => {
   for (const [formatter, suffix] of [nature, acs].flatMap((f) => [", Table 12", " (2019 edition)", ", Tables 3 and 12", " 12\u201314"].map((s) => [f, s]))) {
     const doc = document(formatter, cite("Z"), cite("M"), cite("A", { locator: "3", label: "chapter", suffix }), cite("K"));

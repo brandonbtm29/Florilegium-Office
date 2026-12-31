@@ -11,6 +11,7 @@
 import { htmlRuns, mergeRuns, plainText } from "./richtext.js?v=0.8.0";
 
 const YEAR = 9999;                                     // no paper has it, so it can be found in what a style prints
+export const NO_YEAR = "no-year:";                     // in front of the ID of a paper that is printed without it
 const withoutYear = (item) => item["author-only"] === false;
 export const leavesOutYear = (data) => data.citationItems.some(withoutYear);
 
@@ -26,10 +27,11 @@ export function leaveOutYear(data, yes = true, which = data.citationItems.map((_
 
 // The texts of the citations that leave out a year: Map of index -> runs. What is given to `formatter` (cite.js) is what the
 // whole document gets, with "author-only": false where a year goes. A citation that isn't in the Map gets the style's
-// own text: it prints no year, or it is a footnote with everything about the paper.
-export function yearless(citations, data, uncited, formatter) {
+// own text: it prints no year, or it is a footnote with everything about the paper. `only`: the index of the one that is wanted; `print` gives its
+// html when the letters of its other papers aren't those of an Update (alone.js): it gets the citations, which of them, and the data.
+export function yearless(citations, data, uncited, formatter, { only = null, print = null } = {}) {
   const out = new Map();
-  const wanted = citations.flatMap((c, i) => (c.citationItems.some(withoutYear) ? [i] : []));
+  const wanted = citations.flatMap((c, i) => ((only === null || only === i) && c.citationItems.some(withoutYear) ? [i] : []));
   if (!wanted.length || formatter.notes) return out;
   // They are printed once more behind all the others, from papers with the year 9999. The real ones stay where they are: they
   // decide who is "2020a" and "2020b".
@@ -41,7 +43,7 @@ export function yearless(citations, data, uncited, formatter) {
     const before = [];                                 // cited before: some styles name all authors only the first time
     const citationItems = real[i].citationItems.map((it, k) => {
       if (!withoutYear(citations[i].citationItems[k])) return it;
-      const id = `no-year:${it.id}`;
+      const id = NO_YEAR + it.id;
       if (!all[id]) {
         const { "original-date": _, ...paper } = data[it.id];
         all[id] = { ...paper, issued: { "date-parts": [[YEAR]] } };
@@ -52,9 +54,11 @@ export function yearless(citations, data, uncited, formatter) {
     if (before.length) again.push({ ...real[i], citationItems: before });
     return again.push({ ...real[i], citationItems }) - 1;
   });
-  const made = formatter.format([...real, ...again], all, uncited).citations.slice(citations.length);
+  const both = [...real, ...again];
+  const made = print ? [] : formatter.format(both, all, uncited).citations;
   wanted.forEach((i, k) => {
-    const runs = cutYears(htmlRuns(made[places[k]]));
+    const place = citations.length + places[k];
+    const runs = cutYears(htmlRuns(print ? print(both, place, all) : made[place]));
     if (runs) out.set(i, runs);
   });
   return out;

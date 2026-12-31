@@ -242,14 +242,15 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
     }
     const listed = (d.extras.listed || []).map((k) => ({ uris: k.uris, itemData: known.items[florilegiumId(k.uris)] || k.itemData }));
     onProgress("Working out the citations…");
-    const plan = planRefresh({ citations: d.citations, lists: d.lists, formatter, library: known.items, answers, listed, ours });
+    const plan = planRefresh({ citations: d.citations, lists: d.lists, formatter, library: known.items, answers, listed, ours,
+      byHand: thorough || restyle ? "tell" : "keep" });
     const waits = keepLists && plan.lists.length > 0;
     if (waits) plan.lists = [];
     const report = {
       total: d.citations.length, references: plan.references, inNotes: d.citations.filter((c) => c.story !== "text").length,
       onlyListed: plan.onlyListed, lists: d.lists.length, other: d.other, style: chosen.style, shared: Boolean(styleName(chosen.style.address)),
       questions: plan.questions, kept: plan.kept, broken: plan.broken, listProblems: plan.listProblems,
-      unprinted: plan.unprinted, twins: plan.twins, retracted: known.retracted, written: 0, listsWritten: 0, odd: [], stopped: false,
+      unprinted: plan.unprinted, twins: plan.twins, typedOver: waits ? [] : plan.typedOver, retracted: known.retracted, written: 0, listsWritten: 0, odd: [], stopped: false,
     };
     const codes = new Map(plan.citations.map((w) => [w.index, w.code]));
     report.cites = waits ? null : citesOf(d.citations.map((c, i) => codes.get(i) || c.raw));       // null: it isn't done, so look again
@@ -789,6 +790,12 @@ export function describe(r) {
   }
   already();
   wrong();
+  if (r.typedOver && r.typedOver.length) {
+    const all = r.typedOver;
+    say(`Somebody had typed into ${some(all.length, "entry", "entries")} of the reference list. Florilegium has written ${all.length === 1 ? "it" : "them"} anew, without ` +
+      `${all.slice(0, 3).map(({ line, words }) => `"${words.slice(0, 80)}" in "${line.replace(/\s+/g, " ").slice(0, 40)}…"`).join(", ")}` +
+      `${all.length > 3 ? ` and ${all.length - 3} more` : ""}. Undo in Word brings that back. To change an entry for good, change the reference in Florilegium.`, "problem");
+  }
   if (r.unstyled) {
     say("The reference list is written, but Word didn't take the style of its paragraphs. If it looks wrong, select it and " +
       `choose a style in Word. (${r.unstyled})`);

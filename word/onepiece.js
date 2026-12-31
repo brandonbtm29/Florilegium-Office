@@ -101,8 +101,12 @@ function renumbered(runs, line) {
 
 // `xml`: what Word gave for the list; `old`: the list's text as Word has it; `runs`: what it should be; `known`: the runs Florilegium wrote the
 // last time, if it did; `all`: every entry gets its text again, else only those that changed, and what the person did to the others stays.
+// `first`: for a list of one paragraph, what Word gave for that whole paragraph.
+// The last paragraph of a list comes without its mark, and Word for Mac gives no style for it then (seen on 2026-12-31). In the document it keeps
+// its mark, so that is right, but no other entry may take its look from there: they all looked like body text, in a list inserted again.
 // Returns {xml}, or {why} it can't be done.
-export function onePiece(xml, old, runs, { known = null, all = false } = {}) {
+const LOOKS = /<w:p(?:\s[^>]*?)?>\s*(<w:pPr>[\s\S]*?<\/w:pPr>)/;
+export function onePiece(xml, old, runs, { known = null, all = false, first = "" } = {}) {
   const m = /^([\s\S]*<w:body>)([\s\S]*)(<\/w:body>[\s\S]*)$/.exec(String(xml || ""));
   if (!m) return { why: "Word gave the list without a text" };
   let there;
@@ -114,6 +118,7 @@ export function onePiece(xml, old, runs, { known = null, all = false } = {}) {
     return { why: "Word gave the list with another text" };
   }
   const lines = linesOf(runs);
+  const looks = own.length > 1 ? own.slice(0, -1).map((p) => p.props) : [(LOOKS.exec((/<w:body>[\s\S]*/.exec(first) || [""])[0]) || [, ""])[1]];       // eslint-disable-line no-sparse-arrays
   const before = new Map((known ? linesOf(known) : []).map((line) => [nameOf(plainText(line)), line]));
   const places = new Map();                            // what an entry says without its number -> the paragraphs that say it
   own.forEach((p, i) => { const name = nameOf(textOf(p)); places.set(name, [...(places.get(name) || []), i]); });
@@ -123,12 +128,13 @@ export function onePiece(xml, old, runs, { known = null, all = false } = {}) {
     const at = (places.get(name) || []).shift();
     if (at !== undefined) near = at;
     // The field starts in the first paragraph and ends in the last one: those keep their place.
-    const place = own[k === 0 ? 0 : k === lines.length - 1 ? own.length - 1 : near];
+    const isLast = k === lines.length - 1;
+    const place = own[k === 0 ? 0 : isLast ? own.length - 1 : near];
     const wrote = before.get(name);
     const isSame = at !== undefined && !all && (!wrote || sameRuns(withoutNumber(wrote), withoutNumber(line))) &&
       Boolean(NUMBER.exec(textOf(own[at]))) === Boolean(NUMBER.exec(plainText(line)));
     const base = (own[near].runs.find((r) => r.text.trim()) || { props: "" }).props;
-    return { open: at !== undefined && place === own[at] ? place.open : "", props: place.props,
+    return { open: at !== undefined && place === own[at] ? place.open : "", props: isLast ? own[own.length - 1].props : looks[Math.min(own.indexOf(place), looks.length - 1)],
       runs: isSame ? renumbered(own[at].runs, line) : line.map((r) => ({ props: propertiesFor(r, base), text: r.text })) };
   });
   return { xml: m[1] + [...made, ...more].map(paragraphXml).join("") + there.behind + m[3] };

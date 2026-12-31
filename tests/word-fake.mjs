@@ -35,7 +35,7 @@ export class FakeWord {
     this.refuseOutline = false;                        // hook: Word doesn't tell which paragraphs are headings
     this.refuseSearch = false;                         // hook: Word doesn't search
     this.refuseXml = false;                            // hook: Word doesn't give a range as XML
-    this.badXml = null;                                // hook: what goes wrong when it takes one back ("line", "lost", "text", "look", "error")
+    this.badXml = null;                                // hook: what goes wrong when it takes one back ("line", "lost", "text", "look", "error"), or what it gives ("unstyled")
     this.pieces = 0;                                   // how often it did
     this.refuseUnlink = null;                          // hook: a field stays one ("quietly", or an error's message)
     this.equation = "\u222b";                          // stands for an equation (Word for Mac 16.121): what is typed right behind it
@@ -272,14 +272,15 @@ class DocumentP extends P {
   get changeTrackingMode() { return this.loaded("changeTrackingMode"); }
   set changeTrackingMode(v) { this.context.queue.push(() => { this.real.tracking = v; this.real.log.modes.push(v); }); }
   activeWindow = { activate: () => this.context.queue.push(() => this.context.word.onActivate()), setFocus: () => {} };
-  // `cancelsSave`: the person clicks Cancel where Word asks for a name. `savesLate`: that window is still open when Word answers. `onSave`: called at that moment. Asked to ask, Word saves nothing if there
-  // is a file already (one way to read what Microsoft says of it), and without being asked to it takes a name of its own.
+  // `cancelsSave`: the person clicks Cancel where Word asks for a name. `savesLate`: that window is still open when Word answers, "error": and the answer is
+  // one, as in Word for Mac. `onSave`: called at that moment. Asked to ask, Word saves nothing if there is a file already (one way to read what Microsoft says of it), and without being asked to it takes a name of its own.
   save(behavior) {
     this.context.queue.push(() => {
       const word = this.real;
       if (word.refuseSave) throw word.refuseSave;
       if (word.onSave) word.onSave(behavior);
       const asks = behavior === "Prompt";
+      if (asks && word.savesLate === "error" && !word.url) throw Object.assign(new Error("GeneralException"), { code: "GeneralException", debugInfo: { errorLocation: "Document.save" } });
       word.isSaved = asks ? !word.cancelsSave && !word.savesLate && !word.url : !word.isReadOnly;
       if (!word.isSaved) return;
       word.saves.push([behavior, word.body.text()]);
@@ -315,7 +316,9 @@ class DocumentP extends P {
       const p = new P(this.context, () => this.context.word.styles[name]);
       p.read = () => name;
       p.fill = () => { p.isNullObject = !p.real; };
-      p.paragraphFormat = new Proxy({}, { set: (_t, k, v) => {
+      const format = new P(this.context, () => this.context.word.styles[name] || {});
+      format.read = (k) => ({ ...LAYOUT, ...format.real })[k];
+      p.paragraphFormat = new Proxy(format, { get: (_t, k) => (k in LAYOUT ? format.loaded(k) : typeof format[k] === "function" ? format[k].bind(format) : format[k]), set: (_t, k, v) => {
         this.context.queue.push(() => {
           if (this.context.word.refuseLayout) {
             throw Object.assign(new Error("InvalidArgument"), { code: "InvalidArgument", debugInfo: { errorLocation: "Style.paragraphFormat" } });
@@ -569,7 +572,8 @@ class RangeP extends P {
     return later(this.context, () => {
       if (this.context.word.refuseXml) throw Object.assign(new Error("GeneralException"), { code: "GeneralException" });
       const { story, a, b } = this.real;
-      return packageOf(story, story.at(a), story.at(b));
+      const all = packageOf(story, story.at(a), story.at(b));
+      return this.context.word.badXml === "unstyled" ? all.replace(/<w:pStyle[^>]*>/g, "") : all;
     });
   }
   insertOoxml(xml, where) {
@@ -628,7 +632,7 @@ class RangeP extends P {
   }
 }
 
-const LAYOUT = { leftIndent: 0, firstLineIndent: 0, lineSpacing: 12, spaceAfter: 0 };
+export const LAYOUT = { leftIndent: 0, firstLineIndent: 0, lineSpacing: 12, spaceAfter: 0 };
 class ParagraphP extends P {
   get style() { return this.loaded("style"); }
   set style(v) {
@@ -736,12 +740,12 @@ export function loadDocumentXml(word, text) {
 // A part of a story as `getOoxml` gives it: with the marks that Word sprinkles in (rsid, proofErr), and a number cut into two runs.
 function packageOf(story, i, j) {
   const props = (f) => `<w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/>${f.bold ? "<w:b/><w:bCs/>" : ""}${f.italic ? "<w:i/><w:iCs/>" : ""}` +
-    `${f.smallCaps ? "<w:smallCaps/>" : ""}<w:color w:val="000000"/><w:sz w:val="24"/>${f.underline && f.underline !== "None" ? '<w:u w:val="single"/>' : ""}` +
+    `${f.smallCaps ? "<w:smallCaps/>" : ""}<w:color w:val="000000"/><w:sz w:val="24"/>${f.highlight ? '<w:highlight w:val="yellow"/>' : ""}${f.underline && f.underline !== "None" ? '<w:u w:val="single"/>' : ""}` +
     `${f.superscript ? '<w:vertAlign w:val="superscript"/>' : f.subscript ? '<w:vertAlign w:val="subscript"/>' : ""}<w:lang w:val="en-US"/></w:rPr>`;
   const twips = (n) => Math.round(20 * n);
   const own = (o = {}) => (o.spaceAfter !== undefined || o.lineSpacing !== undefined ? `<w:spacing${o.spaceAfter !== undefined ? ` w:after="${twips(o.spaceAfter)}"` : ""}${o.lineSpacing !== undefined ? ` w:line="${twips(o.lineSpacing)}"` : ""}/>` : "") +
     (o.leftIndent !== undefined || o.firstLineIndent !== undefined ? `<w:ind${o.leftIndent !== undefined ? ` w:left="${twips(o.leftIndent)}"` : ""}${o.firstLineIndent !== undefined ? (o.firstLineIndent < 0 ? ` w:hanging="${twips(-o.firstLineIndent)}"` : ` w:firstLine="${twips(o.firstLineIndent)}"`) : ""}/>` : "");
-  const open = (mark, k) => `<w:p w14:paraId="0000000${k}" w14:textId="77777777" w:rsidR="00AB12CD"><w:pPr><w:pStyle w:val="${mark.style}"/><w:tabs><w:tab w:val="left" w:pos="360"/></w:tabs>${own(mark.own)}<w:rPr><w:sz w:val="24"/></w:rPr></w:pPr>`;
+  const open = (mark, k) => `<w:p w14:paraId="0000000${k}" w14:textId="77777777" w:rsidR="00AB12CD"><w:pPr>${mark.style ? `<w:pStyle w:val="${mark.style}"/>` : ""}<w:tabs><w:tab w:val="left" w:pos="360"/></w:tabs>${own(mark.own)}<w:rPr><w:sz w:val="24"/></w:rPr></w:pPr>`;
   let out = "";
   let p = "";
   let count = 0;
@@ -754,7 +758,8 @@ function packageOf(story, i, j) {
     const piece = `<w:r w:rsidRPr="00CD34EF">${props(n.fmt || {})}${n.c === "\t" ? "<w:tab/>" : `<w:t xml:space="preserve">${xml(n.c)}</w:t>`}</w:r>`;
     p += n.gone ? `<w:del w:id="1" w:author="x">${piece.replace(/w:t\b/g, "w:delText")}</w:del>` : `${p ? "" : '<w:proofErr w:type="spellStart"/>'}${piece}`;
   }
-  if (p || last === null) out += `${open(story.markAt(j), count + 1)}${p}</w:p>`;
+  // The last paragraph without its mark comes without a style (Word for Mac 16.121).
+  if (p || last === null) out += `${open({}, count + 1)}${p}</w:p>`;
   return '<?xml version="1.0" standalone="yes"?><pkg:package xmlns:pkg="http://schemas.microsoft.com/office/2006/xmlPackage"><pkg:part pkg:name="/word/document.xml"><pkg:xmlData>' +
     `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${out}<w:sectPr w:rsidR="00AB12CD"><w:pgSz w:w="12240" w:h="15840"/></w:sectPr></w:body></w:document>` +
     '</pkg:xmlData></pkg:part><pkg:part pkg:name="/word/styles.xml"><pkg:xmlData><w:styles xmlns:w="x"><w:style w:styleId="Normal"/></w:styles></pkg:xmlData></pkg:part></pkg:package>';
@@ -773,7 +778,8 @@ function nodesOf(text, hasMark) {
     for (const [run] of p.replace(/<w:pPr>[\s\S]*?<\/w:pPr>/, "").matchAll(/<w:r[ >][\s\S]*?<\/w:r>/g)) {
       const has = (rx) => rx.test(run);
       const fmt = { ...(has(/<w:i\/>/) ? { italic: true } : {}), ...(has(/<w:b\/>/) ? { bold: true } : {}), ...(has(/"superscript"/) ? { superscript: true } : {}),
-        ...(has(/"subscript"/) ? { subscript: true } : {}), ...(has(/<w:smallCaps\/>/) ? { smallCaps: true } : {}), ...(has(/<w:u /) ? { underline: "Single" } : {}) };
+        ...(has(/"subscript"/) ? { subscript: true } : {}), ...(has(/<w:smallCaps\/>/) ? { smallCaps: true } : {}), ...(has(/<w:u /) ? { underline: "Single" } : {}),
+        ...(has(/<w:highlight /) ? { highlight: true } : {}) };
       for (const m of run.matchAll(/<w:t(?: [^>]*)?>([^<]*)<|<w:tab\/>/g)) nodes.push(...chars(m[1] === undefined ? "\t" : unxml(m[1]), fmt));
     }
     if (k < all.length - 1 || hasMark) nodes.push({ t: "ch", c: "\r", style, own });

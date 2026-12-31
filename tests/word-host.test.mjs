@@ -263,16 +263,16 @@ test("Update and Save in a document that was new when the add-in started: saved 
   assert.equal(word.saves.length, 0);
 });
 
-test("Update and Save in a new document: Word's window for the name is still open when Word answers, and none of ours stands in front of it", async () => {
+for (const late of [true, "error"]) test(`Update and Save in a new document: Word's window for the name is still open when Word answers${late === "error" ? " with an error" : ""}, and none of ours stands in front of it`, async () => {
   flor.selected = [A];
   await office.click("insertSelected");
   let asked = 0;
-  word.savesLate = true;
+  word.savesLate = late;
   word.onSave = (how) => { asked += how === "Prompt"; };
   assert.equal(await office.click("updateAndSave"), null);
   assert.deepEqual([asked, word.saves.length], [1, 0]);
   const w = await office.click("preferences");
-  assert.match(w.data.details.join("\n"), /Update and Save, last time: not saved after \d+ ms, asked for a name; it had a file: no/);
+  assert.match(w.data.details.join("\n"), /Update and Save, last time: not saved( \(GeneralException at Document\.save\))? after \d+ ms, asked for a name; it had a file: no/);
   w.closedByPerson();
   // With something to say, that comes first, and Word asks for the name when it is dealt with.
   typeInto(word.fields[0], "!");

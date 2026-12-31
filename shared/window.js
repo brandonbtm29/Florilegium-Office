@@ -285,7 +285,7 @@ function report({ lines = [], questions = [], stopped = false }) {
   const last = closing(...(stopped ? [button("Update the others", () => work(() => call("updateRest")))] : []));
   view.append(note, last);
   if (!questions.length) onEnter = close;
-  last.lastElementChild.focus();
+  last.lastElementChild.focus({ preventScroll: true });          // it stands below the edge when there is much to say, and the title was gone
 }
 
 // A citation with several papers: which one to open in Florilegium.

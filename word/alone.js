@@ -7,8 +7,8 @@
 
 import { citationCode } from "./zotero.js?v=0.8.0";
 import { htmlRuns, plainText, runsRtf } from "./richtext.js?v=0.8.0";
-import { isAsNoted, note } from "./noted.js?v=0.8.0";
-import { leavesOutYear, yearless } from "./shown.js?v=0.8.0";
+import { isAsNoted, note, notedIn } from "./noted.js?v=0.8.0";
+import { NO_YEAR, leavesOutYear, yearless } from "./shown.js?v=0.8.0";
 import { isUnprinted, prepare } from "./plan.js?v=0.8.0";
 
 // Notes in `data`, a citation, the text it gets, and returns its runs, or null if the style prints nothing for it. The rest as in
@@ -37,15 +37,16 @@ export function writeAlone(data, { citations, at = -1, lists = [], formatter, li
     const { good, given, data: papers, uncited } = read([...citations.map((c, k) => (k === at ? mine : c)), isNew ? mine : citations[at]]);
     const place = good.findIndex((c) => c.index === (isNew ? citations.length : at));
     if (place >= 0) {
-      const all = good.map((c, k) => ({ cite: given[k], text: k !== place && isOurs(c) ? withoutOwn(c.text, given[k].citationItems) : "" }));
+      const all = good.map((c, k) => ({ cite: given[k], good: c }));
       const was = !isNew && good[good.length - 1].index === citations.length ? all.pop() : null;
       if (isNew) {
         papers[BETWEEN] = { type: "article", title: BETWEEN };
-        all.splice(place, 0, { cite: { noteIndex: Math.max(0, lastNote - 1), citationItems: [{ id: BETWEEN }] }, text: "" });
+        all.splice(place, 0, { cite: { noteIndex: Math.max(0, lastNote - 1), citationItems: [{ id: BETWEEN }] }, good: null });
       }
       const [cites, i] = [all.map((c) => c.cite), all.findIndex((c) => c.cite === given[place])];
-      noYear = yearless(cites, papers, uncited, formatter).get(i);
-      runs = noYear || htmlRuns(formatter.withLetters(cites, i, papers, uncited, (made) => lettersFor(made, { all, i, was, uncited, lists })));
+      const print = (them, which, data) => formatter.withLetters(them, which, data, uncited, (made) => lettersFor(made, { all, i, was, papers, uncited, lists, formatter }));
+      noYear = yearless(cites, papers, uncited, formatter, { only: i, print }).get(i);
+      runs = noYear || htmlRuns(print(cites, i, papers));
     }
   }
   if (isUnprinted(runs)) return null;
@@ -55,10 +56,9 @@ export function writeAlone(data, { citations, at = -1, lists = [], formatter, li
 }
 
 // Whether a citation has the text the program gave it. `c`: as `prepare` returns it.
-function isOurs({ data, text }) {
-  const { dontUpdate, custom } = data.properties;
-  return !dontUpdate && (!custom || leavesOutYear(data)) && isAsNoted(data.properties, text);
-}
+const isOurs = (c) => !isFixed(c) && isAsNoted(c.data.properties, c.text);
+// Its text is the person's for good.
+const isFixed = ({ data }) => Boolean(data.properties.dontUpdate || (data.properties.custom && !leavesOutYear(data)));
 const BETWEEN = "between";
 const idsOf = (citation) => [...new Set(citation.citationItems.map((it) => it.id))];
 const linesOf = (lists) => lists.map(({ text }) => String(text || "").split(/[\r\n\v]+/).filter((l) => l.trim()));
@@ -89,8 +89,9 @@ function readNumbers(citations, good, given, lists, inList) {
     const i = at.get(index);
     const items = i === undefined ? [] : given[i].citationItems;
     const ids = items.length ? idsOf(given[i]) : [];
-    const all = ids.length && isOurs(good[i]) ? papersIn(text, items, ids.length) : null;
-    if (!all) {
+    const own = !ids.length || isFixed(good[i]) ? null : isOurs(good[i]) ? text : notedIn(good[i].data.properties, text);
+    const all = own && papersIn(own, items, ids.length);
+    if (!all || (own !== text && all.some((n) => n > most))) {
       const left = withoutOwn(text, items);
       if (ONLY_NUMBERS.test(left)) numbersIn(left).filter((n) => n <= most).forEach((n) => taken.add(n));
       return;
@@ -225,90 +226,131 @@ function numbersInList(made, lists) {
   return new Map((made ? made.entries : []).map((e) => [e.id, numbers.get(rest(plainText(htmlRuns(e.html))))]).filter(([, n]) => n));
 }
 
-// ------------------------------------------------------------------ the letters of "2020a": 1 for a, 2 for b, 0 for none
-// Behind a year, or as in "n.d.-a", also with a full stop behind it, as in a list. Labels, as in "KiLe20a", have two digits (`hasLabels`). No
-// lookbehind in these files: Safari has it since 16.4 only, and Word for Mac uses the Safari of the Mac.
-const letters = (before) => new RegExp(`(${before})([a-z](?:\\s?[,\\u2010-\\u2015-]\\s?[a-z](?![\\p{L}\\d.]))*)(?![\\p{L}\\d]|\\.\\p{L})`, "gu");
-const [LETTERS, LABELS] = [letters("\\d{4}-?|\\p{L}\\.?-"), letters("\\d{4}-?|\\p{L}\\.?-|\\p{L}\\d\\d")];
+// ------------------------------------------------------------------ the letters of "2020a": 1 for a, 27 for aa, 0 for none
+// Which letter in a text is whose is told by printing the citation, or the entry of the list, once more with a mark in the place of each paper's
+// letter (cite.js). No lookbehind in these files: Safari has it since 16.4 only, and Word for Mac uses the Safari of the Mac.
+const MARKS = /([\ue000-\uf8ff])/;
+const valueOf = (letter) => [...(letter || "").replace("-", "")].reduce((n, c) => 26 * n + c.charCodeAt(0) - 96, 0);
 const inOneLine = (text) => text.replace(/\s+/g, " ").trim();
-const withoutLetters = (text, hasLabels) => text.replace(hasLabels ? LABELS : LETTERS, (_, before) => before.replace(/-$/, ""));
-// [{n, at: where it is}], and each one of "a–c".
-function lettersIn(text, hasLabels) {
-  return [...text.matchAll(hasLabels ? LABELS : LETTERS)].flatMap((m) => {
-    const all = m[2].match(/[a-z]|[\u2010-\u2015-]/g).map((c) => (/[a-z]/.test(c) ? c.charCodeAt(0) - 96 : null));
-    return all.flatMap((n, k) => (n !== null ? [n] : Array.from({ length: Math.max(0, all[k + 1] - all[k - 1] - 1) }, (_, j) => all[k - 1] + j + 1)))
-      .map((n) => ({ n, at: m.index + m[1].length }));
+const DASHES = "\u2010-\u2015\u2212-";
+const asPattern = (text) => text.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&").replace(new RegExp(`[${DASHES}]`, "g"), `[${DASHES}]`);
+// The mark behind a year, as in "2020a" or "n.d.-a", stands for a letter or none. In "2020a, b" there is always one: with none, nothing would stand there.
+const LETTER = "(-?[a-z]{1,2})";
+const letterAfter = (before) => (/[^\s,;:]$/.test(before) ? `${LETTER}?` : LETTER);
+// {parts: the pieces of text around the marks, ids: whose mark is behind each of them but the last}.
+function piecesOf(html, ids) {
+  const all = inOneLine(plainText(htmlRuns(html))).split(MARKS);
+  const parts = all.filter((_, k) => k % 2 === 0);
+  return { parts: parts.map((p, k) => (k < parts.length - 1 ? p.replace(/-$/, "") : p)), ids: all.filter((_, k) => k % 2).map((c) => ids[(c.charCodeAt(0) - 0xe000)]) };
+}
+// The letters in `text`, or null: Map of ID -> letter.
+function match(pattern, ids, text) {
+  const m = pattern.exec(text);
+  return m && new Map(ids.map((id, k) => [id, valueOf(m[k + 1])]).reverse());
+}
+function whole({ parts, ids }) {
+  const isOneStop = (k) => k < ids.length && /\.$/.test(parts[k]) && parts[k + 1].startsWith(".");       // "n.d.-a. Title", but "n.d. Title"
+  return new RegExp(`^${parts.map((p, k) => asPattern(k && isOneStop(k - 1) ? p.slice(1) : p) +
+    (isOneStop(k) ? `(?:${LETTER}\\.)?` : k < ids.length ? letterAfter(p) : "")).join("")}$`);
+}
+// The same where the names are others now than when the text was written, or the person has typed something into it: only the years count, and
+// between them the citation's own words and pages, which may hold a year too. `items`: the citation's.
+function loose({ parts, ids }, items) {
+  const used = ids.map((id, k) => items.filter((it) => it.id === id)[ids.slice(0, k).filter((x) => x === id).length] || {});
+  let out = "";
+  let before = [];                                     // what belongs behind the last mark
+  const kept = [];
+  ids.forEach((id, k) => {
+    const [part, item] = [parts[k], used[k]];
+    let at = 0;
+    for (const own of [...before, item.prefix].map((x) => inOneLine(String(x || ""))).filter(Boolean)) {
+      const found = new RegExp(asPattern(own)).exec(part.slice(at));
+      if (!found) continue;
+      out += `[^]*?${asPattern(own)}`;
+      at += found.index + found[0].length;
+    }
+    before = item["author-only"] === false ? [...before, item.prefix, item.locator, item.suffix] : [item.locator, item.suffix];
+    if (item["author-only"] === false) return;         // no year in the text (shown.js)
+    const word = (/[\p{L}\d.]+$/u.exec(part.slice(at)) || [""])[0];
+    out += word ? `[^]*?${asPattern(word)}${LETTER}?(?![\\p{L}\\d])` : `[^\\p{L}\\d]*?${LETTER}(?![\\p{L}\\d])`;
+    kept.push(id);
+  });
+  return { pattern: new RegExp(out, "u"), ids: kept };
+}
+// "2020a\u2013c, 2021" -> "2020a,b,c, 2021", with what the style puts between two letters.
+function inFull(text, { parts }) {
+  const between = parts.slice(1, -1).find((p) => !/[\p{L}\d]/u.test(p)) || ",";
+  return text.replace(new RegExp(`([\\d\\s,;-])([a-z])\\s?[${DASHES}]\\s?([a-z])(?![\\p{L}\\d])`, "gu"), (all, before, a, b) => {
+    const [from, to] = [valueOf(a), valueOf(b)];
+    return to <= from ? all : before + Array.from({ length: to - from + 1 }, (_, k) => String.fromCharCode(96 + from + k)).join(between);
   });
 }
-// What stands in front of the letters in `text`: "2020", "n.d." or, for a label, "KiLe20".
-const inFrontOfLetters = (text, hasLabels) => lettersIn(text, hasLabels).map(({ at }) => (/[\p{L}\d.]+$/u.exec(text.slice(0, at).replace(/-$/, "")) || [""])[0]);
-// The letters behind such words in `text`, 0 where there is none: a letter may have come later than the text. null if one of the words isn't there.
-function lettersBehind(words, text) {
-  const found = [];
-  for (const word of words) {
-    const m = word ? new RegExp(`${word.replace(/\./g, "\\.")}(?:-?([a-z]))?(?![\\p{L}\\d])`, "u").exec(text) : null;
-    if (!m) return null;
-    text = text.slice(m.index + m[0].length);
-    found.push(m[1] ? m[1].charCodeAt(0) - 96 : 0);
+// The letters of a citation's papers in `text`: Map of ID -> letter, empty if they can't be told. `print(structure)`: the citation with marks.
+function readLetters(text, print, { items, structures, isRanged }) {
+  const line = inOneLine(text);
+  const made = structures.map((s) => { const { html, ids } = print(s); return piecesOf(html, ids); }).filter((p) => p.ids.length)
+    .map((pieces) => ({ pieces, text: isRanged ? inFull(line, pieces) : line }));
+  for (const { pieces, text: t } of made) { const found = match(whole(pieces), pieces.ids, t); if (found) return found; }
+  for (const { pieces, text: t } of made) {
+    const { pattern, ids } = loose(pieces, items);
+    const found = ids.length ? match(pattern, ids, t) : null;
+    if (found) return found;
   }
-  return found;
+  return new Map();
 }
 
-// The letters of the citation `i` of `all` ([{cite, text: what it shows, "" if that doesn't count}]): Map of ID -> 1 for a, 0 for none. `made`:
-// what an Update would print now (cite.js); `was`: the citation before an edit, as in `all`, or null.
-function lettersFor({ texts, papers, mates, letterOf, entries, hasLabels }, { all, i, was, uncited, lists }) {
-  const mine = [...new Set(papers[i])].sort((a, b) => letterOf(a) - letterOf(b));
-  const wanted = new Set(mine.flatMap(mates));
-  const { inList, taken } = lettersInList(entries.filter((e) => wanted.has(e.id)), letterOf, lists, hasLabels);
+// The letters of the citation `place` of those that are printed: Map of ID -> 1 for a, 0 for none. `made`: see `withLetters` in cite.js. `all`: [{cite,
+// good: what `prepare` returned of it}]; `i`: which of them is written; `was`: the citation before an edit, as in `all`, or null.
+function lettersFor(made, { all, i, was, papers, uncited, lists, formatter }) {
+  const mine = made.ids.filter((id) => !id.startsWith(NO_YEAR));
+  const groups = new Map(mine.map((id) => [id, made.mates(id)]));
+  const wanted = new Set([...groups.values()].flat());
+  const mates = (id) => groups.get(id) || [...groups.values()].find((g) => g.includes(id));
+  const { inList, inUse } = lettersInList([...wanted], made, lists);
   // What the citations show, those of one paper first, and of these the ones that the list agrees with. No letter goes to two papers.
-  const isWanted = (ids) => ids.some((id) => wanted.has(id));
-  const seen = all.map(({ text }, k) => ({ text, ids: papers[k] }));
-  if (was) {
-    const ids = was.cite.citationItems.map((it) => it.id).filter((id) => wanted.has(id));
-    seen.push({ text: was.text, ids: ids.length === papers[i].length && ids.every((id) => papers[i].includes(id)) ? papers[i] : ids });
-  }
-  const words = new Map();                             // ID -> what stands in front of its letter
-  papers.forEach((ids, k) => {
-    if (!isWanted(ids)) return;
-    const own = inFrontOfLetters(withoutOwn(plainText(htmlRuns(texts[k])), all[k].cite.citationItems), hasLabels);
-    if (own.length === ids.length) ids.forEach((id, x) => words.set(id, own[x]));
-  });
   const [alone, several] = [[], []];
-  for (const { text, ids } of seen.filter((c) => c.text && isWanted(c.ids))) {
-    let found = lettersIn(text, hasLabels).map((l) => l.n);
-    const isOne = new Set(ids).size === 1;
-    if (found.length !== ids.length) {
-      found = lettersBehind(ids.map((id) => words.get(id)), text) || (isOne && !found.length && /\d{4}/.test(text) ? ids.map(() => 0) : []);
+  const read = ({ cite, good }, print) => {
+    if (!cite.citationItems.some((it) => wanted.has(it.id))) return;
+    const { data: { properties }, text } = good;
+    const lettersOf = (t) => readLetters(t, print, { items: cite.citationItems, structures: formatter.structures, isRanged: made.isRanged });
+    const found = lettersOf(text);
+    // In one that the person changed, only what it had before. A letter there is in use in any case.
+    const noted = isOurs(good) ? found : isFixed(good) || !properties.plainCitation ? new Map() : lettersOf(properties.plainCitation);
+    const isOne = new Set(cite.citationItems.map((it) => it.id)).size === 1;
+    for (const [id, n] of found) {
+      if (!wanted.has(id)) continue;
+      if (n) mates(id).forEach((x) => inUse.set(x, [...(inUse.get(x) || []), n]));
+      if (noted.get(id) === n) (isOne ? alone : several).push([id, n]);
     }
-    if (found.length) (isOne ? alone : several).push(...ids.map((id, x) => [id, found[x]]));
-  }
+  };
+  all.forEach((c, k) => { if (k !== i && c.good) read(c, (s) => made.cite(k, s)); });
+  if (was) read(was, (s) => formatter.marked(was.cite, papers, s));
   const shown = new Map();
   for (const [id, n] of [...alone.filter(([x, m]) => inList.get(x) === m), ...alone, ...inList, ...several]) {
-    if (wanted.has(id) && !shown.has(id) && !mates(id).some((x) => shown.get(x) === n)) shown.set(id, n);
+    if (!shown.has(id) && !mates(id).some((x) => shown.get(x) === n)) shown.set(id, n);
   }
   const elsewhere = new Set([...uncited, ...all.flatMap(({ cite }, k) => (k === i ? [] : idsOf(cite)))]);
   for (const id of mine.filter((x) => !shown.has(x))) {
-    const group = mates(id);
-    shown.set(id, 1 + Math.max(group.filter((x) => elsewhere.has(x)).length, ...group.flatMap((x) => [shown.get(x) || 0, ...(taken.get(x) || [])])));
+    const others = mates(id).filter((x) => x !== id);
+    const n = 1 + Math.max(others.filter((x) => elsewhere.has(x) || shown.has(x)).length, ...others.map((x) => shown.get(x) || 0), ...(inUse.get(id) || []));
+    shown.set(id, n > 1 || others.some((x) => mine.includes(x)) ? n : 0);
   }
   return new Map(mine.map((id) => [id, shown.get(id)]));
 }
-// {inList: Map of ID -> the letter the paper has in the lists, taken: Map of ID -> all letters that its author and year have there}.
-function lettersInList(entries, letterOf, lists, hasLabels) {
-  const [inList, taken] = [new Map(), new Map()];
+// {inList: Map of ID -> the letter the paper has in the lists, inUse: Map of ID -> all letters that its author and year have there}.
+function lettersInList(ids, made, lists) {
+  const [inList, inUse] = [new Map(), new Map()];
   const lines = linesOf(lists).flat().map(inOneLine);
-  for (const { id, html } of entries) {
-    const text = inOneLine(plainText(htmlRuns(html)));
-    const own = lettersIn(text, hasLabels);
-    const k = own.findIndex(({ n }) => n === letterOf(id));
-    if (k < 0) continue;
-    const bare = withoutLetters(text, hasLabels);
-    const line = lines.find((l) => withoutLetters(l, hasLabels) === bare);
-    const there = line === undefined ? null : lettersIn(line, hasLabels);
-    if (there && there.length === own.length) inList.set(id, there[k].n);
-    else if (there && there.length === own.length - 1) inList.set(id, 0);
-    const start = text.slice(0, own[k].at);
-    taken.set(id, lines.filter((l) => l.startsWith(start)).map((l) => lettersIn(l, hasLabels)[k]).filter((x) => x && x.at === start.length).map((x) => x.n));
+  if (!lines.length) return { inList, inUse };
+  const left = lines.slice();
+  for (const { id, html } of made.entries(ids).filter((e) => ids.includes(e.id))) {
+    const pieces = piecesOf(html, ids);
+    if (!pieces.ids.length) continue;
+    const pattern = whole(pieces);
+    const k = left.findIndex((l) => pattern.test(l));
+    if (k >= 0) inList.set(id, match(pattern, pieces.ids, left.splice(k, 1)[0]).get(id));
+    const start = new RegExp(`^${asPattern(pieces.parts[0])}${LETTER}?(?![\\p{L}\\d])`, "u");                // one without a letter counts as a
+    inUse.set(id, lines.map((l) => start.exec(l)).filter(Boolean).map((m) => valueOf(m[1]) || 1));
   }
-  return { inList, taken };
+  return { inList, inUse };
 }

@@ -17,6 +17,7 @@ import { FLAGS, htmlRuns, mergeRuns, plainText, rtfRuns, runsRtf, sameRuns, same
 import { isAsNoted, isOpen, note, notedRuns } from "./noted.js?v=0.8.0";
 import { inSentence, leaveOutYear, leavesOutYear, yearless } from "./shown.js?v=0.8.0";
 import { citedTheSame, readMarker } from "./typed.js?v=0.8.0";
+import { typedInto, withTheirs } from "./byhand.js?v=0.8.0";
 
 // A citation as the person knows it, to find it again after they answered a question about it.
 export const nameOfCitation = (c) => `${c.raw}\n${c.text}`;
@@ -89,17 +90,19 @@ export function idsToFetch(citations, lists = [], listed = []) {
 // nameOfCitation -> "keep" or "replace", for citations the person changed by hand.
 // `listed`: the papers Florilegium put only in the reference list, with their data ([{uris, itemData}], unformatted.js).
 // `ours`: what Florilegium has written into citations before (createOurs): an Undo may have stopped at one of those texts.
+// `byHand`: what becomes of words that were typed into an entry of a list (byhand.js): "keep" leaves them, "tell" writes the entry anew
+// and gives them as `typedOver`: [{line, words}].
 // Returns {citations: [{index, code?, runs?, text}], lists: [...], questions, kept, broken, listProblems, references,
-// onlyListed, twins, unprinted, layout, reread}. An `index` counts in the `citations` or `lists` given here. `reread`: Zotero has
+// onlyListed, twins, unprinted, layout, reread, typedOver}. An `index` counts in the `citations` or `lists` given here. `reread`: Zotero has
 // to read the whole document again (zotero.js says when).
-export function planRefresh({ citations, lists = [], formatter, library = {}, answers = new Map(), listed = [], ours = createOurs() }) {
+export function planRefresh({ citations, lists = [], formatter, library = {}, answers = new Map(), listed = [], ours = createOurs(), byHand = "" }) {
   const { good, broken, data, listPlans, uncited, given } = prepare({ citations, lists, library, listed });
   const made = formatter.format(given, data, uncited);
   const noYears = yearless(given, data, uncited, formatter);
 
   const out = { citations: [], lists: [], questions: [], kept: [], broken, listProblems: [], unprinted: [],
     references: new Set(good.flatMap((c) => c.items.map((it) => it.ref.key))).size, onlyListed: uncited.length,
-    twins: twins(good, data), layout: made.list, reread: false };
+    twins: twins(good, data), layout: made.list, reread: false, typedOver: [] };
   const usedIds = new Set();
   good.forEach((c, i) => {
     const runs = noYears.get(i) || htmlRuns(made.citations[i]);
@@ -111,8 +114,25 @@ export function planRefresh({ citations, lists = [], formatter, library = {}, an
     const open = !noYears.has(i) && made.open[i] ? htmlRuns(made.open[i]) : null;
     planCitation(c, runs, { answers, library, usedIds, out, ours, noYear: noYears.has(i), open });
   });
-  listPlans.forEach((l, index) => planList(l, index, made.list, out, good.length + uncited.length));
+  const about = createAbout({ citations, lists, listed, library, formatter, data, count: good.length });
+  listPlans.forEach((l, index) => planList(l, index, made.list, out, good.length + uncited.length, { byHand, about }));
   return out;
+}
+
+// What else an entry of the list may say, by its paper's key: {texts, data} (byhand.js). With the document's own data, if the library has
+// other data by now; that takes citeproc a while, so only if somebody asks.
+function createAbout({ citations, lists, listed, library, formatter, data, count }) {
+  let own = null;
+  const look = () => {
+    const was = prepare({ citations, lists, listed });
+    const isOther = was.good.length === count && Object.keys(was.data).some((key) => printed(was.data[key]) !== printed(data[key]));
+    const made = isOther ? formatter.format(was.given, was.data, was.uncited).list : null;
+    return { data: was.data, texts: new Map(((made && made.entries) || []).map((e) => [e.id, plainText(htmlRuns(e.html))])) };
+  };
+  return (id) => {
+    own = own || look();
+    return { texts: own.texts.has(id) ? [own.texts.get(id)] : [], data: [data[id], own.data[id]].filter(Boolean) };
+  };
 }
 
 export const isUnprinted = (runs) => !runs.length || /\[CSL STYLE ERROR|\[NO_PRINTED_FORM\]/.test(plainText(runs));
@@ -288,19 +308,18 @@ function readList(l, find, library, data, good, listed) {
 
 const sharesUri = (a, b) => a.some((u) => b.includes(u));
 
-function planList(l, index, made, out, toList) {
+function planList(l, index, made, out, toList, { byHand, about }) {
   const leave = (why) => out.listProblems.push({ index, why });
   if (l.problem) { leave(l.problem); return; }
   if (l.absent) { leave(`it shows ${l.absent} reference(s) added by hand in Zotero, which this file doesn't carry`); return; }
   if (!toList) return;
   if (!made) { leave("this style has no reference list"); return; }
   const entries = made.entries.map((e, i) => ({ ...e, number: i + 1 })).filter((e) => !l.omitted.has(e.id));
-  const runs = [];
-  entries.forEach((e, i) => {
-    if (i) runs.push({ text: "\n" });
-    runs.push(...(l.custom.has(e.id) ? numbered(rtfRuns(l.custom.get(e.id)), htmlRuns(e.html), e.number) : htmlRuns(e.html)));
-  });
-  const merged = mergeRuns(runs);
+  const all = entries.map((e) => ({ id: e.id, runs: l.custom.has(e.id) ? numbered(rtfRuns(l.custom.get(e.id)), htmlRuns(e.html), e.number) : htmlRuns(e.html) }));
+  const typed = byHand ? typedInto(l.text, all, about) : [];
+  if (byHand === "keep") typed.forEach(({ entry, line }) => { all[entry].runs = withTheirs(all[entry].runs, line); });
+  else out.typedOver.push(...typed.map(({ line, words }) => ({ line, words })));
+  const merged = mergeRuns(all.flatMap(({ runs }, i) => (i ? [{ text: "\n" }, ...runs] : runs)));
   const text = plainText(merged);
   // Zotero misses a list's settings when the space in front of its code is gone, and Mendeley's code has none.
   const settings = l.settings.uncited.length + l.settings.omitted.length + l.settings.custom.length;

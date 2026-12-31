@@ -601,6 +601,7 @@ export async function applyPlan(seen, plan, { onProgress = () => {}, listStyle =
       if (w.runs && w.isMany && canTakeXml() && bare(old) && (w.isTrusted || !meanwhile)) {
         how.one = await inOnePiece(index, w, old, wrong);
         if (!how.one) how.way = "one";
+        if (!how.one && entriesIn(old) < 2) { await look(); unstyled = await evenStyle(turns.context, now.lists[index], { asLast: true }) || unstyled; }
       }
       for (const way of w.runs && !how.way ? ["few", "inPlace"] : []) {
         const { text } = now.lists[index];
@@ -684,9 +685,10 @@ async function writeInOnePiece(context, list, { runs, code, changes, known, isTr
   const { field, text } = list;
   try {
     const given = field.result.getOoxml();
+    const first = entriesIn(text) > 1 ? { value: "" } : field.result.paragraphs.getFirst().getRange("Whole").getOoxml();
     const were = isTrusted ? null : await lookOf(context, list);
     if (isTrusted) await context.sync();
-    const { xml, why } = onePiece(given.value, text, runs, { known, all: !changes });
+    const { xml, why } = onePiece(given.value, text, runs, { known, all: !changes, first: first.value });
     if (!xml) return { problem: why };
     if (code) field.code = code;
     field.result.insertOoxml(xml, "Replace");
@@ -696,7 +698,8 @@ async function writeInOnePiece(context, list, { runs, code, changes, known, isTr
 }
 // What a list looks like, and how many paragraphs there are beside its own: neither the layout of another document nor a line too many would
 // be seen in its text.
-const LOOK = ["style", "leftIndent", "firstLineIndent", "lineSpacing", "spaceAfter"];
+const LAYOUT = ["leftIndent", "firstLineIndent", "lineSpacing", "spaceAfter"];
+const LOOK = ["style", ...LAYOUT];
 async function lookOf(context, { field, text }) {
   const { font, paragraphs } = field.result;
   const all = context.document.body.paragraphs;
@@ -788,19 +791,21 @@ async function dropEmpty(context, { field, text }, wanted) {
   } catch { /* whatever it did: the caller looks again */ }
 }
 
-// An entry in another paragraph style (pasted in, say) gets the one that most entries have: it would miss the list's indents. Returns why
-// Word didn't take it, or "".
-async function evenStyle(context, { field, text }) {
+// An entry in another paragraph style (pasted in, say) gets the one that most entries have: it would miss the list's indents. `asLast`: the one
+// of the last entry, the only paragraph that a list of one had before. Returns why Word didn't take it, or "".
+async function evenStyle(context, { field, text }, { asLast = false } = {}) {
   try {
     const { paragraphs } = field.result;
     paragraphs.load("items/style");
     await context.sync();
-    const entries = paragraphs.items.slice(0, entriesIn(text)).filter((p) => p.style);         // "" for the one the list starts in
+    const all = paragraphs.items.slice(0, entriesIn(text));
+    const entries = all.filter((p) => p.style);         // "" for the one the list starts in
     const count = new Map();
     entries.forEach(({ style }) => count.set(style, (count.get(style) || 0) + 1));
     if (count.size < 2) return "";
-    const [[usual]] = [...count].sort((a, b) => b[1] - a[1]);
-    entries.filter((p) => p.style !== usual).forEach((p) => { p.style = usual; });
+    const [[most]] = [...count].sort((a, b) => b[1] - a[1]);
+    const usual = asLast ? entries[entries.length - 1].style : most;
+    (asLast ? all : entries).filter((p) => p.style !== usual).forEach((p) => { p.style = usual; });
     await context.sync();
     return "";
   } catch (err) { return wordError(err); }
@@ -1277,8 +1282,21 @@ export async function insertList() {
       const { field } = await addField(context, sel, listCode(), EMPTY_LIST_TEXT);
       field.result.paragraphs.getFirst().styleBuiltIn = "Bibliography";
       await context.sync();
+      await asItsStyle(context, field.result.paragraphs.getFirst());
     });
   });
+}
+
+// The indents and spacing that the line had by itself would win over those of its style, in every entry of the list. In a document whose list
+// was deleted, the style is as the person has it, so it isn't set again.
+async function asItsStyle(context, paragraph) {
+  try {
+    const { paragraphFormat } = context.document.getStyles().getByNameOrNullObject("Bibliography");
+    [paragraph, paragraphFormat].forEach((x) => x.load(LAYOUT.join(",")));
+    await context.sync();
+    LAYOUT.filter((name) => Math.abs(paragraph[name] - paragraphFormat[name]) > 0.1).forEach((name) => { paragraph[name] = paragraphFormat[name]; });
+    await context.sync();
+  } catch { /* the list is there, and Update gives a first one its layout */ }
 }
 
 // ------------------------------------------------------------------ citations typed as text (typed.js)
@@ -1492,16 +1510,24 @@ export async function replaceCode(cite, code) {
 // Saves the document, and returns whether it is saved now. One without a name gets Word's own window for it, where Word can (since WordApi 1.5).
 // That way of saving is for such a document only: for others it "won't take effect", as Microsoft says. And the plain way is for the others only:
 // Word gives a document without a name one of its own, without asking. Returns null when Word has asked and it isn't saved: Word for Mac answers
-// while its window is still open (seen on 2026-12-31), so nobody knows yet whether the person will choose a name or click Cancel.
+// after some seconds while its window is still open, with a GeneralException (seen on 2026-12-31), so nobody knows yet whether the person will
+// choose a name or click Cancel.
 export async function save() {
   mustWrite();
   const start = Date.now();
   const file = await isNamed();
   const asks = file !== "yes" && Office.context.requirements.isSetSupported("WordApi", "1.5");
-  let isSaved = await saveAs(asks ? "Prompt" : "");
+  const note = (what) => { lastSave = `${what} after ${Date.now() - start} ms${asks ? ", asked for a name" : ""}; it had a file: ${file}`; };
+  let isSaved = false;
+  let answer = "not saved";
+  try { isSaved = await saveAs(asks ? "Prompt" : ""); } catch (err) {
+    answer = `not saved (${wordError(err)})`;
+    note(answer);
+    if (!asks || file !== "no" || err.code !== "GeneralException") throw err;
+  }
   if (!isSaved && asks && await isNamed() === "yes") isSaved = await saveAs("");
   if (isSaved) named.add(Office.context.document);
-  lastSave = `${isSaved ? "saved" : "not saved"} after ${Date.now() - start} ms${asks ? ", asked for a name" : ""}; it had a file: ${file}`;
+  note(isSaved ? "saved" : answer);
   return isSaved || (asks && file === "no" ? null : false);
 }
 // The same for Details in Settings.

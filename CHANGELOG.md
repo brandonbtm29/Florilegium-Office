@@ -20,7 +20,7 @@ the place of the old one and restart Word. With the old one everything still wor
 - **Open Paper** opens the paper of the citation you are in. Anywhere else it brings your library to the front.
 - **Number as you go**, for long documents (More > Settings). Cite puts in the new citation with its number and changes nothing
   else. It still reads the document first, but it writes no more in a long one than in a short one. A paper that is cited already
-  keeps its number, a new one gets the next free number. Until you click Update, the numbers don't follow the order of the text,
+  keeps its number, a new one gets the next free number. Letters go the same way: a second paper of (Kim, 2020) is (Kim, 2020b). Until you click Update, the numbers don't follow the order of the text,
   and new papers aren't in the reference list. Edit Citation changes only that one citation too. The citations panel says how many
   citations wait, with a link to update them. It takes the place of *Only when you click Update*, which put in text markers. *At
   each click* stays the usual setting.
@@ -53,6 +53,9 @@ the place of the old one and restart Word. With the old one everything still wor
 - **When much of the reference list changes, it is written in one piece**: about half a second for 138 entries in Word for Windows, and one
   step to undo, not one for each number. Florilegium looks at the list afterwards. If Word did anything else with it, it takes that back and
   writes entry by entry as before. That is also what it does for a list with something of yours in it, such as a comment or a tracked change.
+- **Words you typed into an entry of the reference list stay when you cite.** Cite, Edit Citation and While You Write only give that entry its new
+  number. Update still writes the list as the style has it, but now a window says which words it took out, and where. To change an entry for
+  good, change the reference in Florilegium.
 - The list is no longer emptied before it is written, so saving in the middle of an update no longer stores half a list. With a new style,
   which may put the papers in another order, one may be missing or stand there twice until the update is done.
 - While it works, the bar in the window shows how far it is.
