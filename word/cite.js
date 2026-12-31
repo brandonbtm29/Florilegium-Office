@@ -50,6 +50,8 @@ export function makeDocumentFormatter(style, { locales = {}, lang = null } = {})
   }
 
   const engine = start({});
+  const prints = (variable) => engine.citation.tokens.some((t) => (t.variables_real || []).includes(variable));
+  const hasLabels = prints("citation-label");
   return {
     format,
     // The citation when its papers have these numbers: html. `numbers`: Map of ID -> number; `data`: ID -> CSL-JSON.
@@ -60,21 +62,29 @@ export function makeDocumentFormatter(style, { locales = {}, lang = null } = {})
       return format([{ citationItems: order.map((id) => ({ id })) }, citation], items, [], true).citations[1];
     },
     // The citation `i` of `citations`, with other letters behind the years ("2020a") than an Update would give: html. `choose(made)` says which:
-    // Map of ID -> 1 for a, 0 for none. `made`: {papers: for each citation the IDs of those with a letter, in the order of its text, mates(id): the
-    // papers that differ only by such letters, letterOf(id), entries: the list's}.
+    // Map of ID -> 1 for a, 0 for none. `made`: {texts: the citations' html, papers: for each citation the IDs of those with a letter, in the order of
+    // its text, mates(id): the papers that differ only by such letters, letterOf(id), entries: the list's, hasLabels: it prints "KiLe20a"}.
     withLetters(citations, i, data, uncited, choose) {
       const { engine: made, texts } = print(citations, data, uncited);
       const { registry, ambigcites, citationreg: { citationByIndex: cited } } = made.registry;
       const hasLetter = (id) => Boolean(registry[id]) && registry[id].disambig.year_suffix !== false;
       const papers = cited.map((c) => c.sortedItems.map(([, item]) => String(item.id)).filter(hasLetter));
       if (!papers[i].length) return texts[i];
-      const letters = choose({ papers, mates: (id) => ambigcites[registry[id].ambig].filter(hasLetter), letterOf: (id) => Number(registry[id].disambig.year_suffix) + 1,
+      // More names or a first name may tell two groups of "Kim et al., 2020" apart, and each has a letter a then.
+      const bare = new Map();
+      const withoutLetter = (id) => {
+        if (!bare.has(id)) bare.set(id, CSL.getAmbiguousCite.call(made, made.refetchItem(id), { ...registry[id].disambig, year_suffix: false }));
+        made.tmp.disambig_request = false;
+        return bare.get(id);
+      };
+      const letters = choose({ texts, papers, letterOf: (id) => Number(registry[id].disambig.year_suffix) + 1, hasLabels,
+        mates: (id) => ambigcites[registry[id].ambig].filter((x) => hasLetter(x) && withoutLetter(x) === withoutLetter(id)),
         entries: (list(made) || { entries: [] }).entries });
       for (const [id, n] of letters) registry[id].disambig.year_suffix = n ? String(n - 1) : false;
       return CSL.getCitationCluster.call(made, cited[i].sortedItems, cited[i]);
     },
     // Not `update_mode`: it says something else for a style that also looks at where a citation stands.
-    isNumbered: engine.citation.tokens.some((t) => (t.variables_real || []).includes("citation-number")),
+    isNumbered: prints("citation-number"),
     hasList: Boolean(engine.bibliography && engine.bibliography.tokens.length),
     notes: engine.opt.class === "note",
     and: engine.getTerm("and") || "and",               // in the document's language

@@ -18,11 +18,12 @@ the place of the old one and restart Word. With the old one everything still wor
     whose paper isn't in your library.
   - It follows what you write a moment after you stop, and stays where you scrolled to. Word opens it on the right.
 - **Open Paper** opens the paper of the citation you are in. Anywhere else it brings your library to the front.
-- **Number as you go**, for long documents (More > Settings). Cite puts in the new citation with its number and changes nothing else, so it takes
-  as long in a long document as in a short one. A paper that is cited already keeps its number, a new one gets the next free number. Until you click
-  Update, the numbers don't follow the order of the text, and new papers aren't in the reference list. Edit Citation changes only that one
-  citation too. The citations panel says how many citations wait, with a link to update them. It takes the place of *Only when you click Update*,
-  which put in text markers. *At each click* stays the usual setting.
+- **Number as you go**, for long documents (More > Settings). Cite puts in the new citation with its number and changes nothing
+  else. It still reads the document first, but it writes no more in a long one than in a short one. A paper that is cited already
+  keeps its number, a new one gets the next free number. Until you click Update, the numbers don't follow the order of the text,
+  and new papers aren't in the reference list. Edit Citation changes only that one citation too. The citations panel says how many
+  citations wait, with a link to update them. It takes the place of *Only when you click Update*, which put in text markers. *At
+  each click* stays the usual setting.
 - **More > Update and Save** updates everything and then saves the document. Word doesn't tell add-ins when you save or close a
   document, so the update can't run by itself then. If the update stops, the document isn't saved, and a window says why. A new document
   that has no name yet is saved too: Word asks for the name.

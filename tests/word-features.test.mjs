@@ -350,6 +350,37 @@ test("Number as you go: behind all others a citation is right at once, and only 
   assert.deepEqual([r.written, r.listsWritten], [0, 1]);
 });
 
+test("Number as you go: the panel counts with the text markers, which an Update makes into citations", async () => {
+  await longDocument();
+  const waiting = async () => (await session.overview()).waiting;
+  word.cursorIn(cites()[0]);
+  await session.unformat({ one: true });               // the only one of its paper: without it, all others would get another number
+  assert.deepEqual(await waiting(), { citations: 1, list: false });
+  const r = await session.refresh();
+  assert.deepEqual([r.markers.done, r.written, r.listsWritten, await waiting()], [1, 0, 0, { citations: 0, list: false }]);
+
+  word.cursor("One");
+  type(` [[flor: Dunn #${D}]]`);                       // a new paper, in front of all
+  assert.deepEqual(await waiting(), { citations: 4, list: true });
+  session.connect(null);                               // it stays text then
+  assert.deepEqual(await waiting(), { citations: 0, list: false });
+  session.connect(FLORILEGIUM);
+  const done = await session.refresh();
+  assert.deepEqual([done.markers.done, done.written, done.listsWritten], [1, 3, 1]);
+});
+
+test("Number as you go: only in the reference list, for a paper that is cited: whether the list has it yet", async () => {
+  await longDocument();
+  const there = await session.insert([A], "list");
+  assert.deepEqual([there.quiet, there.later], [true, false]);
+  assert.match(said(there), /Cited in the text already, so it is in the reference list: "/);
+  word.cursor("Four"); await session.insert([D]);
+  const waits = await session.insert([D], "list");
+  assert.match(said(waits), /so it is in the reference list after the next Update: "/);
+  await session.refresh();
+  assert.match(said(await session.insert([D], "list")), /so it is in the reference list: "/);
+});
+
 test("Number as you go: a click writes the same in a document of any length", async () => {
   const writes = [];
   for (const n of [3, 60]) {

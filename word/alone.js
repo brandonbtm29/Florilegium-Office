@@ -170,9 +170,9 @@ function numbersIn(text) {
   });
 }
 // The numbers in a citation's own pages, prefixes and suffixes: [{n, isRange}]. A range counts by its start: a style may print 123-127 as
-// 123-7, and the other way round.
-const ownNumbers = (items) => items.flatMap(({ prefix, locator, suffix }) => [prefix, locator, suffix].flatMap((text) => (
-  [...String(text || "").matchAll(/(\d+)(\s*[\u2010-\u2015\u2212-]+\s*\d+)?/g)].map(([, n, range]) => ({ n, isRange: Boolean(range) })))));
+// 123-7, and the other way round. The pages come last: not every style prints them.
+const ownNumbers = (items) => [...items.flatMap(({ prefix, suffix }) => [prefix, suffix]), ...items.map(({ locator }) => locator)].flatMap((text) => (
+  [...String(text || "").matchAll(/(\d+)(\s*[\u2010-\u2015\u2212-]+\s*\d+)?/g)].map(([, n, range]) => ({ n, isRange: Boolean(range) }))));
 // The places of one in a text: [{index, length}]. Not as a part of another number.
 const placesOf = ({ n, isRange }, text) => [...text.matchAll(isRange ? /(\d+)(?:\s*[\u2010-\u2015\u2212-]\s*\d+)?/g : /(\d+)/g)]
   .filter(([, found]) => found === n).map(({ index, 0: all }) => ({ index, length: all.length }));
@@ -220,33 +220,61 @@ function numbersInList(made, lists) {
 }
 
 // ------------------------------------------------------------------ the letters of "2020a": 1 for a, 2 for b, 0 for none
-// Behind a year, or as in "n.d.-a". No lookbehind in these files: Safari has it since 16.4 only, and Word for Mac uses the Safari of the Mac.
-const LETTERS = /(\d{4}-?|\p{L}\.?-)([a-z](?:\s?[,\u2010-\u2015-]\s?[a-z])*)(?![\p{L}\d.])/gu;
+// Behind a year, or as in "n.d.-a", also with a full stop behind it, as in a list. Labels, as in "KiLe20a", have two digits (`hasLabels`). No
+// lookbehind in these files: Safari has it since 16.4 only, and Word for Mac uses the Safari of the Mac.
+const letters = (before) => new RegExp(`(${before})([a-z](?:\\s?[,\\u2010-\\u2015-]\\s?[a-z](?![\\p{L}\\d.]))*)(?![\\p{L}\\d]|\\.\\p{L})`, "gu");
+const [LETTERS, LABELS] = [letters("\\d{4}-?|\\p{L}\\.?-"), letters("\\d{4}-?|\\p{L}\\.?-|\\p{L}\\d\\d")];
 const inOneLine = (text) => text.replace(/\s+/g, " ").trim();
-const withoutLetters = (text) => text.replace(LETTERS, (_, before) => before.replace(/-$/, ""));
+const withoutLetters = (text, hasLabels) => text.replace(hasLabels ? LABELS : LETTERS, (_, before) => before.replace(/-$/, ""));
 // [{n, at: where it is}], and each one of "a–c".
-function lettersIn(text) {
-  return [...text.matchAll(LETTERS)].flatMap((m) => {
+function lettersIn(text, hasLabels) {
+  return [...text.matchAll(hasLabels ? LABELS : LETTERS)].flatMap((m) => {
     const all = m[2].match(/[a-z]|[\u2010-\u2015-]/g).map((c) => (/[a-z]/.test(c) ? c.charCodeAt(0) - 96 : null));
     return all.flatMap((n, k) => (n !== null ? [n] : Array.from({ length: Math.max(0, all[k + 1] - all[k - 1] - 1) }, (_, j) => all[k - 1] + j + 1)))
       .map((n) => ({ n, at: m.index + m[1].length }));
   });
 }
+// What stands in front of the letters in `text`: "2020", "n.d." or, for a label, "KiLe20".
+const inFrontOfLetters = (text, hasLabels) => lettersIn(text, hasLabels).map(({ at }) => (/[\p{L}\d.]+$/u.exec(text.slice(0, at).replace(/-$/, "")) || [""])[0]);
+// The letters behind such words in `text`, 0 where there is none: a letter may have come later than the text. null if one of the words isn't there.
+function lettersBehind(words, text) {
+  const found = [];
+  for (const word of words) {
+    const m = word ? new RegExp(`${word.replace(/\./g, "\\.")}(?:-?([a-z]))?(?![\\p{L}\\d])`, "u").exec(text) : null;
+    if (!m) return null;
+    text = text.slice(m.index + m[0].length);
+    found.push(m[1] ? m[1].charCodeAt(0) - 96 : 0);
+  }
+  return found;
+}
 
 // The letters of the citation `i` of `all` ([{cite, text: what it shows, "" if that doesn't count}]): Map of ID -> 1 for a, 0 for none. `made`:
 // what an Update would print now (cite.js); `was`: the citation before an edit, as in `all`, or null.
-function lettersFor({ papers, mates, letterOf, entries }, { all, i, was, uncited, lists }) {
+function lettersFor({ texts, papers, mates, letterOf, entries, hasLabels }, { all, i, was, uncited, lists }) {
   const mine = [...new Set(papers[i])].sort((a, b) => letterOf(a) - letterOf(b));
   const wanted = new Set(mine.flatMap(mates));
-  const { inList, taken } = lettersInList(entries.filter((e) => wanted.has(e.id)), letterOf, lists);
+  const { inList, taken } = lettersInList(entries.filter((e) => wanted.has(e.id)), letterOf, lists, hasLabels);
   // What the citations show, those of one paper first, and of these the ones that the list agrees with. No letter goes to two papers.
+  const isWanted = (ids) => ids.some((id) => wanted.has(id));
   const seen = all.map(({ text }, k) => ({ text, ids: papers[k] }));
-  if (was) seen.push({ text: was.text, ids: was.cite.citationItems.map((it) => it.id).filter((id) => wanted.has(id)) });
+  if (was) {
+    const ids = was.cite.citationItems.map((it) => it.id).filter((id) => wanted.has(id));
+    seen.push({ text: was.text, ids: ids.length === papers[i].length && ids.every((id) => papers[i].includes(id)) ? papers[i] : ids });
+  }
+  const words = new Map();                             // ID -> what stands in front of its letter
+  papers.forEach((ids, k) => {
+    if (!isWanted(ids)) return;
+    const own = inFrontOfLetters(withoutOwn(plainText(htmlRuns(texts[k])), all[k].cite.citationItems), hasLabels);
+    if (own.length === ids.length) ids.forEach((id, x) => words.set(id, own[x]));
+  });
   const [alone, several] = [[], []];
-  for (const { text, ids } of seen.filter((c) => c.text && c.ids.some((id) => wanted.has(id)))) {
-    const found = lettersIn(text).map((l) => l.n);
-    if (new Set(ids).size === 1 && !found.length && /\d{4}/.test(text)) alone.push([ids[0], 0]);
-    else if (found.length === ids.length) (new Set(ids).size === 1 ? alone : several).push(...ids.map((id, k) => [id, found[k]]));
+  for (const { text, ids } of seen.filter((c) => c.text && isWanted(c.ids))) {
+    let found = lettersIn(text, hasLabels).map((l) => l.n);
+    const isOne = new Set(ids).size === 1;
+    if (found.length !== ids.length) {
+      found = lettersBehind(ids.map((id) => words.get(id)), text) || (isOne && !found.length && /\d{4}/.test(text) ? ids.map(() => 0) : []);
+    }
+    if (found.length) (isOne ? alone : several).push(...ids.map((id, x) => [id, found[x]]));
   }
   const shown = new Map();
   for (const [id, n] of [...alone.filter(([x, m]) => inList.get(x) === m), ...alone, ...inList, ...several]) {
@@ -260,21 +288,21 @@ function lettersFor({ papers, mates, letterOf, entries }, { all, i, was, uncited
   return new Map(mine.map((id) => [id, shown.get(id)]));
 }
 // {inList: Map of ID -> the letter the paper has in the lists, taken: Map of ID -> all letters that its author and year have there}.
-function lettersInList(entries, letterOf, lists) {
+function lettersInList(entries, letterOf, lists, hasLabels) {
   const [inList, taken] = [new Map(), new Map()];
   const lines = linesOf(lists).flat().map(inOneLine);
   for (const { id, html } of entries) {
     const text = inOneLine(plainText(htmlRuns(html)));
-    const own = lettersIn(text);
+    const own = lettersIn(text, hasLabels);
     const k = own.findIndex(({ n }) => n === letterOf(id));
     if (k < 0) continue;
-    const bare = withoutLetters(text);
-    const line = lines.find((l) => withoutLetters(l) === bare);
-    const there = line === undefined ? null : lettersIn(line);
+    const bare = withoutLetters(text, hasLabels);
+    const line = lines.find((l) => withoutLetters(l, hasLabels) === bare);
+    const there = line === undefined ? null : lettersIn(line, hasLabels);
     if (there && there.length === own.length) inList.set(id, there[k].n);
     else if (there && there.length === own.length - 1) inList.set(id, 0);
     const start = text.slice(0, own[k].at);
-    taken.set(id, lines.filter((l) => l.startsWith(start)).map((l) => lettersIn(l)[k]).filter((x) => x && x.at === start.length).map((x) => x.n));
+    taken.set(id, lines.filter((l) => l.startsWith(start)).map((l) => lettersIn(l, hasLabels)[k]).filter((x) => x && x.at === start.length).map((x) => x.n));
   }
   return { inList, taken };
 }

@@ -293,6 +293,86 @@ test("the letters of 2020a: a paper cited already keeps its own, and a new one g
   assert.deepEqual([text("C"), text("A")], ["(Kim, 2004b)", "(Kim, 2004a)"]);
 });
 
+// Papers by their names, "Kim, Lee, Park 2020 Alpha": the authors, the year or what stands for it, and the title. "S. Kim" has a first name.
+const paperOf = (says) => {
+  const [, names, year, title] = /^(.*?) (\d{4}|n\.d\.|in press) (.*)$/.exec(says);
+  const author = names.split(", ").map((n) => { const [family, given = "Q."] = n.split(" ").reverse(); return names === "EPA" ? { literal: "EPA" } : { family, given }; });
+  const id = "R" + [...says].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 100000000, 7).toString().padStart(8, "2");
+  return { id, type: names === "EPA" ? "webpage" : "article-journal", title, author, ...(/^\d/.test(year) ? { issued: { "date-parts": [[Number(year)]] } } : year === "in press" ? { status: year } : {}) };
+};
+const citing = (says, more = {}) => {
+  const data = newCitation(says.split("; ").map((s) => { const itemData = paperOf(s); return { id: itemData.id, uris: [ITEM_URI + itemData.id], itemData }; }));
+  Object.assign(data.citationItems[0], more);
+  return data;
+};
+const PAGE_5 = { locator: "5", label: "page" };
+// What the citation shows when it is put at the end, and what the one at `at` shows after an edit.
+const added = (doc, says) => { doc.put(doc.citations.length, citing(says)); return doc.citations[doc.citations.length - 1].text; };
+const edited = (doc, formatter, at, says) => plainText(writeAlone(citing(says, PAGE_5), { ...doc, at, formatter }));
+
+test("two groups of papers that other names tell apart have a letter a each, and keep it", () => {
+  for (const [[one, other], shows] of [
+    [["Kim, Lee, Park", "Kim, Ng, Wu"], ["(Kim, Lee, et al., 2020a)", "(Kim, Lee, et al., 2020b)", "(Kim, Ng, et al., 2020a)", "(Kim, Ng, et al., 2020b)"]],
+    [["S. Kim", "J. Kim"], ["(S. Kim, 2020a)", "(S. Kim, 2020b)", "(J. Kim, 2020a)", "(J. Kim, 2020b)"]]]) {
+    const all = [one, one, other, other].map((names, k) => `${names} 2020 ${k % 2 ? "Beta" : "Alpha"}`);
+    const doc = withList(document(apa, ...all.map((says) => citing(says))));
+    assert.deepEqual(doc.citations.map((c) => c.text), shows);
+    assert.deepEqual(all.map((says) => added(doc, says)), shows);
+    assert.equal(edited(doc, apa, 2, all[2]), shows[2].replace(")", ", p. 5)"));
+    assert.equal(added(doc, `${other} 2020 Gamma`), shows[2].replace("0a", "0c"));
+  }
+  const doc = withList(document(apa, citing("Kim, Lee, Park 2020 Alpha"), citing("Kim, Lee, Park 2020 Beta"), citing("Kim, Ng, Wu 2020 Alpha")));
+  assert.equal(added(doc, "Kim, Ng, Wu 2020 Beta"), "(Kim, Ng, et al., 2020b)");         // the other one has none yet
+});
+
+test("no letter is one too, also behind n.d. and in press, and in a citation of several papers", () => {
+  for (const [names, year] of [["EPA", "n.d."], ["Roe", "in press"]]) {
+    const doc = document(apa);
+    const all = ["Alpha", "Beta", "Alpha", "Beta", "Gamma"].map((title) => added(doc, `${names} ${year} ${title}`));
+    assert.deepEqual(all, ["", "-b", "", "-b", "-c"].map((letter) => `(${names}, ${year}${letter})`));
+    assert.equal(edited(doc, apa, 0, `${names} ${year} Alpha`), `(${names}, ${year}, p. 5)`);
+    assert.equal(edited(doc, apa, 1, `${names} ${year} Beta`), `(${names}, ${year}-b, p. 5)`);
+  }
+  const doc = document(apa);
+  assert.deepEqual(["Choi 2010 Alpha; Kim 2020 Alpha", "Choi 2010 Beta", "Kim 2020 Beta", "Kim 2020 Alpha", "Choi 2010 Alpha; Kim 2020 Beta", "Choi 2010 Alpha"].map((says) => added(doc, says)),
+    ["(Choi, 2010; Kim, 2020)", "(Choi, 2010b)", "(Kim, 2020b)", "(Kim, 2020)", "(Choi, 2010; Kim, 2020b)", "(Choi, 2010)"]);
+  assert.equal(edited(doc, apa, 0, "Choi 2010 Alpha; Kim 2020 Alpha"), "(Choi, 2010, p. 5; Kim, 2020)");
+});
+
+test("a list with a full stop right behind the letter tells whose it is", () => {
+  const named = '<names variable="author"><name form="short" and="text"/></names><date variable="issued" prefix=", "><date-part name="year"/></date>';
+  const harvard = own(`<citation disambiguate-add-year-suffix="true"><layout prefix="(" suffix=")" delimiter="; ">${named}</layout></citation>`,
+    `<sort><key variable="title"/></sort><layout suffix=".">${named}<text variable="title" prefix=". "/></layout>`);
+  const [a, b, c] = ["Alpha", "Beta", "Gamma"].map((title) => `Kim, Lee 2020 ${title}`);
+  const doc = withList(document(harvard, citing(a), citing(b)));
+  assert.equal(doc.lists[0].text, "Kim and Lee, 2020a. Alpha.\nKim and Lee, 2020b. Beta.");
+  doc.citations.pop();                                 // b is only in the list now
+  assert.equal(added(doc, c), "(Kim and Lee, 2020c)");
+  doc.citations.shift();                               // and so is a
+  assert.deepEqual([added(doc, a), added(doc, b)], ["(Kim and Lee, 2020a)", "(Kim and Lee, 2020b)"]);
+});
+
+test("a style with labels: [KiLe20a]", () => {
+  const labels = own(`<citation disambiguate-add-year-suffix="true"><layout prefix="[" suffix="]" delimiter="; "><text variable="citation-label"/><text variable="locator" prefix=", p. "/></layout></citation>`,
+    '<sort><key variable="title"/></sort><layout><text variable="citation-label" prefix="[" suffix="] "/><text variable="title"/></layout>');
+  const [a, b, c] = ["Alpha", "Beta", "Gamma"].map((title) => `Kim, Lee 2020 ${title}`);
+  const doc = withList(document(labels, citing(a), citing(b)));
+  assert.equal(doc.shows(), "[KiLe20a] | [KiLe20b]");
+  assert.deepEqual([a, b, c, a].map((says) => added(doc, says)), ["[KiLe20a]", "[KiLe20b]", "[KiLe20c]", "[KiLe20a]"]);
+  assert.equal(edited(doc, labels, 1, b), "[KiLe20b, p. 5]");
+  doc.citations.splice(1, 1);
+  doc.citations = doc.citations.filter((x) => !x.text.includes("b"));
+  assert.equal(added(doc, b), "[KiLe20b]");            // from the list
+});
+
+test("a page that isn't printed, and is the paper's own number", () => {
+  for (const [formatter, suffix] of [nature, acs].flatMap((f) => [", Table 12", " (2019 edition)", ", Tables 3 and 12", " 12\u201314"].map((s) => [f, s]))) {
+    const doc = document(formatter, cite("Z"), cite("M"), cite("A", { locator: "3", label: "chapter", suffix }), cite("K"));
+    assert.ok(doc.citations[2].text.startsWith("3") && doc.citations[2].text.endsWith(suffix.slice(-3)), doc.citations[2].text);
+    assert.deepEqual([textOf(doc, formatter, "A"), textOf(doc, formatter, "B")], ["3", "5"], suffix);
+  }
+});
+
 test("ibid. is only for a paper cited right before, and that isn't known", () => {
   const ibid = own(`<citation><layout prefix="(" suffix=")" delimiter="; "><choose><if position="ibid"><text value="ibid."/></if><else><names variable="author"><name form="short"/></names>
     </else></choose></layout></citation>`, '<layout><text variable="title"/></layout>');

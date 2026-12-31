@@ -346,8 +346,8 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
   // citations are refreshed all the same.
   // No marker goes without a word: it becomes a citation, stays as text, or is named as `undone`.
   const told = (done, { left, inList, problem = "" }) => ({ done, left, undone: untold.splice(0), inList, ...(problem ? { problem } : {}) });
-  // `meanwhile`: what an Undo has brought back stays as it is.
-  async function readTyped({ markers: seen = [], strays = [], markerProblem: problem }, meanwhile = false) {
+  // `meanwhile`: what an Undo has brought back stays as it is. `known`: Florilegium's data of these papers, if it has been asked already.
+  async function readTyped({ markers: seen = [], strays = [], markerProblem: problem }, meanwhile = false, known = null) {
     const left = strays.filter((s) => !s.inList);
     const inList = [...seen, ...strays].filter((m) => m.inList).map((m) => m.text);
     const isBack = seen.map((m) => meanwhile && (m.back || m.isHalfway || m.twin === "undone"));
@@ -362,7 +362,7 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
       else if (!m) left.push({ text: seen[i].text, why: "a paper in it has no ID" });
     });
     let items = {};
-    if (markers.some(Boolean) && base) ({ items } = await fetchItems([...new Set(markers.flatMap((m) => (m ? m.papers.map((x) => x.id) : [])))]));
+    if (known) items = known; else if (markers.some(Boolean) && base) ({ items } = await fetchItems([...new Set(markers.flatMap((m) => (m ? m.papers.map((x) => x.id) : [])))]));
     const ready = [];
     markers.forEach((marker, index) => {
       if (!marker || seen[index].twin === "undone") return;
@@ -375,25 +375,28 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
     return { ready, left, undone, inList, items, problem };
   }
 
-  async function convertTyped(d, { ready, left, undone, items }, chosen, meanwhile) {
-    const formatter = await formatterFor(chosen);
-    const { notes } = formatter;
-    const seen = d.markers;
+  // The document with text markers as citations: {jobs: [{index, data}], one for each of `ready`, whole: all citations then, one of these with
+  // its place in `jobs` as `k`, inText: the markers that stay because the style puts citations in footnotes}.
+  function withTyped(d, { ready, items }, formatter) {
+    const seen = d.markers || [];
     Object.assign(addresses, d.extras.addresses);
-    const jobs = [];
-    for (const { index, marker } of ready) {
-      if (notes && seen[index].story === "text") {
-        left.push({ text: seen[index].text, why: "this style puts citations in footnotes" });
-        continue;
-      }
-      jobs.push({ index, data: fromMarker(marker, items, d.citations, addresses) });
-    }
-    // How they will look with all the others. The rest of the document follows with the refresh.
+    const [inText, can] = [true, false].map((is) => ready.filter(({ index }) => (formatter.notes && seen[index].story === "text") === is));
+    const jobs = can.map(({ index, marker }) => ({ index, data: fromMarker(marker, items, d.citations, addresses) }));
     const whole = d.citations.slice();
     jobs.forEach(({ index, data }, k) => {
-      const { text, story, noteIndex, before } = seen[index];
+      const { story, noteIndex, before } = seen[index];
       whole.splice(before + k, 0, { raw: citationCode(data), text: data.properties.plainCitation, story, noteIndex, k });
     });
+    return { jobs, whole, inText };
+  }
+
+  async function convertTyped(d, markers, chosen, meanwhile) {
+    const formatter = await formatterFor(chosen);
+    const { left, undone, items } = markers;
+    const seen = d.markers;
+    const { jobs, whole, inText } = withTyped(d, markers, formatter);
+    left.push(...inText.map(({ index }) => ({ text: seen[index].text, why: "this style puts citations in footnotes" })));
+    // How they will look with all the others. The rest of the document follows with the refresh.
     if (jobs.length) planRefresh({ citations: whole, lists: d.lists, formatter, library: items, listed: d.extras.listed }).citations.forEach((w) => {
       const { k } = whole[w.index];
       if (k !== undefined && w.runs) Object.assign(jobs[k], { data: w.data, runs: w.runs });
@@ -517,9 +520,10 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
     }
     const only = onlyInList(d.lists[0].raw, addToList([], papers, d.citations), d.citations);
     const cited = papers.filter((p) => !only.some((x) => x.id === p.id));
+    const later = cited.length > 0 && waits(d) && (await waitingIn(d) || { list: true }).list;        // the list may lack them yet
     await keep(d, { listed: addToList(d.extras.listed, papers.filter((p) => !cited.includes(p)), d.citations) });
     const alreadyCited = cited.map((p) => p.title || p.id);
-    return { ...(cited.length === papers.length && waits(d) ? { quiet: true } : await listAfter(d)), alreadyCited, later: waits(d) };
+    return { ...(cited.length === papers.length && waits(d) ? { quiet: true } : await listAfter(d)), alreadyCited, later };
   }
 
   async function changeStyle(name) {
@@ -665,11 +669,13 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
     }
     return { ...overviewOf(d, asked.known, ours), waiting: waits(d) ? await waitingIn(d) : null, took: Date.now() - start };
   }
-  // What an Update would write now: {citations: how many, list}, or null if that can't be told.
+  // What an Update would write now: {citations: how many, with the text markers that become some, list}, or null if that can't be told.
   async function waitingIn(d) {
     try {
-      const { citations, lists } = planRefresh({ citations: d.citations, lists: d.lists, formatter: await formatterFor(await styleOf(d)),
-        library: asked.known ? asked.known.items : {}, listed: d.extras.listed, ours });
+      const formatter = await formatterFor(await styleOf(d));
+      const { items = {} } = asked.known || {};
+      const { whole } = withTyped(d, await readTyped(d, false, asked.known && items), formatter);
+      const { citations, lists } = planRefresh({ citations: whole, lists: d.lists, formatter, library: items, listed: d.extras.listed, ours });
       return { citations: citations.filter((w) => w.runs).length, list: lists.some((l) => l.runs) };
     } catch { return null; }
   }
