@@ -990,3 +990,24 @@ test("While You Write: a marker in the list holds the list back; once it is gone
   await instant.pause();
   assert.match(list(), /^1\.\tBrown.*\r2\.\tAdams/);
 });
+
+test("While You Write: after a citation whose papers got the order of their letters, Undo goes back step by step", async () => {
+  const [X, Y] = ["Alpha", "Beta"].map((title, i) => ({ ...PAPERS[A], id: `RK2222222${i + 2}`, title }));
+  Object.assign(PAPERS, { [X.id]: X, [Y.id]: Y });
+  try {
+    word.paragraph("One . Two .");
+    word.cursor("One ");
+    await instant.set(true);
+    word.past = [];
+    await instant.during(() => session.insert([Y.id, X.id]));
+    assert.match(word.text(), /One \(Adams, 2020a, 2020b\)\./);
+    assert.deepEqual(parseCitation(cites()[0].code).data.citationItems.map((it) => it.itemData.title), ["Alpha", "Beta"]);
+    while (word.past.length) {
+      const steps = word.past.length;
+      word.undo();
+      await instant.pause();
+      assert.equal(word.past.length, steps - 1);
+    }
+    assert.match(word.text(), /^One \. Two \./);
+  } finally { delete PAPERS[X.id]; delete PAPERS[Y.id]; }
+});

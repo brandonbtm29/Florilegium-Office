@@ -86,6 +86,7 @@ export function changesOf(old, runs, known = null, { all = false } = {}) {
 
 // What some changes take in writes: a new text takes one for each piece in a format, and about as many for the formats.
 const MANY = 40;
+const LONG = 40;                                       // entries. Word for Windows took 14 seconds for four new texts in a list of 185, and 1.3 for all of it in one piece (2026-12-31)
 const writesOf = (changes) => changes.reduce((n, { number, runs, after = [], gone }) => (
   n + (number || gone ? 1 : 0) + [runs, ...after].reduce((k, line) => k + (line ? 2 * line.length : 0), 0)), 0);
 
@@ -100,7 +101,7 @@ export function createWritten() {
   return {
     // Gives each list that gets another text (`lists`: planRefresh's) its `changes`, or none if all of it has to be written, and `inPlace`:
     // whether to try that entry by entry. `texts`: the lists as they are; `whole`: write all of it; `thorough`: also if this session
-    // doesn't know how it was written. `isMany`: so much changes that the list in one piece is quicker (onepiece.js); `known`: how it was
+    // doesn't know how it was written. `isMany`: the list is so long, or so much changes, that it is quicker in one piece (onepiece.js); `known`: how it was
     // written, for that; `isTrusted`: no need to look at its layout afterwards. With `thorough`, a list that this session doesn't know gets `compare`:
     // given how it looks (looksOf), that gives it all this. Returns what to call with applyPlan's result.
     plan(texts, lists, { whole = false, thorough = false, restyle = false } = {}) {
@@ -108,7 +109,8 @@ export function createWritten() {
       const canChange = !whole && !restyle && misses < 2;
       const compare = (l, was, isRead = false) => {
         const changes = canChange && (isRead || !isOutdated) && (was || !thorough) ? changesOf(texts[l.index], l.runs, was) : null;
-        const isMany = refused < 2 && writesOf(changes || linesOf(l.runs).map((line) => ({ runs: line }))) >= MANY;
+        const lines = linesOf(l.runs);
+        const isMany = refused < 2 && (lines.length >= LONG || writesOf(changes || lines.map((line) => ({ runs: line }))) >= MANY);
         return { changes, isMany, known: was };
       };
       for (const l of lists) {

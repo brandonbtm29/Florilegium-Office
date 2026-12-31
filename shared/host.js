@@ -26,6 +26,8 @@ export function createHost({ windows, messageOf = (err) => (err && err.message) 
   let hasLeft = false;                                 // the job at work has closed our windows (`handOver`)
   let next = null;                                     // a click that came while another job ran, and must not be left out: {job, text}
   let isLast = false;                                  // the job at work is such a click itself: another one like it would do the same again
+  let isBehind = false;                                // no window may open while the job at work runs, so nothing says that it does
+  let later = null;                                    // the window that was asked for meanwhile: a function that opens it
   const known = new Set();                             // what the person was told already
 
   // `keep`: the job opened a window of its own.
@@ -61,17 +63,24 @@ export function createHost({ windows, messageOf = (err) => (err && err.message) 
 
   // Runs a button's job. A second click while it runs is left out: the first one does the same. With `always` it doesn't, and comes after it,
   // unless that one is an `always` job itself.
+  // A click while a `behind` job runs waits for its end too: nothing on the screen says why it does nothing. The last one counts.
   async function run(job, text = "Working…", { always = false, behind = false } = {}) {
-    if (busy && (!always || isLast)) return null;
+    if (busy && (isBehind ? behind : !always || isLast)) return null;
     clicked = Date.now();
     clicks += 1;
-    if (busy) { next = { job, text }; return null; }
+    if (busy) { next = { job, text }; later = null; return null; }
     busy = true;
     isLast = always;
+    isBehind = behind;
     hasLeft = false;
-    const result = await thenNext(await attempt(job, text, behind));
+    const first = await attempt(job, text, behind);
+    isBehind = false;
+    const result = await thenNext(first);
     busy = false;
     await finish(result);
+    const then = later;
+    later = null;
+    if (then && !windows.isOpen()) await then();       // an open one says what went wrong
     return result;
   }
 
@@ -99,12 +108,19 @@ export function createHost({ windows, messageOf = (err) => (err && err.message) 
     return null;
   }
 
+  // Closes our windows, and lets none open that was asked for and is still waiting for its data.
+  async function clear() {
+    asked += 1;
+    await windows.makeWay();
+  }
+
   // Opens a window; `data` may take a moment, and may fail. `view` may depend on it. Of two clicks in that moment the later one counts:
   // the window would start again with what was typed in it gone.
   async function open(view, data) {
-    if (busy) return;
+    if (busy && !isBehind) return;
     clicked = Date.now();
     clicks += 1;
+    if (busy) { later = () => open(view, data); next = null; return; }
     const mine = (asked += 1);
     let d;
     try { d = await data(); } catch (err) {
@@ -116,7 +132,7 @@ export function createHost({ windows, messageOf = (err) => (err && err.message) 
     await windows.show(typeof view === "function" ? view(d) : view, d);
   }
 
-  return { run, runFromWindow, handOver, open, tell: (text) => { progress = text; windows.tell(text); }, get busy() { return busy; }, get clicked() { return clicked; }, get clicks() { return clicks; } };
+  return { run, runFromWindow, handOver, clear, open, tell: (text) => { progress = text; windows.tell(text); }, get busy() { return busy; }, get clicked() { return clicked; }, get clicks() { return clicks; } };
 }
 
 // Opens a page of the web in the browser. Office on the web has no call of its own for that.

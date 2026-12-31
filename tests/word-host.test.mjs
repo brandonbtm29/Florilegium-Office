@@ -494,6 +494,49 @@ test("with the panel open but the keyboard in the text, a window that closes doe
   assert.equal(got, 0);
 });
 
+test("the citations panel, the first time it is shown: Word for Mac loses every window that is open then, so none is, however long that takes", async () => {
+  installPage("view");
+  const lost = () => office.windows.filter((w) => w.isLost && w.open).length;
+  // The button first of all, in a slow Word: nothing says "Working…".
+  office.panelTakes = 200;
+  globalThis.setTimeout = (f, ms) => quick(f, ms === 2500 ? 20 : ms);
+  try { await office.click("citationsPanel"); } finally { globalThis.setTimeout = quick; }
+  assert.deepEqual([office.opened, office.windows.length], [1, 0]);
+
+  // With a window open, or one that still waits for its data. Clicks on other buttons wait until the panel is there, and the last one counts.
+  for (const isOpen of [true, false]) {
+    await openWord();
+    office.panelTakes = 100;
+    if (isOpen) await office.click("insertCitation"); else office.buttons.insertCitation({ completed() {} });
+    const shown = office.click("citationsPanel");
+    await office.click("preferences");
+    await office.click("citationsPanel");              // a second click on the same button would close it again
+    await office.click("insertCitation");
+    await shown;
+    await moment();
+    assert.deepEqual([office.opened, lost(), office.window.view], [1, 0, "cite"], `${isOpen}`);
+    await office.window.press("insert", [A]);
+    await closing();
+    assert.deepEqual([word.text(), office.window], ["Carbon sorbs it1. Gels do too.\r\r", null]);
+  }
+  // A button that opens no window, and a Word that shows no panel: that is said, and no window comes in front of it.
+  await openWord();
+  office.panelTakes = 100;
+  flor.selected = [A];
+  let shown = office.click("citationsPanel");
+  await office.click("insertCitation");
+  await office.click("insertSelected");
+  await shown;
+  assert.deepEqual([word.text(), office.window], ["Carbon sorbs it1. Gels do too.\r\r", null]);
+  await openWord();
+  globalThis.Office.addin.showAsTaskpane = async () => { await new Promise((resolve) => { quick(resolve, 50); }); throw new Error("no panel here"); };
+  shown = office.click("citationsPanel");
+  await office.click("insertCitation");
+  await shown;
+  await moment();
+  assert.match(problemOf(office.window), /no panel here/);
+});
+
 test("the citations panel takes the keyboard when it opens: the text gets it back, unless the person does something first", async () => {
   const page = installPage("view");
   let got = 0;
@@ -506,8 +549,9 @@ test("the citations panel takes the keyboard when it opens: the text gets it bac
     try { await office.click("citationsPanel"); await then(); } finally { globalThis.setTimeout = quick; }
     ring();
     await moment();
-    await office.click("citationsPanel");
-    return got;
+    const times = got;
+    await office.click("citationsPanel");              // a window that is open closes first, and the text gets the keyboard from that
+    return times;
   };
   assert.equal(await open(async () => {}), 1);
   assert.equal(await open(async () => { page.tell("keydown"); }), 0);
@@ -974,7 +1018,7 @@ test("Cite takes long in a long document: the second time the window asks whethe
     assert.equal(await cite(B, "Water", { isSlow: false }), null);
     const w = await cite(B, "ice");
     assert.deepEqual([w.view, w.data.offer.title, w.data.lines], ["report", "Citing takes long in this document", []]);
-    assert.match(w.data.offer.text, /^Florilegium last worked for \d+ seconds on all the numbers.*in the list\. You can/);
+    assert.match(w.data.offer.text, /^Florilegium last worked for \d+ seconds on all the citations.*in the list\. You can/);
     await w.press("takeOffer", choice);
     assert.deepEqual([office.window, await setting()], [null, is], choice);
     assert.equal(await cite(B, "Gels do"), null, "asked once");
@@ -986,6 +1030,24 @@ test("Cite takes long in a long document: the second time the window asks whethe
   await start(10);
   assert.equal(await cite(B, "sorbs it"), null);
   assert.equal(await cite(B, "ice"), null, "not such a long document");
+});
+
+test("Cite takes long because putting the citation in takes long: that wait counts too", async () => {
+  await longDocument(20);
+  const { now } = Date;
+  const asked = [];
+  for (const after of ["sorbs it", "Water"]) {
+    const { length } = word.fields;
+    let late = 0;
+    word.beforeSync = () => { if (word.fields.length <= length) late = Math.min(late + 500, 6000); };          // as long as it isn't there yet
+    Date.now = () => now() + late;
+    flor.selected = [B];
+    word.cursor(after);
+    try { await office.click("insertSelected"); } finally { Date.now = now; word.beforeSync = null; }
+    assert.ok(late > 1000);
+    asked.push(Boolean(office.window));
+  }
+  assert.deepEqual(asked, [false, true]);
 });
 
 test("the question isn't lost: with Update and Save clicked meanwhile, that window is about saving, and the next slow Cite asks", async () => {

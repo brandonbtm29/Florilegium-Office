@@ -2,6 +2,7 @@
 // Florilegium use, so all three print the same. (shared/cite.js formats single entries, for PowerPoint.)
 
 import CSL from "../vendor/citeproc.js?v=0.8.0";
+import { inOrder } from "./shown.js?v=0.8.0";
 
 // Zotero and Florilegium print the first word after a colon in capitals for APA ("Covalent networks: A review").
 const upperSubtitles = (id) => /^(apa|american-psychological-association)/i.test(String(id || "").split("/").pop());
@@ -19,6 +20,42 @@ const open = (html) => (/[\ufdd0-\ufdd9]/.test(html) && !html.replace(/&#?\w+;/g
 const MARK = 1e6;
 const { format: letter } = CSL.Util.Suffixator.prototype;
 CSL.Util.Suffixator.prototype.format = function format(n) { return n >= MARK ? String.fromCharCode(0xe000 + (n - MARK) / 2) : letter.call(this, n); };
+
+// A paper as a citation prints it, without the letter behind the year. More names or a first name may tell two groups of "Kim et al., 2020" apart, and each has
+// a letter a then.
+function withoutLetter(engine, id) {
+  const text = CSL.getAmbiguousCite.call(engine, engine.refetchItem(id), { ...engine.registry.registry[id].disambig, year_suffix: false });
+  engine.tmp.disambig_request = false;
+  return text;
+}
+
+// Styles sort a citation by author and date. Papers that are equal in both stand in the order they were picked, so APA prints "(Kim, 2020b, 2020a)" when b was
+// picked first. Here they stand as their letters do. Returns the places in `citationItems` in that order, or null if nothing changes, and puts
+// `sortedItems` in it too. `cited`: a citation of citeproc's, with the place of each item as `at`. A style that doesn't sort, or a person who has put them
+// in order, wants them as they are; and words in front of or behind a paper may be about its place.
+// From the eleventh paper of an author on, citeproc-js has an order of its own.
+function inLetterOrder({ sortedItems, properties }, engine) {
+  const { opt, registry: { registry } } = engine;
+  const groups = new Map();
+  if (properties.unsorted || !opt.sort_citations || sortedItems.length > 10) return null;
+  sortedItems.forEach(([paper, item], k) => {
+    const { disambig: { year_suffix: suffix } } = registry[item.id];
+    if (suffix === false || item["author-only"] === false) return;    // without its year (shown.js) it has no letter
+    const key = JSON.stringify([withoutLetter(engine, item.id), CSL.getSortKeys.call(engine, paper, "citation_sort")]);
+    groups.set(key, [...(groups.get(key) || []), { k, all: sortedItems[k], item, suffix }]);
+  });
+  const order = sortedItems.map((_, k) => k);
+  let isOther = false;
+  for (const group of groups.values()) {
+    const isBare = ({ item }) => !item.prefix && !item.suffix && item["author-only"] === undefined &&
+      Boolean(item["suppress-author"]) === Boolean(group[0].item["suppress-author"]);
+    const sorted = group.slice().sort((a, b) => a.suffix - b.suffix);
+    if (sorted.every((x, i) => x === group[i]) || !group.every(isBare)) continue;
+    isOther = true;
+    group.forEach(({ k, item }, i) => { order[item.at] = sorted[i].item.at; sortedItems[k] = sorted[i].all; });
+  }
+  return isOther ? order : null;
+}
 
 // One formatter per style. `style`: {id, xml}; `locales`: language -> locale XML (en-US must be there, it is the
 // fallback); `lang` prints in another language than the style's own.
@@ -38,11 +75,16 @@ export function makeDocumentFormatter(style, { locales = {}, lang = null } = {})
   }
 
   // `citations` in document order: [{citationItems: [{id, locator, label, prefix, suffix, "suppress-author"}], noteIndex,
-  // unsorted}]; `data`: id -> CSL-JSON; `uncited`: ids the list shows too. Returns {citations: [html], open: [the same with a "#" for each
-  // number, or null], list: null (the style has none) or {entries: [{id, html}], indent, firstLine, lineSpacing, spaceAfter} in points}.
-  function format(...what) {
-    const { engine, texts } = print(...what);
-    return { citations: texts.map(usual), open: texts.map(open), list: list(engine) };
+  // unsorted, keepsOrder: it isn't printed by this, so its papers may stand as they are}]; `data`: id -> CSL-JSON; `uncited`: ids the list shows too. Returns {citations: [html], open: [the same with a "#" for each
+  // number, or null], orders: [the order its papers are printed in, for one that should have another than it has (inLetterOrder), or null],
+  // list: null (the style has none) or {entries: [{id, html}], indent, firstLine, lineSpacing, spaceAfter} in points}.
+  function format(citations, ...more) {
+    let { engine, texts } = print(citations, ...more);
+    const orders = hasLetters ? engine.registry.citationreg.citationByIndex.map((c, i) => (citations[i].keepsOrder ? null : inLetterOrder(c, engine))) : [];
+    if (orders.some(Boolean)) {
+      ({ engine, texts } = print(citations.map((c, i) => inOrder(c, orders[i])), ...more));
+    }
+    return { citations: texts.map(usual), open: texts.map(open), orders, list: list(engine) };
   }
 
   function print(citations, data, uncited = [], asGiven = false) {
@@ -50,7 +92,7 @@ export function makeDocumentFormatter(style, { locales = {}, lang = null } = {})
     for (const [id, d] of Object.entries(data)) items[id] = { ...d, id };
     const clusters = citations.map((c, i) => ({
       citationID: "c" + i,
-      citationItems: c.citationItems.map((it) => ({ ...it })),
+      citationItems: c.citationItems.map((it, at) => ({ ...it, at })),
       properties: { noteIndex: c.noteIndex || 0, ...(c.unsorted ? { unsorted: true } : {}) },
     }));
     const engine = start(items, asGiven);
@@ -92,30 +134,26 @@ export function makeDocumentFormatter(style, { locales = {}, lang = null } = {})
       const { citations: [, html], open: [, isOpen] } = format([{ citationItems: order.map((id) => ({ id })) }, citation], items, [], true);
       return { html, open: isOpen };
     },
-    // The citation `i` of `citations`, with other letters behind the years ("2020a") than an Update would give: html. `choose(made)` says which:
+    // The citation `i` of `citations`, with other letters behind the years ("2020a") than an Update would give: {html, order: as in `orders`}. `choose(made)` says which:
     // Map of ID -> 1 for a, 0 for none. `made`: {ids: the papers of citation `i`, mates(id): the papers that differ only by such letters, itself
     // among them, cite(k, structure): citation k with a mark for each paper's letter, {html, ids: whose mark each is}, entries(ids): the list with marks for
     // these papers, isRanged: it prints "2020a–c"}. `structure`: see `structures`.
     withLetters(citations, i, data, uncited, choose) {
       const { engine: made, texts } = print(citations, data, uncited);
-      if (!hasLetters) return usual(texts[i]);
+      if (!hasLetters) return { html: usual(texts[i]), order: null };
       const { registry, ambigcites, citationreg: { citationByIndex: cited } } = made.registry;
       const idsOf = (k) => [...new Set(cited[k].sortedItems.map(([, item]) => String(item.id)))];
-      // More names or a first name may tell two groups of "Kim et al., 2020" apart, and each has a letter a then.
       const bare = new Map();
-      const withoutLetter = (id) => {
-        if (!bare.has(id)) bare.set(id, CSL.getAmbiguousCite.call(made, made.refetchItem(id), { ...registry[id].disambig, year_suffix: false }));
-        made.tmp.disambig_request = false;
-        return bare.get(id);
-      };
+      const bareOf = (id) => { if (!bare.has(id)) bare.set(id, withoutLetter(made, id)); return bare.get(id); };
       const letters = choose({ ids: idsOf(i), isRanged,
-        mates: (id) => ambigcites[registry[id].ambig].filter((x) => withoutLetter(x) === withoutLetter(id)),
+        mates: (id) => ambigcites[registry[id].ambig].filter((x) => bareOf(x) === bareOf(id)),
         cite: (k, structure) => ({ html: withMarks(made, idsOf(k), () => cluster(made, k, structure)), ids: idsOf(k) }),
         entries: (ids) => withMarks(made, ids, () => (list(made) || { entries: [] }).entries) });
       for (const [id, n] of letters) registry[id].disambig.year_suffix = n ? String(n - 1) : false;
       // "2020a, b" has no place for a paper without a letter.
       const isPlain = idsOf(i).some((id) => letters.get(id) === 0);
-      return usual(cluster(made, i, isPlain ? structures[structures.length - 1] : structures[0]));
+      const order = inLetterOrder(cited[i], made);
+      return { html: usual(cluster(made, i, isPlain ? structures[structures.length - 1] : structures[0])), order };
     },
     // One citation by itself with such marks, as `cite` gives it.
     marked(citation, data, structure) {

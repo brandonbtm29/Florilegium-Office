@@ -2,7 +2,7 @@
 // here (session.js), and what the person has to see comes in a small window (shared/window.js).
 import { findFlorilegium } from "../shared/connection.js?v=0.8.0";
 import { createWindows } from "../shared/dialog.js?v=0.8.0";
-import { createHost, goToFlorilegium } from "../shared/host.js?v=0.8.0";
+import { createHost, goToFlorilegium, openPage } from "../shared/host.js?v=0.8.0";
 import { library } from "../shared/library.js?v=0.8.0";
 import { connectRibbon } from "../shared/ribbon.js?v=0.8.0";
 import { ADDIN_VERSION } from "../shared/version.js?v=0.8.0";

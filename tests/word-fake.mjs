@@ -35,7 +35,7 @@ export class FakeWord {
     this.refuseOutline = false;                        // hook: Word doesn't tell which paragraphs are headings
     this.refuseSearch = false;                         // hook: Word doesn't search
     this.refuseXml = false;                            // hook: Word doesn't give a range as XML
-    this.badXml = null;                                // hook: what goes wrong when it takes one back ("line", "lost", "text", "look", "error"), or what it gives ("unstyled")
+    this.badXml = null;                                // hook: what goes wrong when it takes one back ("line", "lost", "text", "look", "error", "accepted": the tracked changes), or what it gives ("unstyled")
     this.pieces = 0;                                   // how often it did
     this.refuseUnlink = null;                          // hook: a field stays one ("quietly", or an error's message)
     this.equation = "\u222b";                          // stands for an equation (Word for Mac 16.121): what is typed right behind it
@@ -47,6 +47,7 @@ export class FakeWord {
     this.hung = "";                                    // why Word never answers again
     this.tellsCodes = false;                           // hook: a range's text has the codes of the fields in it
     this.past = null;                                  // [] to be able to undo: the document before each change
+    this.next = [];                                    // and what was undone, for redo
     this.keepsMark = true;                             // as seen in Word for Mac 16.121 (Dec 2026): a paragraph mark at the
   }                                                    // end of a range stays when its text is replaced or added to
 
@@ -99,15 +100,18 @@ export class FakeWord {
   onActivate = () => {};
   get stories() { return [this.body, ...this.notes.Footnote.concat(this.notes.Endnote).map((n) => n.story)]; }
   // Every write is a step of its own for Undo, as in Word: Office.js can't join them.
-  keep() { if (this.past) this.past.push(this.stories.map((story) => ({ story, nodes: story.nodes.map((n) => [n, { ...n }, n.f && n.f.code]) }))); }
-  undo(times = 1) {
+  keep() { if (this.past) { this.past.push(this.asItIs()); this.next = []; } }
+  asItIs() { return this.stories.map((story) => ({ story, nodes: story.nodes.map((n) => [n, { ...n }, n.f && n.f.code]) })); }
+  undo(times = 1, [from, to] = [this.past, this.next]) {
     for (let i = 0; i < times; i += 1) {
-      for (const { story, nodes } of this.past.pop()) {
+      to.push(this.asItIs());
+      for (const { story, nodes } of from.pop()) {
         story.nodes = nodes.map(([n]) => n);
         nodes.forEach(([n, was, code]) => { Object.assign(n, was); if (n.f) n.f.code = code; });
       }
     }
   }
+  redo(times = 1) { this.undo(Math.min(times, this.next.length), [this.next, this.past]); }
   get fields() { return [...this.body.fields(), ...this.notes.Footnote.concat(this.notes.Endnote).flatMap((n) => n.story.fields())]; }
   text(story = this.body) { return story.text(0, story.nodes.length); }
   // Puts the cursor behind `after`, or selects `selected`.
@@ -289,6 +293,7 @@ class DocumentP extends P {
     });
   }
   undo(times) { this.context.queue.push(() => { if (!this.real.past) throw new Error("the test keeps no steps: word.past = []"); this.real.undo(times); }); }
+  redo(times) { this.context.queue.push(() => { this.real.redo(times); }); }
   getSelection() { return new RangeP(this.context, () => this.context.word.selection); }
   getParagraphByUniqueLocalId(id) {
     return new ParagraphP(this.context, () => {
@@ -467,7 +472,7 @@ class RangeP extends P {
     throw new Error(`can't load ${name}`);
   }
   letters(keep = () => true) { const { story, a, b } = this.real; return story.nodes.slice(story.at(a), story.at(b)).filter((n) => n.t === "ch" && keep(n)).map((n) => n.c).join(""); }
-  // Without what Track Changes has deleted (a letter with `gone`).
+  // Without what Track Changes has deleted (a letter with `gone`; one it has put in has `isNew`).
   getReviewedText(version) {
     if (!["Current", "Original"].includes(version)) throw new Error("InvalidArgument");
     if (version === "Original") this.context.word.hang("the original text, with a form field in the document (a crash)");
@@ -589,6 +594,7 @@ class RangeP extends P {
       if (word.badXml === "error") throw Object.assign(new Error("GeneralException"), { code: "GeneralException" });
       word.pieces += 1;
       const nodes = nodesOf(word.badXml === "text" ? xml.replace("Journal", "Jornal") : xml, Boolean(last && last.c === "\r") || word.badXml === "line");
+      if (word.badXml === "accepted") nodes.forEach((n) => { delete n.isNew; });
       if (word.badXml === "look") nodes.forEach((n) => { if (n.own) n.own = { leftIndent: 0, firstLineIndent: 0 }; });
       story.nodes.splice(i, j - i, ...old.filter((n) => n.t === "a"), ...nodes);
       story.nodes.splice(story.at(b), 1);
@@ -634,7 +640,7 @@ class RangeP extends P {
   }
 }
 
-export const LAYOUT = { leftIndent: 0, firstLineIndent: 0, lineSpacing: 12, spaceAfter: 0 };
+export const LAYOUT = { leftIndent: 0, firstLineIndent: 0, lineSpacing: 12, spaceAfter: 0, spaceBefore: 0, rightIndent: 0 };
 class ParagraphP extends P {
   get style() { return this.loaded("style"); }
   set style(v) {
@@ -763,8 +769,9 @@ function packageOf(story, i, j) {
     `${f.smallCaps ? "<w:smallCaps/>" : ""}<w:color w:val="000000"/><w:sz w:val="24"/>${f.highlight ? '<w:highlight w:val="yellow"/>' : ""}${f.underline && f.underline !== "None" ? '<w:u w:val="single"/>' : ""}` +
     `${f.superscript ? '<w:vertAlign w:val="superscript"/>' : f.subscript ? '<w:vertAlign w:val="subscript"/>' : ""}<w:lang w:val="en-US"/></w:rPr>`;
   const twips = (n) => Math.round(20 * n);
-  const own = (o = {}) => (o.spaceAfter !== undefined || o.lineSpacing !== undefined ? `<w:spacing${o.spaceAfter !== undefined ? ` w:after="${twips(o.spaceAfter)}"` : ""}${o.lineSpacing !== undefined ? ` w:line="${twips(o.lineSpacing)}"` : ""}/>` : "") +
-    (o.leftIndent !== undefined || o.firstLineIndent !== undefined ? `<w:ind${o.leftIndent !== undefined ? ` w:left="${twips(o.leftIndent)}"` : ""}${o.firstLineIndent !== undefined ? (o.firstLineIndent < 0 ? ` w:hanging="${twips(-o.firstLineIndent)}"` : ` w:firstLine="${twips(o.firstLineIndent)}"`) : ""}/>` : "");
+  const some = (o, tag, names) => { const all = names.flatMap(([k, at]) => (o[k] === undefined ? [] : [` w:${o[k] < 0 ? "hanging" : at}="${twips(Math.abs(o[k]))}"`])); return all.length ? `<w:${tag}${all.join("")}/>` : ""; };
+  const own = (o = {}) => some(o, "spacing", [["spaceBefore", "before"], ["spaceAfter", "after"], ["lineSpacing", "line"]]) +
+    some(o, "ind", [["leftIndent", "left"], ["rightIndent", "right"], ["firstLineIndent", "firstLine"]]);
   const open = (mark, k) => `<w:p w14:paraId="0000000${k}" w14:textId="77777777" w:rsidR="00AB12CD"><w:pPr>${mark.style ? `<w:pStyle w:val="${idOfStyle(mark.style)}"/>` : ""}<w:tabs><w:tab w:val="left" w:pos="360"/></w:tabs>${own(mark.own)}<w:rPr><w:sz w:val="24"/></w:rPr></w:pPr>`;
   let out = "";
   let p = "";
@@ -776,7 +783,8 @@ function packageOf(story, i, j) {
     if (n.t !== "ch") { p += n.t === "note" ? '<w:r><w:footnoteReference w:id="1"/></w:r>' : `<w:r><w:fldChar w:fldCharType="${n.t === "sep" ? "separate" : n.t}"/></w:r>`; continue; }
     if (n.c === "\r") { out += `${open(n, count += 1)}${p}</w:p>`; p = ""; last = at; continue; }
     const piece = `<w:r w:rsidRPr="00CD34EF">${props(n.fmt || {})}${n.c === "\t" ? "<w:tab/>" : `<w:t xml:space="preserve">${xml(n.c)}</w:t>`}</w:r>`;
-    p += n.gone ? `<w:del w:id="1" w:author="x">${piece.replace(/w:t\b/g, "w:delText")}</w:del>` : `${p ? "" : '<w:proofErr w:type="spellStart"/>'}${piece}`;
+    p += n.gone ? `<w:del w:id="1" w:author="x">${piece.replace(/w:t\b/g, "w:delText")}</w:del>` : n.isNew ? `<w:ins w:id="2" w:author="x">${piece}</w:ins>`
+      : `${p ? "" : '<w:proofErr w:type="spellStart"/>'}${piece}`;
   }
   // The last paragraph without its mark comes without a style (Word for Mac 16.121).
   if (p || last === null) out += `${open({}, count + 1)}${p}</w:p>`;
@@ -793,14 +801,17 @@ function nodesOf(text, hasMark) {
     const value = (rx) => { const m = rx.exec(props); return m ? Number(m[1]) / 20 : undefined; };
     const [hanging, first] = [value(/w:hanging="(\d+)"/), value(/w:firstLine="(\d+)"/)];
     const own = Object.fromEntries(Object.entries({ leftIndent: value(/w:left="(\d+)"/), firstLineIndent: hanging !== undefined ? -hanging : first,
-      lineSpacing: value(/w:line="(\d+)"/), spaceAfter: value(/w:after="(\d+)"/) }).filter(([, v]) => v !== undefined));
+      lineSpacing: value(/w:line="(\d+)"/), spaceAfter: value(/w:after="(\d+)"/),
+      spaceBefore: value(/w:before="(\d+)"/), rightIndent: value(/w:right="(\d+)"/) }).filter(([, v]) => v !== undefined));
     const style = styleOfId((/<w:pStyle w:val="([^"]+)"/.exec(props) || [])[1] || "Normal");
-    for (const [run] of p.replace(/<w:pPr>[\s\S]*?<\/w:pPr>/, "").matchAll(/<w:r[ >][\s\S]*?<\/w:r>/g)) {
+    let how = {};                                      // tracked changes: letters put in, and letters deleted
+    for (const [run, end, tag] of p.replace(/<w:pPr>[\s\S]*?<\/w:pPr>/, "").matchAll(/<(\/?)w:(ins|del)\b[^>]*>|<w:r[ >][\s\S]*?<\/w:r>/g)) {
+      if (tag) { how = end ? {} : { [tag === "ins" ? "isNew" : "gone"]: true }; continue; }
       const has = (rx) => rx.test(run);
       const fmt = { ...(has(/<w:i\/>/) ? { italic: true } : {}), ...(has(/<w:b\/>/) ? { bold: true } : {}), ...(has(/"superscript"/) ? { superscript: true } : {}),
         ...(has(/"subscript"/) ? { subscript: true } : {}), ...(has(/<w:smallCaps\/>/) ? { smallCaps: true } : {}), ...(has(/<w:u /) ? { underline: "Single" } : {}),
         ...(has(/<w:highlight /) ? { highlight: true } : {}) };
-      for (const m of run.matchAll(/<w:t(?: [^>]*)?>([^<]*)<|<w:tab\/>/g)) nodes.push(...chars(m[1] === undefined ? "\t" : unxml(m[1]), fmt));
+      for (const m of run.matchAll(/<w:(?:t|delText)(?: [^>]*)?>([^<]*)<|<w:tab\/>/g)) nodes.push(...chars(m[1] === undefined ? "\t" : unxml(m[1]), fmt).map((n) => ({ ...n, ...how })));
     }
     if (k < all.length - 1 || hasMark) nodes.push({ t: "ch", c: "\r", style, own });
   });

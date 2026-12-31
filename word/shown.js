@@ -14,6 +14,8 @@ const YEAR = 9999;                                     // no paper has it, so it
 export const NO_YEAR = "no-year:";                     // in front of the ID of a paper that is printed without it
 const withoutYear = (item) => item["author-only"] === false;
 export const leavesOutYear = (data) => data.citationItems.some(withoutYear);
+// A citation with its papers in another order: `order`: their places now, or null for the one it has (inLetterOrder in cite.js).
+export const inOrder = (citation, order) => (order ? { ...citation, citationItems: order.map((k) => citation.citationItems[k]) } : citation);
 
 // Marks a citation's papers as cited without the year, or with it again. `data`: parsed (zotero.js).
 export function leaveOutYear(data, yes = true, which = data.citationItems.map((_, k) => k)) {

@@ -382,8 +382,21 @@ const collapsing = (how, delimiter = ",") => own(`<citation disambiguate-add-yea
 
 test("an edit takes no paper's letter away: papers that change places, one that is taken out, one that leaves out its year", () => {
   let doc = document(apa, citing(`${LA}; ${LB}`));
-  assert.equal(change(doc, apa, 0, `${LB}; ${LA}`, PAGE_5), "(Lo, 2020b, p. 5, 2020a)");
+  assert.equal(change(doc, apa, 0, `${LB}; ${LA}`, PAGE_5), "(Lo, 2020a, 2020b, p. 5)");
+  assert.equal(added(doc, `${LB}; ${LA}`), "(Lo, 2020a, 2020b)");
+  assert.deepEqual(parseCitation(doc.citations[1].raw).data.citationItems.map((it) => it.itemData.title), ["Alpha", "Beta"]);       // and Zotero prints it so
   assert.equal(added(doc, LB), "(Lo, 2020b)");
+  // Beside one without its year, by other people or the same: the letters are read as the citation has them.
+  for (const [last, text] of [[TA, "(Lo, 2020a, 2020b; Tan)"], [LC, null]]) {
+    const two = citing(`${LB}; ${LA}; ${last}`);
+    two.citationItems[2]["author-only"] = false;
+    doc = document(apa, two);
+    if (text) assert.equal(doc.shows(), text);
+    assert.deepEqual([added(doc, LB), added(doc, LA)], ["(Lo, 2020b)", "(Lo, 2020a)"]);
+    doc = document(apa, citing(`${LA}; ${LB}`));
+    assert.equal(change(doc, apa, 0, `${LB}; ${LA}; ${last}`, {}, {}, { "author-only": false }).includes("2020a, 2020b"), true);
+    assert.deepEqual(parseCitation(doc.citations[0].raw).data.citationItems.map((it) => it.itemData.title).slice(0, 2), ["Alpha", "Beta"]);
+  }
 
   doc = document(apa, citing(LA));
   assert.deepEqual([`${BA}; ${LB}`, BB].map((says) => added(doc, says)), ["(Berg, 2020; Lo, 2020b)", "(Berg, 2020b)"]);

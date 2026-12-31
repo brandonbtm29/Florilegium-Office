@@ -67,8 +67,8 @@ function told(r) {
 let isOffered = false;
 function offerFor({ ms, isOn }) {
   return { title: "Citing takes long in this document",
-    text: `Florilegium last worked for ${Math.round(ms / 1000)} seconds on all the numbers and the reference list. With "Number as you go", Cite only puts in the new ` +
-      `citation with the next free number. Click Update when you want the numbers in order and the new papers in the list${isOn ? "; text markers you type wait for it too" : ""}. ` +
+    text: `Florilegium last worked for ${Math.round(ms / 1000)} seconds on all the citations and the reference list. With "Number as you go", Cite only puts in the new ` +
+      `citation. Click Update when you want the numbers, or the letters of a year, in order and the new papers in the list${isOn ? "; text markers you type wait for it too" : ""}. ` +
       "You can change this in More > Settings.",
     choices: [{ value: "never", text: "Don't ask again" }, { value: "", text: "Not now" }, { value: "off", text: "Number as you go", isMain: true }] };
 }
@@ -311,9 +311,11 @@ async function panelIs(isOpen) {
   }
 }
 let hiddenAtStart = Promise.resolve();
+// With our windows closed, and none until it is done (`behind`), however long Word takes: it can't close them afterwards (shared/dialog.js).
 async function togglePanel() {
   const { addin } = Office;
   if (!addin || !addin.showAsTaskpane) throw new Error("This Word can't show the citations panel. It needs Microsoft 365 or Word 2021 or later.");
+  await host.clear();
   await hiddenAtStart;
   const isOpen = !(panel && panel.isOpen);
   await (isOpen ? addin.showAsTaskpane() : addin.hide());
@@ -357,7 +359,7 @@ connectRibbon({
   unformatAll: () => host.run(unformat(false), "Turning citations into text…"),
   unformatOne: () => host.run(unformat(true), "Turning the citation into text…"),
   preferences: () => host.open("preferences", preferences),
-  citationsPanel: () => host.run(togglePanel),
+  citationsPanel: () => host.run(togglePanel, "", { behind: true }),
   help: () => openPage(README),
   // Buttons of the tab before 0.8.0, for a computer that still has the old manifest.
   ...{

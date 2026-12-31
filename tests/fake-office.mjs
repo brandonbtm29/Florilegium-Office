@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 export function installOffice({ platform = "Mac" } = {}) {
-  const fake = { buttons: {}, windows: [], opened: 0, hidden: 0, links: [], refuse: 0, closedLate: false, loads: 0, startup: "None", startups: [],
+  const fake = { buttons: {}, windows: [], opened: 0, hidden: 0, links: [], refuse: 0, closedLate: false, panelTakes: 0, startup: "None", startups: [],
     seen: () => {} };                                  // tells who listens that the page is shown or hidden; the person can do both
   // One list of listeners for all windows, as in Office's own script (word-mac-16.00.debug.js, December 2026): what comes while
   // nobody listens waits, and a "closed" event takes the listeners away once they have heard it.
@@ -25,7 +25,14 @@ export function installOffice({ platform = "Mac" } = {}) {
     EventType: { ...(old.EventType || {}), DialogMessageReceived: "message", DialogEventReceived: "event", DialogParentMessageReceived: "parent" },
     onReady: (f) => { if (f) f({}); return Promise.resolve({}); },
     actions: { associate: (name, run) => { fake.buttons[name] = run; } },
-    addin: { hide: async () => { fake.hidden += 1; fake.seen("Hidden"); }, showAsTaskpane: async () => { fake.opened += 1; fake.seen("Taskpane"); },
+    addin: { hide: async () => { fake.hidden += 1; fake.seen("Hidden"); }, 
+      showAsTaskpane: async () => {
+        if (fake.panelTakes) await new Promise((resolve) => { setTimeout(resolve, fake.panelTakes); });
+        // The first time in a document, Word for Mac loses the windows that are open then: none of them can be closed or heard any more (2026-12-31).
+        if (!fake.opened) fake.windows.forEach((w) => { w.isLost = true; });
+        fake.opened += 1;
+        fake.seen("Taskpane");
+      },
       onVisibilityModeChanged: async (f) => { fake.seen = (visibilityMode) => f({ visibilityMode }); return async () => {}; },
       getStartupBehavior: async () => fake.startup, setStartupBehavior: async (how) => { fake.startup = how; fake.startups.push(how); } },
     context: { ...(old.context || {}), diagnostics: { host: "Test", platform, version: "1" }, requirements: { isSetSupported: (set, v) => (
@@ -37,10 +44,10 @@ export function installOffice({ platform = "Mac" } = {}) {
           done({ status: "failed", error: { code: 12007, message: "already opened" } });
           return;
         }
-        const say = (m) => (w.open ? fire("message", { message: JSON.stringify(m) }) : null);
+        const say = (m) => (w.open && !w.isLost ? fire("message", { message: JSON.stringify(m) }) : null);
         const last = (type) => w.got.filter((m) => m.type === type).pop();
         // Like shared/window.js: it says "ready" until it is shown something.
-        const knock = () => { w.isLoaded = true; if (w.open && !last("show")) { say({ type: "ready" }); setTimeout(knock, 3); } };
+        const knock = () => { if (w.open && !last("show")) { say({ type: "ready" }); setTimeout(knock, 3); } };
         const w = { url, options, open: true, got: [], say,
           closedByPerson: () => { w.open = false; fire("event", { error: 12006 }); },
           press: (name, ...args) => say({ type: "call", id: w.got.length + 100, name, args }),
@@ -60,13 +67,13 @@ export function installOffice({ platform = "Mac" } = {}) {
           messageChild: (s) => w.got.push(JSON.parse(s)),
           close: () => {
             if (!w.open) throw new Error("closed already");
-            forget();
-            if (!w.isLoaded) return;                   // Word for Mac leaves it open then, and nobody hears of it anymore (2026-12-31)
+            if (w.isLost) return;
             w.open = false;
+            forget();
             if (fake.closedLate) setTimeout(() => fire("event", { error: 12006 }), fake.closedLate);
           },
         } });
-        if (fake.loads) setTimeout(knock, fake.loads); else knock();      // `loads`: the ms its page takes
+        knock();
       },
     } },
   };

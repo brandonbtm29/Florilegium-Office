@@ -28,11 +28,13 @@ const same = (a, b) => a.cites === b.cites && [...a.markers].sort().join("\n") =
 // What is in the first list and not in the second one, one for one.
 const without = (list, others) => { const rest = [...others]; return list.filter((x) => { const i = rest.indexOf(x); if (i >= 0) rest.splice(i, 1); return i < 0; }); };
 
-// Without what an update writes itself: Undo of that is no change.
+// Without what an update writes itself: Undo of that is no change. It also puts papers of one author and year in another order (inLetterOrder in cite.js).
 const HOW = ["locator", "label", "prefix", "suffix", "suppress-author", "author-only"];
 function cited(raw) {
   const { data, problem } = parseCitation(raw);
-  return problem ? raw : JSON.stringify(data.citationItems.map((it) => [it.uris[0] || it.id, ...HOW.map((k) => it[k])]));
+  if (problem) return raw;
+  const papers = data.citationItems.map((it) => JSON.stringify([it.uris[0] || it.id, ...HOW.map((k) => it[k])]));
+  return (data.properties.unsorted ? papers : papers.sort()).join();
 }
 
 // `look()`: the document's signature; `peek(paragraphs)`: the text markers in some paragraphs, or null if Word can't tell; `update()`:

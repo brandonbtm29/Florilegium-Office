@@ -38,6 +38,7 @@ test("the page hides itself, and no button opens the panel", async () => {
   assert.equal(office.hidden, 1);
   for (const name of Object.keys(office.buttons)) await office.click(name);
   assert.equal(office.opened, 0);
+  assert.deepEqual(office.links, ["https://github.com/brandonbtm29/Florilegium-Office#readme"]);              // Help
 });
 
 for (const web of [false, true]) {

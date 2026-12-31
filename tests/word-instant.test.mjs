@@ -318,6 +318,10 @@ test("what counts as a change", () => {
   assert.deepEqual(d([code("RA", {}, { citationID: "other" }), b]), known);              // only written differently
   for (const other of [d([b, a]), d([a]), d([a, b, b]), d([a, b], ["[[flor: x]]"]), d([code("RA", { locator: "3" }), b]),
     d([a, " ADDIN ZOTERO_ITEM {"])]) assert.notDeepEqual(other, known);
+  // An update may change the places of papers in a citation: Undo of that isn't a change, unless the person has put them in order.
+  const both = (ids, unsorted) => citationCode(Object.assign(newCitation([]), { properties: { unsorted }, citationItems: ids.map((id) => ({ id, uris: [ITEM_URI + id], itemData: { id } })) }));
+  assert.deepEqual(d([both(["RA", "RB"])]), d([both(["RB", "RA"])]));
+  assert.notDeepEqual(d([both(["RA", "RB"], true)]), d([both(["RB", "RA"], true)]));
   assert.equal(d([a], [], { other: { temp: 1 } }).zotero, 1);
   assert.deepEqual(d([]), { cites: "", markers: [], back: [], halfway: [], unsure: [], zotero: 0 });
   const undone = (how) => d([a, b], [], { markers: [{ text: "[[flor: x]]", ...how }] });

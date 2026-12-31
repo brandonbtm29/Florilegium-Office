@@ -6,7 +6,7 @@ import CSL from "../vendor/citeproc.js";
 import { ITEM_URI, citationCode, listCode, newCitation, parseCitation } from "../word/zotero.js";
 import { htmlRuns, plainText, rtfRuns } from "../word/richtext.js";
 import { layout, makeDocumentFormatter } from "../word/cite.js";
-import { applyEdit, citationOf, editModel, idsToFetch, nameOfCitation, planRefresh } from "../word/plan.js";
+import { applyEdit, citationOf, editModel, idsToFetch, nameOfCitation, planRefresh, saysTheSame } from "../word/plan.js";
 import { FakeWord, loadDocumentXml, shown } from "./word-fake.mjs";
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
@@ -241,6 +241,66 @@ test("locator, prefix, suffix, left-out author, own order", () => {
     cited([flor(B), flor(A)]), cited([flor(B), flor(A)], "[?]", { unsorted: true })];
   assert.deepEqual(planRefresh({ citations: cs, formatter: apa }).citations.map((w) => w.text),
     ["(see Adams, 2020, Table 3 and others)", "(2019)", "(Adams, 2020; Brown, 2019)", "(Brown, 2019; Adams, 2020)"]);
+});
+
+test("papers of one author and year stand as their letters do, whichever was picked first, and Zotero has them in that order too", () => {
+  const [X, Y, Z] = ["Alpha", "Beta", "Gamma"].map((title, i) => paper("RX" + i, "Kim", 2026, { title }));
+  const planned = (items, props, formatter = apa) => {
+    const cs = [cited(items, "[?]", props)];
+    const [w] = planRefresh({ citations: cs, formatter }).citations;
+    const again = planRefresh({ citations: after(cs, { citations: [w] }), formatter });
+    assert.deepEqual([again.citations, again.questions], [[], []], "once is enough");
+    const { data } = parseCitation(w.code);
+    assert.notEqual(data.citationID, parseCitation(cs[0].raw).data.citationID);
+    return [w.text, data.citationItems.map((it) => it.itemData.title).join()];
+  };
+  assert.deepEqual(planned([flor(Y), flor(X)]), ["(Kim, 2026a, 2026b)", "Alpha,Beta"]);
+  assert.deepEqual(planned([flor(Z, { locator: "3", label: "page" }), flor(A), flor(X), flor(Y)]), ["(Adams, 2020; Kim, 2026a, 2026b, 2026c, p. 3)", "Alpha,Paper RA,Beta,Gamma"]);
+  assert.deepEqual(planned([flor(Y, { "suppress-author": true }), flor(X, { "suppress-author": true })]), ["(2026a, 2026b)", "Alpha,Beta"]);
+  assert.deepEqual(planned([flor(X), flor(Z), flor(Y), flor(X, { locator: "7", label: "page" })])[1], "Alpha,Alpha,Beta,Gamma");
+  // Two groups that a first name tells apart, each with an a.
+  const [S, T] = ["Alpha", "Beta"].map((title, i) => paper("RS" + i, "Kim", 2026, { title, author: [{ family: "Kim", given: "S." }] }));
+  assert.deepEqual(planned([flor(T), flor(Y), flor(S), flor(X)]), ["(A. Kim, 2026a, 2026b; S. Kim, 2026a, 2026b)", "Alpha,Alpha,Beta,Beta"]);
+  // As the person has put them, words of theirs beside a paper, and styles that don't sort or have no letters: as they are.
+  const stays = (items, props, formatter = apa) => {
+    const cs = [cited(items, "[?]", props)];
+    const [w] = planRefresh({ citations: cs, formatter }).citations;
+    assert.deepEqual(parseCitation(w.code).data.citationItems.map((it) => it.itemData.title), items.map((it) => it.itemData.title));
+    return w.text;
+  };
+  assert.equal(stays([flor(Y), flor(X)], { unsorted: true }), "(Kim, 2026b, 2026a)");
+  assert.equal(stays([flor(Y, { prefix: "see" }), flor(X)]), "(see Kim, 2026b, 2026a)");
+  assert.equal(stays([flor(Y), flor(X, { suffix: "for a review" })]), "(Kim, 2026b, 2026a for a review)");
+  const given = makeDocumentFormatter({ id: "given", xml: read("./fixtures/apa.csl").replace(/(<citation\b[^>]*>\s*)<sort>[\s\S]*?<\/sort>/, "$1") }, { locales });
+  assert.equal(stays([flor(Y), flor(X)], {}, given), "(Kim, 2026b, 2026a)");
+  assert.equal(stays([flor(Y), flor(X)], {}, nature), "1,2");
+  // One that keeps the person's own text keeps its papers as well; one whose text the person has put right by hand gets the order for Zotero.
+  const own = cited([flor(Y), flor(X)], "(Kim, both papers)", { dontUpdate: true });
+  assert.deepEqual(parseCitation((planRefresh({ citations: [own], formatter: apa }).citations[0] || own).code || own.raw).data.citationItems.map((it) => it.itemData.title), ["Beta", "Alpha"]);
+  const right = cited([flor(Y), flor(X)], "(Kim, 2026b, 2026a)");
+  right.text = "(Kim, 2026a, 2026b)";
+  const { citations: [w], questions } = planRefresh({ citations: [right], formatter: apa });
+  assert.deepEqual([questions, w.runs, parseCitation(w.code).data.citationItems.map((it) => it.itemData.title)], [[], undefined, ["Alpha", "Beta"]]);
+  // Beside one without its year, of other people or of the same.
+  const noYear = { "author-only": false };
+  assert.deepEqual(planned([flor(Y), flor(X), flor(B, noYear)]), ["(Brown; Kim, 2026a, 2026b)", "Alpha,Beta,Paper RB"]);
+  assert.deepEqual(planned([flor(Y), flor(X), flor(Z, noYear)])[1], "Alpha,Beta,Gamma");
+  // Nothing of one with the person's own text is printed, so all isn't printed a second time for it.
+  const both = { citationItems: [{ id: "RX1" }, { id: "RX0" }] };
+  assert.deepEqual([both, { ...both, keepsOrder: true }].map((c) => apa.format([c], { RX0: X, RX1: Y }).orders), [[[1, 0]], [null]]);
+});
+
+test("a text marker that Undo brought back beside its citation, whose papers have changed places since: they say the same", () => {
+  const [X, Y] = ["RAB12CD34E", "RAB12CD35E"].map((id) => paper(id, "Kim", 2026));
+  const says = (marker, items, props) => saysTheSame(`[[flor: ${marker}]]`, cited(items, "(Kim, 2026a, 2026b)", props).raw);
+  const marker = `Kim 2026 #${Y.id}, p. 3; Kim 2026 #${X.id}`;
+  const page = { locator: "3", label: "page" };
+  assert.ok(says(marker, [flor(X), flor(Y, page)]));
+  assert.ok(!says(marker, [flor(X, page), flor(Y)]));
+  assert.ok(!says(`Kim 2026 #${X.id}; Kim 2026 #${X.id}`, [flor(X), flor(Y)]));
+  assert.ok(!says(`in this order: ${marker}`, [flor(X), flor(Y, page)]));
+  assert.ok(!says(marker, [flor(X), flor(Y, page)], { unsorted: true }));
+  assert.ok(says(`in this order: ${marker}`, [flor(Y, page), flor(X)], { unsorted: true }));
 });
 
 test("editing a citation: what the pane shows, and the code it makes", () => {

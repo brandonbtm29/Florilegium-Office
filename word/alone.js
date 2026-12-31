@@ -8,7 +8,7 @@
 import { citationCode } from "./zotero.js?v=0.8.0";
 import { htmlRuns, plainText, runsRtf } from "./richtext.js?v=0.8.0";
 import { isAsNoted, note, notedIn } from "./noted.js?v=0.8.0";
-import { NO_YEAR, leavesOutYear, yearless } from "./shown.js?v=0.8.0";
+import { NO_YEAR, inOrder, leavesOutYear, yearless } from "./shown.js?v=0.8.0";
 import { isUnprinted, prepare } from "./plan.js?v=0.8.0";
 
 // Notes in `data`, a citation, the text it gets, and returns its runs, or null if the style prints nothing for it. The rest as in
@@ -45,8 +45,10 @@ export function writeAlone(data, { citations, at = -1, lists = [], formatter, li
       }
       const [cites, i] = [all.map((c) => c.cite), all.findIndex((c) => c.cite === given[place])];
       const print = (them, which, data) => formatter.withLetters(them, which, data, uncited, (made) => lettersFor(made, { all, i, was, papers, uncited, lists, formatter }));
-      noYear = yearless(cites, papers, uncited, formatter, { only: i, print }).get(i);
-      runs = noYear || htmlRuns(print(cites, i, papers));
+      const { html, order } = print(cites, i, papers);
+      noYear = yearless(cites.map((c, k) => (k === i ? inOrder(c, order) : c)), papers, uncited, formatter, { only: i, print: (...what) => print(...what).html }).get(i);
+      runs = noYear || htmlRuns(html);
+      data.citationItems = inOrder(data, order).citationItems;
     }
   }
   if (isUnprinted(runs)) return null;

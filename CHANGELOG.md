@@ -20,8 +20,8 @@ the place of the old one and restart Word. With the old one everything still wor
 - **Open Paper** opens the paper of the citation you are in. Anywhere else it brings your library to the front.
 - **Number as you go**, for long documents (More > Settings). Cite puts in the new citation with its number and changes nothing
   else. It still reads the document first, but it writes no more in a long one than in a short one. A paper that is cited already
-  keeps its number, a new one gets the next free number. Letters go the same way: a second paper of (Kim, 2020) is (Kim, 2020b). Until you click Update, the numbers don't follow the order of the text,
-  and new papers aren't in the reference list. Edit Citation changes only that one citation too. The citations panel says how many
+  keeps its number, a new one gets the next free number. Letters go the same way: a second paper of (Kim, 2020) is (Kim,
+  2020b). Until you click Update, the numbers don't follow the order of the text, and new papers aren't in the reference list. Edit Citation changes only that one citation too. The citations panel says how many
   citations wait, with a link to update them. It takes the place of *Only when you click Update*, which put in text markers. *At
   each click* stays the usual setting.
   When Cite or While you write takes longer than five seconds for the second time, in a document with 20 citations or more, a window asks once whether
@@ -54,12 +54,17 @@ the place of the old one and restart Word. With the old one everything still wor
   took in Word for Windows, and more in a document that Word has become slow with. It also halves the steps to undo. One thing works in
   another way now, in styles with numbers: if you type over just the number, the next update puts the right one back without asking.
   Any other change by hand is still asked about. Zotero 10 and 11 cope with such documents.
-- **When much of the reference list changes, it is written in one piece**: about half a second for 138 entries in Word for Windows, and one
-  step to undo, not one for each number. Florilegium looks at the list afterwards. If Word did anything else with it, it takes that back and
-  writes entry by entry as before. That is also what it does for a list with something of yours in it, such as a comment or a tracked change.
+- **When much of the reference list changes, or anything in a list of 40 entries or more, it is written in one piece**: one to two seconds for
+  140 entries in Word for Windows, one to five in Word for Mac, and one step to undo, not one for each number. Florilegium looks at the list afterwards. If Word did anything else with it, it takes that back and
+  writes entry by entry as before. That is also what it does for a list with something of yours in it, such as a comment. Tracked changes in other
+  entries stay as they are.
 - **Words you typed into an entry of the reference list stay when you cite.** Cite, Edit Citation and While You Write only give that entry its new
-  number. Update still writes the list as the style has it, but now a window says which words it took out, and where. To change an entry for
-  good, change the reference in Florilegium.
+  number. Update still writes the list as the style has it, but now a window says which words it took out, and where. The same goes for another style,
+  for a line of your own between the entries, and for words you type in the list while an update runs. To change an entry for good, change the
+  reference in Florilegium.
+- **Papers with the same author and year stand in the order of their letters**: (Kim, 2020a, 2020b), also when you picked b first. Update puts the
+  citations right that you have already. *Keep this order* in Edit Citation still keeps yours.
+- Update also puts an entry of the reference list right that has got another paragraph style, such as Normal.
 - The list is no longer emptied before it is written, so saving in the middle of an update no longer stores half a list. With a new style,
   which may put the papers in another order, one may be missing or stand there twice until the update is done.
 - While it works, the bar in the window shows how far it is.
@@ -71,15 +76,17 @@ the place of the old one and restart Word. With the old one everything still wor
   in Word for Mac. The cause is Word's own search with wildcards, so the add-in now searches for plain text only. It also no longer asks Word
   about tracked changes near a link, a cross-reference or another field, which may freeze Word too.
 - **After Edit Citation, the next word you type goes behind the citation.** With the cursor in a number it went into the citation.
+- The Close button of a window with much to say stays in sight. The text above it scrolls.
 - **What you type or cite in a leftover "[?]" stays.** Undo right after Cite may stop at a citation that says only "[?]". If you typed on or cited
   again with the cursor in it, the next Update took that out together with the "[?]". Now only the "[?]" goes, also when you typed several
   paragraphs there.
-- **The small "Working…" window no longer stays open for ever** in Word for Mac when the work was done just as it opened, such as after Citations Panel in a
-  long document.
+- **No window stays open for good when you open the citations panel for the first time** in Word for Mac. Word can't close a window then that was
+  already open. So Citations Panel now closes the open one first, and shows none until the panel is there.
 - When you chose *Use the style's* for a number you had changed by hand, it came back, but wasn't raised.
 - What you choose about a citation you changed by hand counts for that update only. If you changed it the same way again later, it was written over
   without a question.
 - When a button's job failed after you had closed its window, nothing said so.
+- With another style, the last entry of the reference list kept the space above it and the right indent that it had of its own.
 - *Only in the reference list* for a cited paper that Zotero's Edit Bibliography had taken out of the list puts it back.
 - A text marker without its `]]` at the end, or with a square bracket in it, was skipped without a word. Update now names it and says why.
 - A text marker with a link or a cross-reference between its brackets stays text, and Update says so. The link went with the marker before.

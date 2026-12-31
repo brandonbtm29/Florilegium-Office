@@ -2,8 +2,9 @@
 // (`insertOoxml`). A hundred new numbers are one write and one step for Undo then, and not a hundred. In Word for Windows a list of 136 entries
 // took 0.5 s this way and 1.9 s number by number, and typing behind it stayed quick (2026-12-31). No Office here, so it can be tested.
 //
-// What isn't known stays out: with anything in the XML beside paragraphs, runs, text and tabs (a tracked change, a comment, a link, a
-// picture, a bookmark of the person's own), it is written entry by entry, as before.
+// What isn't known stays out: with anything in the XML beside paragraphs, runs, text and tabs (a comment, a link, a picture, a bookmark of the
+// person's own), it is written entry by entry, as before. Tracked changes are known: an entry that gets its text again loses them, as it does
+// when it is written by itself, and in all others they stay as they are, with their author and date.
 
 import { mergeRuns, plainText } from "./richtext.js?v=0.8.0";
 import { NUMBER, bare, linesOf, nameOf, sameLook } from "./entries.js?v=0.8.0";
@@ -21,22 +22,41 @@ const cut = (s, rx) => { const m = rx.exec(s); return m && [m, s.slice(m[0].leng
 const PROPERTIES = (tag) => new RegExp(`^<${tag}(?:\\s*/>|>([\\s\\S]*?)</${tag}>)`);
 const P = /^\s*<w:p((?:\s[^>]*?)?)(?:\/>|>([\s\S]*?)<\/w:p>)/;
 const R = /^\s*<w:r(?:\s[^>]*?)?(?:\/>|>([\s\S]*?)<\/w:r>)/;
-const [PPR, RPR] = [PROPERTIES("w:pPr"), PROPERTIES("w:rPr")];
+const RPR = PROPERTIES("w:rPr");
 const SKIP = /^\s*<w:(?:proofErr|bookmarkEnd|bookmarkStart(?=[^>]*w:name="_(?:GoBack|Hlk)))\b[^>]*\/>/;
 const TEXT = /^\s*<w:t(?:\s[^>]*?)?(?:\/>|>([^<]*)<\/w:t>)/;
 const TAB = /^\s*<w:tab\s*\/>/;
 const BREAK = /^\s*<w:lastRenderedPageBreak\s*\/>/;
+// What a tracked change did to a paragraph is in its properties, with the old ones in there too.
+const PPR_WHOLE = /^\s*<w:pPr(?:\s*\/>|>(?:<w:pPrChange\b[^>]*>[\s\S]*?<\/w:pPrChange>|[\s\S])*?<\/w:pPr>)/;
 
-// [{open: its attributes, props: its <w:pPr>, runs: [{props, text}]}], and what comes behind the last one.
-function paragraphsOf(body) {
+// A piece of a paragraph as if its tracked changes were accepted. `isShown`: deleted words still count, as they do in the text that Word gives when it
+// shows them in their place.
+function settled(piece, isShown = false) {
+  return piece.replace(/<w:([pr]PrChange)\b[^>]*?(?:\/>|>[\s\S]*?<\/w:\1>)/g, "")
+    .replace(/<w:(?:ins|del|moveFrom|moveTo|moveFromRangeStart|moveFromRangeEnd|moveToRangeStart|moveToRangeEnd)\b[^>]*\/>/g, "")
+    .replace(/<w:(del|moveFrom)\b[^>]*>([\s\S]*?)<\/w:\1>/g, (_, tag, inner) => (isShown ? inner : ""))
+    .replace(/<\/?w:(?:ins|moveTo)\b[^>]*>/g, "").replace(/(<\/?w:)delText\b/g, "$1t");
+}
+// The words of the tracked changes in a list, to see that they are all there again: "+" what was put in, "-" what was deleted.
+export function trackedIn(xml) {
+  const words = (tag) => [...String(xml).matchAll(new RegExp(`<w:${tag}\\b(?:[^>]*[^/>])?>([\\s\\S]*?)</w:${tag}>`, "g"))]
+    .flatMap(([, inner]) => [...inner.matchAll(PIECE)].map(([, letters]) => (letters === undefined ? "\t" : unescape(letters)))).join("");
+  return `+${bare(words("ins") + words("moveTo"))} -${bare(words("del") + words("moveFrom"))}`;
+}
+
+// [{open: its attributes, props: its <w:pPr>, runs: [{props, text}], tracked: all behind the <w:pPr> as it is, if there are tracked changes in it, isTracked:
+// or in what is said of the paragraph}], and what comes behind the last one.
+function paragraphsOf(body, isShown) {
   const all = [];
   let left = body;
   for (let m = cut(left, P); m; m = cut(left, P)) {
     const [[, open, inner = ""], rest] = m;
     left = rest;
-    const [props, own] = (cut(inner, PPR) || [[""], inner]).map((x) => (typeof x === "string" ? x : x[0]));
-    if (/<w:(?:pPrChange|sectPr|ins|del|moveFrom|moveTo)\b/.test(props)) refuse("a tracked change or a section break");
-    all.push({ open, props, runs: runsOf(own) });
+    const [[given], own] = cut(inner, PPR_WHOLE) || [[""], inner];
+    const [props, known] = [settled(given), settled(own, isShown)];
+    if (/<w:sectPr\b/.test(props)) refuse("a section break");
+    all.push({ open, props, runs: runsOf(known), tracked: known === own ? "" : own, isTracked: props !== given });
   }
   if (!/^\s*(?:<w:sectPr[\s>/][\s\S]*)?$/.test(left)) refuse(nameAt(left));
   return { all, behind: left };
@@ -52,7 +72,7 @@ function runsOf(inner) {
     const [[, content = ""], rest] = m;
     left = rest;
     const [props, own] = (cut(content, RPR) || [[""], content]).map((x) => (typeof x === "string" ? x : x[0]));
-    if (/<w:(?:rPrChange|ins|del)\b/.test(props)) refuse("a tracked change");
+    if (/<w:rPrChange\b/.test(content)) refuse("a tracked change");
     let text = "";
     for (let more = own; more.trim();) {
       const [t, tab, page] = [TEXT, TAB, BREAK].map((rx) => cut(more, rx));
@@ -116,10 +136,10 @@ export function stylesOf(xml, old, { isPlain = false } = {}) {
   const [, body] = /<w:body>([\s\S]*)<\/w:body>/.exec(String(xml || "")) || [];
   const count = old.replace(/[\r\n\v]+$/, "").split(/\r\n?|\n/).length;
   if (body === undefined || count < 3) return null;
-  const all = [...body.matchAll(EACH_P)].map(([, inner = ""]) => (cut(inner.trimStart(), PPR) || [[""]])[0][0]).slice(0, count);
+  const all = [...body.matchAll(EACH_P)].map(([, inner = ""]) => (cut(inner, PPR_WHOLE) || [[""]])[0][0]).slice(0, count);
   if (all.length < count) return null;
   const between = all.slice(1, -1);
-  const names = between.map(namesIn(xml));
+  const names = between.map((props) => settled(props)).map(namesIn(xml));
   return names.includes(undefined) || (isPlain && between.some((props) => /<w:(?:ind|spacing|numPr|pPrChange)\b/.test(beforeMark(props)))) ? null : [...new Set(names)];
 }
 
@@ -143,17 +163,35 @@ function propertiesFor(run, base) {
   return out ? `<w:rPr>${out}</w:rPr>` : "";
 }
 const runXml = ({ props, text }) => `<w:r>${props}${text.split("\t").map((t) => (t ? `<w:t xml:space="preserve">${escape(t)}</w:t>` : "")).join("<w:tab/>")}</w:r>`;
-const paragraphXml = ({ open, props, runs }) => `<w:p${open}>${props}${runs.map(runXml).join("")}</w:p>`;
+const paragraphXml = ({ open, props, runs, tracked }) => `<w:p${open}>${props}${tracked || runs.map(runXml).join("")}</w:p>`;
 
 // The same runs with another number in front.
+const numbersOf = (runs, line) => [runs, line].map((all) => (NUMBER.exec(all.map((r) => r.text).join("")) || ["", ""])[1]);
 function renumbered(runs, line) {
-  const [was, is] = [runs, line].map((all) => (NUMBER.exec(all.map((r) => r.text).join("")) || ["", ""])[1]);
+  const [was, is] = numbersOf(runs, line);
   let gone = was.length;
   return runs.map((r, k) => {
     const n = Math.min(gone, r.text.length);
     gone -= n;
     return { ...r, text: (k ? "" : is) + r.text.slice(n) };
   }).filter((r) => r.text);
+}
+// The same for an entry with tracked changes in it: everything behind the number stays, letter by letter.
+function renumberedTracked({ runs, tracked }, line) {
+  const [was, is] = numbersOf(runs, line);
+  let [out, left, gone, put] = ["", tracked, was === is ? 0 : was.length, is];
+  while (gone) {
+    const m = cut(left, SKIP) || cut(left, R);
+    if (!m) refuse("a tracked change in the number of an entry");
+    const [run] = runsOf(m[0][0]);
+    const n = run ? Math.min(gone, run.text.length) : 0;
+    const text = run && put + run.text.slice(n);
+    if (!run) out += m[0][0]; else if (text) out += runXml({ ...run, text });
+    if (run) put = "";
+    gone -= n;
+    [, left] = m;
+  }
+  return out + left;
 }
 
 // `xml`: what Word gave for the list; `old`: the list's text as Word has it; `runs`: what it should be; `known`: the runs Florilegium wrote the
@@ -163,35 +201,43 @@ function renumbered(runs, line) {
 // A new entry looks like most of the others, not like the first one: that may have a page break in front of it.
 // The last paragraph of a list comes without its mark, and Word for Mac gives no style for it then (seen on 2026-12-31). In the document it keeps
 // its mark, so that is right, but no other entry may take its look from there: they all looked like body text, in a list inserted again.
-// Returns {xml}, or {why} it can't be done.
-const LOOKS = /<w:p(?:\s[^>]*?)?>\s*(<w:pPr>[\s\S]*?<\/w:pPr>)/;
-function most(all) {
+// Returns {xml, tracked: the words of the tracked changes that are still in it (trackedIn), or ""}, or {why} it can't be done.
+const LOOKS = /<w:p(?:\s[^>]*?)?>([\s\S]*)/;
+// The most frequent one; of two that are there as often, one that `isBetter`.
+function most(all, isBetter = () => false) {
   const count = new Map();
   all.forEach((x) => count.set(x, (count.get(x) || 0) + 1));
-  return [...count].reduce((a, b) => (b[1] > a[1] ? b : a))[0];
+  return [...count].reduce((a, b) => (b[1] > a[1] || (b[1] === a[1] && isBetter(b[0]) && !isBetter(a[0])) ? b : a))[0];
 }
 export function onePiece(xml, old, runs, { known = null, all = false, first = "", restyle = false } = {}) {
   const m = /^([\s\S]*<w:body>)([\s\S]*)(<\/w:body>[\s\S]*)$/.exec(String(xml || ""));
   if (!m) return { why: "Word gave the list without a text" };
-  let there;
-  try { there = paragraphsOf(m[2]); } catch (err) { if (err instanceof Unknown) return { why: err.message }; throw err; }
+  try {
+    // Deleted words are in Word's text of the list or not, depending on how it shows them.
+    const ways = settled(m[2]) === settled(m[2], true) ? [false] : [false, true];
+    for (const isShown of ways) {
+      const made = inPiece(m, paragraphsOf(m[2], isShown), old, runs, { known, all, first, restyle });
+      if (made) return made;
+    }
+    return { why: "Word gave the list with another text" };
+  } catch (err) { if (err instanceof Unknown) return { why: err.message }; throw err; }
+}
+function inPiece([xml, front, , end], there, old, runs, { known, all, first, restyle }) {
   const were = old.replace(/[\r\n\v]+$/, "").split(/\r\n?|\n/);
   const textOf = (p) => p.runs.map((r) => r.text).join("");
   const [own, more] = [there.all.slice(0, were.length), there.all.slice(were.length)];
-  if (own.length < were.length || more.length > 1 || more.some(textOf) || own.some((p, i) => bare(textOf(p)) !== bare(were[i]))) {
-    return { why: "Word gave the list with another text" };
-  }
+  if (own.length < were.length || more.length > 1 || more.some(textOf) || own.some((p, i) => bare(textOf(p)) !== bare(were[i]))) return null;
   const lines = linesOf(runs);
-  const looks = own.length > 1 ? own.slice(0, -1).map((p) => p.props) : [(LOOKS.exec((/<w:body>[\s\S]*/.exec(first) || [""])[0]) || [, ""])[1]];       // eslint-disable-line no-sparse-arrays
-  if (restyle) {
-    const nameIn = namesIn(xml);
-    looks.forEach((props, i) => { if (LIST_STYLES.includes(nameIn(props))) looks[i] = withoutOwn(props); });
-  }
+  const [, start = ""] = LOOKS.exec((/<w:body>[\s\S]*/.exec(first) || [""])[0]) || [];
+  const looks = own.length > 1 ? own.slice(0, -1).map((p) => p.props) : [settled((cut(start, PPR_WHOLE) || [[""]])[0][0])];
+  const nameIn = namesIn(xml);
+  const isListLook = (props) => LIST_STYLES.includes(nameIn(props));
+  if (restyle) looks.forEach((props, i) => { if (isListLook(props)) looks[i] = withoutOwn(props); });
   const before = new Map((known ? linesOf(known) : []).map((line) => [nameOf(plainText(line)), line]));
   const places = new Map();                            // what an entry says without its number -> the paragraphs that say it
   own.forEach((p, i) => { const name = nameOf(textOf(p)); places.set(name, [...(places.get(name) || []), i]); });
   const bases = own.map((p) => propertiesFor({}, (p.runs.find((r) => r.text.trim()) || { props: "" }).props));
-  const usual = { props: most(looks.length > 1 ? looks.slice(1) : looks), base: most(bases) };
+  const usual = { props: most(looks.length > 1 ? looks.slice(1) : looks, isListLook), base: most(bases) };
   const made = lines.map((line, k) => {
     const name = nameOf(plainText(line));
     const at = (places.get(name) || []).shift();
@@ -202,8 +248,10 @@ export function onePiece(xml, old, runs, { known = null, all = false, first = ""
     const isSame = at !== undefined && !all && (!wrote || sameLook(wrote, line)) && Boolean(NUMBER.exec(textOf(own[at]))) === Boolean(NUMBER.exec(plainText(line)));
     const props = isLast ? own[own.length - 1].props : k === 0 ? looks[0] : at > 0 && at < looks.length ? looks[at] : usual.props;
     const base = at === undefined ? usual.base : bases[at];
-    return { open: at !== undefined && place === at ? own[at].open : "", props,
+    if (isSame && own[at].isTracked) refuse("a tracked change of a whole paragraph");
+    return { open: at !== undefined && place === at ? own[at].open : "", props, tracked: isSame && own[at].tracked ? renumberedTracked(own[at], line) : "",
       runs: isSame ? renumbered(own[at].runs, line) : line.map((r) => ({ props: propertiesFor(r, base), text: r.text })) };
   });
-  return { xml: m[1] + [...made, ...more].map(paragraphXml).join("") + there.behind + m[3] };
+  const tracked = made.map((p) => p.tracked).join("");
+  return { xml: front + [...made, ...more].map(paragraphXml).join("") + there.behind + end, tracked: tracked && trackedIn(tracked) };
 }

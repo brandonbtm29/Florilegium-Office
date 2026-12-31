@@ -81,6 +81,27 @@ test("the last window's \"closed\" comes late, while the next one is open: that 
   assert.equal(office.window, null);
 });
 
+test("three windows quickly, and the first two say late that they are closed: the third one works, and closing it with its X is heard", async () => {
+  for (const [late, views] of [[60, ["preferences", "style", "cite"]], [30, ["cite", "preferences"]]]) {
+    const office = installOffice();
+    const closed = [];
+    const windows = createWindows({ address: "https://x/", pause: 5, calls: { ask: (x) => x * 2 }, onClosed: () => closed.push(1) });
+    office.closedLate = late;
+    for (const view of views) await windows.show(view, {});
+    await later(late + 40);
+    office.closedLate = 0;
+    if (views.length === 3) {
+      await office.window.press("ask", 3);
+      await later(5);
+      assert.equal(office.window.answer.value, 6);
+    }
+    closed.length = 0;
+    office.window.closedByPerson();
+    await later(40);
+    assert.deepEqual([closed.length, windows.isOpen()], [1, false], views.join());
+  }
+});
+
 test("a closed message for the window before, while the next one still loads: that one isn't closed", async () => {
   const office = installOffice();
   const closed = [];
@@ -106,89 +127,24 @@ test("a closed message for the window before, while the next one still loads: th
   assert.equal(closed.length, 1);
 });
 
-test("a window that has nothing to say anymore while its page still loads: Word for Mac closes it only once it is there", async () => {
+test("a window that was called closed while it loaded, by a message for the one before: it goes too before Word opens a window of its own", async () => {
   const office = installOffice();
-  const closed = [];
-  const windows = createWindows({ address: "https://x/", pause: 5, patience: 200, onClosed: () => closed.push(1) });
-  office.loads = 30;
-  await windows.show("progress", { text: "Working…" });
-  await windows.close();                               // the work was done just then
-  assert.equal(windows.isOpen(), false);
-  await later(80);
-  assert.deepEqual([office.window, closed.length, office.windows[0].got], [null, 1, []]);
-
-  await windows.show("progress", {});                  // another one takes its place meanwhile, of its size or not
-  await windows.close();
-  await windows.show("report", {});
-  await later(60);
-  assert.deepEqual([office.windows.length, office.window.view, windows.isOpen()], [2, "report", true]);
-  await windows.close();
-  await windows.show("progress", {});
-  await windows.close();
+  const windows = createWindows({ address: "https://x/", pause: 5 });
   await windows.show("cite", {});
-  await later(60);
-  assert.deepEqual([office.windows.filter((w) => w.open).length, office.window.view], [1, "cite"]);
-  await windows.close();
+  const { ui } = globalThis.Office.context;
+  const open = ui.displayDialogAsync;
+  ui.displayDialogAsync = (url, options, done) => open(url, options, (r) => {       // its page loads for good
+    const add = r.value.addEventHandler;
+    r.value.addEventHandler = (type, f) => add(type, type === "message" ? () => {} : f);
+    done(r);
+  });
+  office.closedLate = 10;
+  await windows.show("preferences", {});
+  office.closedLate = 0;
   await later(30);
-  closed.length = 0;
-
-  await windows.show("progress", {});                  // Word opens a window of its own next
+  assert.deepEqual([windows.isOpen(), office.windows.length, Boolean(office.window)], [false, 2, true]);
   await windows.makeWay();
   assert.equal(office.window, null);
-  await later(30);
-  assert.equal(closed.length, 1);
-
-  await windows.show("progress", {});                  // the person was quicker
-  await windows.close();
-  office.window.closedByPerson();
-  await windows.show("cite", {});
-  await later(60);
-  assert.equal(office.window.view, "cite");
-  await windows.close();
-
-  await later(30);
-  closed.length = 0;
-  office.loads = 260;                                  // its page takes longer than anybody waits: it goes all the same
-  await windows.show("progress", {});
-  await windows.close();
-  await later(300);
-  assert.deepEqual([office.window, closed.length], [null, 1]);
-});
-
-test("a \"closed\" that is meant for the window before, while the next one loads: that one goes with its page, and others open", async () => {
-  const state = (office) => office.windows.map((w) => `${w.open ? "open" : "closed"}:${w.view || "blank"}`);
-  // The late message comes after 10 ms, the page after `loads`; then `next` happens.
-  const after = async (loads, next, { late = 10, wait = 25, ...options } = {}) => {
-    const office = installOffice();
-    const closed = [];
-    const windows = createWindows({ address: "https://x/", pause: 5, patience: 300, doubt: 60, onClosed: () => closed.push(1), ...options });
-    await windows.show("cite", {});
-    office.closedLate = late;
-    office.loads = loads;
-    await windows.show("preferences", {});
-    office.closedLate = 0;
-    await later(wait);
-    const done = await next(windows, office);
-    return { office, windows, closed, done };
-  };
-  let r = await after(80, (w) => w.show("style", {}));                  // the same button again, or another one
-  await later(100);
-  assert.deepEqual(state(r.office), ["closed:cite", "closed:blank", "open:style"]);
-  r = await after(50, (w) => w.close());                                // a quick job
-  await later(120);
-  assert.deepEqual([state(r.office), r.closed.length], [["closed:cite", "closed:blank"], 1]);
-  r = await after(150, (w) => w.close(), { late: 30, wait: 0 });        // that was done before the message came, and the page takes its time
-  assert.equal(r.windows.isOpen(), false);
-  await later(200);
-  assert.deepEqual(state(r.office), ["closed:cite", "closed:blank"]);
-  await r.windows.show("style", {});
-  r = await after(40, async (w, office) => { await w.makeWay(); return state(office); });          // Word opens a window of its own next
-  assert.deepEqual(r.done, ["closed:cite", "closed:blank"]);
-  r = await after(0, async (w, office) => { await w.makeWay(); return state(office); });           // also when the page was there before the message
-  assert.deepEqual(r.done, ["closed:cite", "closed:preferences"]);
-  r = await after(80, async (w, office) => { office.window.closedByPerson(); await w.show("style", {}); return state(office); });   // or it was the person
-  assert.deepEqual(r.done.slice(0, 2), ["closed:cite", "closed:blank"]);
-  assert.equal(r.office.windows.length, 3);
 });
 
 test("the add-in hears when the last window has closed, whoever closed it, and not when another one takes its place", async () => {

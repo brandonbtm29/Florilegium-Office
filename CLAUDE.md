@@ -96,7 +96,8 @@ for everyone who has the add-in**.
   list, for a list of one entry, and when writing each entry in its place failed; after that has failed twice in a row nothing else is tried
   (`createWritten`). Details in Settings say which way it was. The order of the steps matters (`changesOf`): what a stop leaves must have
   another text than the list should, or no Update repairs it.
-- From about 40 writes on, the list is written in one piece (`onepiece.js`, `inOnePiece` in `document.js`): Word's own XML of it, with the new texts in, goes
+- From about 40 writes on, and with 40 entries or more whatever changes (`LONG` in `entries.js`: 3 or 4 changed entries of 149 took Word for Windows 14 seconds
+  one by one, 1.3 in one piece, 2026-12-31), the list is written in one piece (`onepiece.js`, `inOnePiece` in `document.js`): Word's own XML of it, with the new texts in, goes
   back in with one `insertOoxml`. `onepiece.js` refuses whatever it doesn't know, so nothing of the person's gets lost there. Until Word
   has done it right once in this session (`isTrusted`) the list's look is compared too, and a fault goes back with one `document.undo(1)`. So it needs
   WordApiDesktop 1.4, and While You Write uses it only when it is trusted: an Undo there would take the person's letters. Seen in Word for Windows
@@ -106,19 +107,33 @@ for everyone who has the add-in**.
   `looksOf` read the XML, and only the first and the last entry are asked (`setListLayout`, `lookOf`). The stand-in counts such questions (`log.asked`).
 - With a new style the entries lose their own indents and spacing in the XML (`restyle` in `onePiece`): only their paragraph style has them then.
 - The first Update of a session doesn't know how the list was written: `compare` (`entries.js`) gets that from the XML, so only entries in other formats are written, and
-  `evenStyle` asks about each entry only when the XML names more than one paragraph style.
+  `evenStyle` asks about each entry only when the XML names more than one paragraph style (or the last entry has another one than the one before). With Update that is looked at also when
+  nothing else is to be written (`evenLists`).
 - A new entry in the XML looks like most of the others (`usual` in `onePiece`), never like the first one, which may have a page break in front of it.
 - An offer of Number as you go (`isSlow` in `session.js`, `offerFor` in `host.js`) comes after the second slow update that nobody asked for with Update, and never while the person writes: a
   window takes the keyboard. No key chooses in it, for the same reason. It counts as asked only once it is shown (`onOffered`). `staysSlow` in the document: don't ask.
 - `getOoxml` of a list gives its last paragraph without its mark, and Word for Mac then gives no style for it (2026-12-31). In a list of one
   paragraph that is the only one, and all entries of a list inserted again looked like body text. So `onePiece` takes no look from there (`first`), and
   `evenStyle` looks at such a list once more.
+- Tracked changes in the list go through `onePiece` (`settled`, `tracked`): entries that keep their text keep them, letter by letter, and `trackedIn` is compared afterwards. One in an entry's
+  number, or in what is said of a whole paragraph, is refused. While the person writes, a list with tracked changes doesn't go in one piece: nobody could take it back if Word did it wrong.
+- The person may type into the list while it is written. So its text is looked at right before each write (`Moved` in `document.js`), and what they typed stays or Update says that it took it
+  out. Was something typed right before a write that replaces all of the list, `giveBack` puts the words at the end of their entry: no Undo, because that takes their last letters first. Where Word
+  itself did the list wrong, `takeBack` undoes one step, and does it again in the very next round trip if that took the person's letters and not the list. Then the update stops and says so.
+- What was typed into an entry is told by comparing it with its paper. A paper by the same people looks much like another's entry with words typed in, so what this session has written
+  (`wrote` in `session.js`: the text of each entry and its paper) was typed by nobody. In a list that this session hasn't written yet, an entry counts as typed into only if it is nearly
+  the style's. A line that fits no entry and has a word that no entry has is the person's own (`entry: null`): Cite leaves it where it is, Update takes it out and says so.
+- Papers of one author and year stand in the order of their letters (`inLetterOrder` in `cite.js`), also in the citation's data, or Zotero would print them the other way round. No style asks
+  for it: they sort by author and date only. `orders` says where each paper of a citation goes, and whatever prints or stores one uses `inOrder` (`shown.js`). Not with "Keep this order", with
+  *without the author*, and not where the text stays as the person has it (`keepsOrder`).
+- The last entry of a list keeps what its paragraph has of its own, because Word gives and takes the list without that paragraph mark. So `stylesNow` asks Word about it, and
+  `setListLayout` gives it what the paragraph style says of the space above and the right indent.
 - Words typed into an entry (`byhand.js`): only what the person asked for with Update writes over them, and says so (`typedOver`). Everything else passes
   `byHand: "keep"` to `planRefresh`. A word counts as typed only if neither the style nor the reference has it, or a corrected title would never get into the list.
 - Text that replaces the end of a field may land behind it. So the last entry gets its new text in front of the old one, which goes then.
-- Word for Mac doesn't close a window whose page hasn't loaded yet, and Office's script stops listening to it then. So `shared/dialog.js` closes such a window only when
-  it says "ready" (`leaves`), however long that takes. A "closed" message that comes while a page loads may be about the window before, so that one is in doubt (`lost`) and
-  goes the same way: `close()` on it would leave a blank window that nobody can close from here.
+- Word for Mac can't close a window that was open when the add-in's page was shown for the first time (`showAsTaskpane`, the citations panel): `close()` does nothing then, and
+  what the window says isn't heard (seen on 2026-12-31; at any other time windows close, also while their page loads). So `togglePanel` closes all windows first (`host.clear`) and lets
+  none open until the panel is there (`behind`), which can take seven seconds. A click in that time is done right after it, the last one if there are several. A "closed" message that comes while a page loads may be about the window before: that one is in doubt (`lost`).
 - When a window of the add-in closes while the citations panel is open, Word for Mac gives the keyboard to the panel. `onClosed` in
   `shared/dialog.js` and `backToText` in `document.js` give it back to the text. Whoever moves the cursor after a window has closed may do it
   while the person types: a range read a round trip ago is behind by then, and the letters land in the wrong order. So Edit Citation moves it
