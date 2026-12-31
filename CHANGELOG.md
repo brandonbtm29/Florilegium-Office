@@ -3,6 +3,16 @@
 All notable changes to the Florilegium add-ins are listed here, newest first. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 0.6.5 - 2026-12-31
+
+### Fixed
+
+- **Word froze for good at Update** when letters inside a text marker, `[[flor: Kim 2020 #ID]]`, had been deleted with Track Changes on. Seen
+  in Word for Mac. The cause is Word's own search with wildcards, so the add-in now searches for plain text only. Such a marker stays as text,
+  and the message says to accept or reject the change first.
+- A text marker that was deleted with Track Changes on no longer comes back as a citation.
+- A text marker with a citation, a link or another field inside its brackets stays as it is. Update used to take that out with it.
+
 ## 0.6.4 - 2026-12-29
 
 Florilegium and Zotero in the same Word document.

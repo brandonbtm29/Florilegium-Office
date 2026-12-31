@@ -1,9 +1,9 @@
-import { findFlorilegium } from "../shared/connection.js?v=0.6.4";
-import { connectRibbon, goTo } from "../shared/ribbon.js?v=0.6.4";
-import { ADDIN_VERSION } from "../shared/version.js?v=0.6.4";
-import { library, describe } from "../shared/library.js?v=0.6.4";
-import * as deck from "./deck.js?v=0.6.4";
-import { createDeckSession } from "./session.js?v=0.6.4";
+import { findFlorilegium } from "../shared/connection.js?v=0.6.5";
+import { connectRibbon, goTo } from "../shared/ribbon.js?v=0.6.5";
+import { ADDIN_VERSION } from "../shared/version.js?v=0.6.5";
+import { library, describe } from "../shared/library.js?v=0.6.5";
+import * as deck from "./deck.js?v=0.6.5";
+import { createDeckSession } from "./session.js?v=0.6.5";
 
 /* global Office */
 

@@ -10,9 +10,9 @@
 // - Track Changes is paused while it writes: with it on, a field shows its old and new text together, and Zotero then
 //   takes every citation for one changed by hand.
 
-import { EXTRAS_NS, PREF_KEY, citationCode, extrasXml, fieldKind, listCode, parseExtras } from "./zotero.js?v=0.6.4";
-import { FLAGS, breaksFirst, sameText } from "./richtext.js?v=0.6.4";
-import { WILDCARDS } from "./typed.js?v=0.6.4";
+import { EXTRAS_NS, PREF_KEY, citationCode, extrasXml, fieldKind, listCode, parseExtras } from "./zotero.js?v=0.6.5";
+import { FLAGS, breaksFirst, sameText } from "./richtext.js?v=0.6.5";
+import { END, START, looksRight } from "./typed.js?v=0.6.5";
 
 /* global Office, Word */
 
@@ -555,22 +555,55 @@ export async function insertList() {
 }
 
 // ------------------------------------------------------------------ citations typed as text (typed.js)
+// Word hangs for good when it searches with wildcards and letters of a marker were deleted with Track Changes; its own Find window does too
+// (Word for Mac 16.121). So it is asked for plain text only: where markers start, and then the first "]]" behind each in its paragraph.
+// Returns [{range, text, story, why}], `why` being a reason to leave it as it is, or "".
 async function findMarkers(context) {
   const { body } = context.document;
   const notes = [body.footnotes, body.endnotes];
   notes.forEach((n) => n.load("items/type"));
   await context.sync();
   const found = [[body, "text"], ...notes.flatMap((n) => n.items.map((note) => [note.body, "note"]))].map(([where, story]) => {
-    const hits = where.search(WILDCARDS, { matchWildcards: true });
-    hits.load("items/text");
-    return { hits, story };
+    const starts = where.search(START);
+    starts.load("items/text");
+    return { starts, story };
   });
   await context.sync();
-  return found.flatMap(({ hits, story }) => hits.items.map((range) => ({ range, text: range.text, story })));
+  const begun = found.flatMap(({ starts, story }) => starts.items.map((start) => {
+    const end = start.expandTo(start.paragraphs.getFirst().getRange("End")).search(END).getFirstOrNullObject();
+    end.load("text");
+    return { story, start, end };
+  }));
+  if (!begun.length) return [];
+  await context.sync();
+  const closed = begun.filter(({ end }) => !end.isNullObject).map(({ story, start, end }) => ({ story, range: start.expandTo(end) }));
+  if (!closed.length) return [];
+  closed.forEach(({ range }) => { range.load("text"); range.fields.load("items/code"); });
+  await context.sync();
+  const markers = closed.filter(({ range }) => looksRight(range.text)).map(({ range, story }) => ({ range, story, text: range.text,
+    why: range.fields.items.length ? "there is a citation, a link or another field in it. Move that out of the brackets" : "" }));
+  await reviewed(context, markers.filter((m) => !m.why));
+  return markers.filter((m) => !m.isGone);
+}
+
+// With Track Changes, a marker's text has the deleted letters in it until that is accepted, also when all of it was deleted. If Word shows
+// deletions in balloons, it hasn't, and the marker is what the person sees.
+// Never asked where a field of any kind is in the range: Word for Mac may hang then too (office-js 7085). And never for the "Original" text:
+// it may crash if there is a form field in the document (office-js 6085).
+async function reviewed(context, markers) {
+  if (!markers.length) return;
+  try {
+    const now = markers.map((m) => m.range.getReviewedText("Current"));
+    await context.sync();
+    markers.forEach((m, i) => {
+      m.isGone = !now[i].value.trim();
+      if (now[i].value !== m.text) m.why = "there are tracked changes in it. Accept or reject them first";
+    });
+  } catch { /* Word can't tell: as it stands, then */ }
 }
 
 export async function readMarkers() {
-  return Word.run(async (context) => (await findMarkers(context)).map(({ text, story }) => ({ text, story })));
+  return Word.run(async (context) => (await findMarkers(context)).map(({ text, story, why }) => ({ text, story, why })));
 }
 
 // Puts a citation in the place of markers. `seen`: what readMarkers gave; `jobs`: [{index, data}]. The marker goes when Word

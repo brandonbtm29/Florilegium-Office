@@ -24,9 +24,13 @@ export class FakeWord {
     this.hidesEdges = true;                            // Word for Mac 16.121: a cursor at the edge of a field counts as beside it
     this.refuseStyle = false;                          // hook: Word doesn't take a paragraph's style
     this.refuseLayout = false;                         // hook: Word doesn't take a style's indents and spacing
-    this.refuseSearch = false;                         // hook: Word doesn't search with wildcards
+    this.refuseSearch = false;                         // hook: Word doesn't search
+    this.hung = "";                                    // why Word never answers again
     this.keepsMark = true;                             // as seen in Word for Mac 16.121 (Dec 2026): a paragraph mark at the
   }                                                    // end of a range stays when its text is replaced or added to
+
+  // Nothing the add-in can catch: every later round trip waits for good.
+  hang(why) { this.hung = why; throw new Error(`Word hangs for good: ${why}`); }
 
   // Where a range ends for writing: in front of the paragraph mark it ends with, if Word leaves that alone.
   writeEnd(story, i, j) {
@@ -136,6 +140,7 @@ class Context {
   constructor(word) { this.word = word; this.queue = []; this.document = new DocumentP(this); }
   async sync() {
     const { word } = this;
+    if (word.hung) word.hang(word.hung);
     word.log.syncs += 1;
     if (word.beforeSync) word.beforeSync(word.log.syncs);
     const queue = this.queue;
@@ -172,6 +177,14 @@ class List extends P {
     });
   }
   getFirst() { return this.make(this.context, () => this.real[0]); }
+  getFirstOrNullObject() {                             // Word says whether there is one once something of it was loaded
+    const p = this.make(this.context, () => this.real[0]);
+    p.load = (what) => this.context.queue.push(() => {
+      p.isNullObject = !this.real.length;
+      if (!p.isNullObject) String(what).split(",").forEach((name) => p.fill(name.trim()));
+    });
+    return p;
+  }
 }
 
 class DocumentP extends P {
@@ -245,20 +258,23 @@ class BodyP extends P {
   }
   get type() { return this.loaded("type"); }
   read(name) { return this.real[name]; }
-  // Word's search with wildcards, as far as the add-in uses it: "\\[" is a bracket, "[!\\]]@" anything but one.
-  search(pattern, { matchWildcards = false } = {}) {
-    if (!matchWildcards || pattern !== "\\[\\[flor:[!\\]]@\\]\\]") throw new Error("InvalidArgument");
-    return new List(this.context, () => {
-      if (this.context.word.refuseSearch) throw new Error("InvalidArgument");
-      const story = this.real;
-      const at = story.nodes.filter((n) => n.t === "ch");
-      return [...at.map((n) => n.c).join("").matchAll(/\[\[flor:[^\]]+\]\]/gi)].map((m) => {
-        const [first, last] = [at[m.index], at[m.index + m[0].length - 1]];
-        const r = story.range(story.at(first), story.at(last) + 1);
-        return r;
-      });
-    }, (c, f) => new RangeP(c, f));
-  }
+  search(pattern, options) { return searchIn(this.context, () => ({ story: this.real, i: 0, j: this.real.nodes.length }), pattern, options); }
+}
+// Word's search for plain text, which doesn't mind capitals. With wildcards Word for Mac 16.121 never comes back when letters were deleted with
+// Track Changes, so nothing may ask for that.
+function searchIn(context, where, pattern, { matchWildcards = false } = {}) {
+  if (matchWildcards) context.word.hang("a search with wildcards");
+  if (!pattern || pattern.includes("^")) throw new Error("InvalidArgument");
+  const wanted = new RegExp(pattern.replace(/[^\w\s]/g, "\\$&"), "gi");
+  return new List(context, () => {
+    if (context.word.refuseSearch) throw new Error("InvalidArgument");
+    const { story, i, j } = where();
+    const at = story.nodes.slice(i, j).filter((n) => n.t === "ch");
+    return [...at.map((n) => n.c).join("").matchAll(wanted)].map((m) => {
+      const [first, last] = [at[m.index], at[m.index + m[0].length - 1]];
+      return story.range(story.at(first), story.at(last) + 1);
+    });
+  }, (c, f) => new RangeP(c, f));
 }
 class NoteP extends P {
   get type() { return this.loaded("type"); }
@@ -301,9 +317,24 @@ class RangeP extends P {
     if (name === "text") return r.story.text(r.story.at(r.a), r.story.at(r.b));
     throw new Error(`can't load ${name}`);
   }
+  search(pattern, options) {
+    return searchIn(this.context, () => { const { story, a, b } = this.real; return { story, i: story.at(a), j: story.at(b) }; }, pattern, options);
+  }
+  // Without what Track Changes has deleted (a letter with `gone`).
+  getReviewedText(version) {
+    if (!["Current", "Original"].includes(version)) throw new Error("InvalidArgument");
+    if (version === "Original") this.context.word.hang("the original text, with a form field in the document (a crash)");
+    return later(this.context, () => {
+      const { story, a, b } = this.real;
+      const some = story.nodes.slice(story.at(a), story.at(b));
+      if (some.some((n) => n.f)) this.context.word.hang("the reviewed text of a field");
+      return some.filter((n) => n.t === "ch" && !n.gone).map((n) => n.c).join("");
+    });
+  }
   get parentBody() { return new BodyP(this.context, () => this.real.story); }
-  get paragraphs() { return new List(this.context, () => this.real.story.marks(this.real).map((mark) => ({ mark, story: this.real.story })), (c, f) => new ParagraphP(c, f)); }
-  get fields() { return new List(this.context, () => { const r = this.real; return r.story.fields(r.story.at(r.a), r.story.at(r.b)); }, (c, f) => new FieldP(c, f)); }
+  // The same collection for as long as this object lives, as in Office.js.
+  get paragraphs() { return this.ps ||= new List(this.context, () => this.real.story.marks(this.real).map((mark) => ({ mark, story: this.real.story })), (c, f) => new ParagraphP(c, f)); }
+  get fields() { return this.fs ||= new List(this.context, () => { const r = this.real; return r.story.fields(r.story.at(r.a), r.story.at(r.b)); }, (c, f) => new FieldP(c, f)); }
   get font() {
     return new Proxy({}, { set: (_t, name, v) => {
       if (!FORMATS.includes(name)) throw new Error(`no font property ${name}`);
@@ -414,7 +445,10 @@ class ParagraphP extends P {
     if (name in LAYOUT) return { ...LAYOUT, ...this.context.word.styles[this.real.mark.style], ...this.real.mark.own }[name];
     return story.text(i, j - 1);
   }
-  getRange() { return new RangeP(this.context, () => { const { story, i, j } = this.whole(); return story.range(i, j); }); }
+  getRange(where = "Whole") {                          // "End" is in front of the mark at its end
+    if (!["Whole", "End"].includes(where)) throw new Error("InvalidArgument");
+    return new RangeP(this.context, () => { const { story, i, j } = this.whole(); return where === "End" ? story.range(j - 1, j - 1) : story.range(i, j); });
+  }
 }
 
 for (const name of Object.keys(LAYOUT)) {

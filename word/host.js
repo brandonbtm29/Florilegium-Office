@@ -1,15 +1,15 @@
 // The add-in's own page in Word since 0.6.0. It stays out of sight: the tab's buttons start here, the work is done here
 // (session.js), and what the person has to see comes in a small window (shared/window.js).
-import { findFlorilegium } from "../shared/connection.js?v=0.6.4";
-import { createWindows } from "../shared/dialog.js?v=0.6.4";
-import { createHost, goToFlorilegium } from "../shared/host.js?v=0.6.4";
-import { library } from "../shared/library.js?v=0.6.4";
-import { connectRibbon } from "../shared/ribbon.js?v=0.6.4";
-import { ADDIN_VERSION } from "../shared/version.js?v=0.6.4";
-import * as doc from "./document.js?v=0.6.4";
-import { LOCATORS } from "./plan.js?v=0.6.4";
-import { createSession, describe } from "./session.js?v=0.6.4";
-import { florilegiumId, parseCitation } from "./zotero.js?v=0.6.4";
+import { findFlorilegium } from "../shared/connection.js?v=0.6.5";
+import { createWindows } from "../shared/dialog.js?v=0.6.5";
+import { createHost, goToFlorilegium } from "../shared/host.js?v=0.6.5";
+import { library } from "../shared/library.js?v=0.6.5";
+import { connectRibbon } from "../shared/ribbon.js?v=0.6.5";
+import { ADDIN_VERSION } from "../shared/version.js?v=0.6.5";
+import * as doc from "./document.js?v=0.6.5";
+import { LOCATORS } from "./plan.js?v=0.6.5";
+import { createSession, describe } from "./session.js?v=0.6.5";
+import { florilegiumId, parseCitation } from "./zotero.js?v=0.6.5";
 
 /* global Office */
 
@@ -21,7 +21,7 @@ let lastError = "";
 
 async function usEnglish() {
   if (!localeText) {
-    const r = await fetch(new URL("../vendor/locales-en-US.xml?v=0.6.4", import.meta.url));
+    const r = await fetch(new URL("../vendor/locales-en-US.xml?v=0.6.5", import.meta.url));
     if (!r.ok) throw new Error(`Couldn't load the add-in's language file (HTTP ${r.status}).`);
     localeText = await r.text();
   }
