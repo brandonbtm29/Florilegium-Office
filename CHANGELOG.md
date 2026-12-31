@@ -3,7 +3,7 @@
 All notable changes to the Florilegium add-ins are listed here, newest first. Versions follow
 [Semantic Versioning](https://semver.org/).
 
-## 0.8.0 - 2026-12-30
+## 0.8.0 - 2026-12-31
 
 A new Florilegium tab in Word, and a panel that lists the citations of the document. Both need the new `manifest/word.xml`: put it in
 the place of the old one and restart Word. With the old one everything still works, but messages use the names of the new buttons.
@@ -55,7 +55,8 @@ the place of the old one and restart Word. With the old one everything still wor
 - **A new number no longer rewrites a citation's hidden data**, only the number in the text. That was close to half of the time an update
   took in Word for Windows, and more in a document that Word has become slow with. It also halves the steps to undo. One thing works in
   another way now, in styles with numbers: if you type over just the number, the next update puts the right one back without asking.
-  Any other change by hand is still asked about. Zotero 10 and 11 cope with such documents.
+  Any other change by hand is still asked about. Zotero 10 and 11 cope with such documents, but in these styles their Refresh writes over words
+  you typed into a citation and doesn't ask. So click Update in Florilegium first and choose *Keep mine*.
 - **When much of the reference list changes, or anything in a list of 40 entries or more, it is written in one piece**: one to two seconds for
   140 entries in Word for Windows, one to five in Word for Mac, and one step to undo, not one for each number. Florilegium looks at the list afterwards. If Word did anything else with it, it takes that back and
   writes entry by entry as before. That is also what it does for a list with something of yours in it, such as a comment. Tracked changes in other
@@ -85,7 +86,7 @@ the place of the old one and restart Word. With the old one everything still wor
 - **After Edit Citation, the next word you type goes behind the citation.** With the cursor in a number it went into the citation.
 - **PowerPoint: a reference with only a DOI or an address put wrong papers at the foot of slides.** The short style prints authors, title and journal. For a web page
   that has none of them, the papers after it moved up by one, and the last one read "undefined". Now such a reference shows its address, and all others
-  keep their own text. Click Refresh in presentations that have one. In Word, most styles print the address. If a
+  keep their own text. Click *Update Citations and References* in presentations that have one. In Word, most styles print the address. If a
   style has nothing to print for such a paper, a window now says so.
 - The Close button of a window with much to say stays in sight. The text above it scrolls.
 - **What you type or cite in a leftover "[?]" stays.** Undo right after Cite may stop at a citation that says only "[?]". If you typed on or cited
@@ -107,6 +108,8 @@ the place of the old one and restart Word. With the old one everything still wor
   the document. Until now only Update and Preferences did that.
 
 ## 0.7.0 - 2026-12-30
+
+Never published by itself: all of it came out with 0.8.0.
 
 More ways to cite in Word, and citations as plain text for heavy editing. The two new menus on the tab need the new
 `manifest/word.xml`: put it in the place of the old one and restart Word. Everything else is there without it.
