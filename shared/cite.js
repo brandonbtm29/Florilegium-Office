@@ -56,7 +56,10 @@ export function makeFormatter(styleXml, { locales = {}, lang = null } = {}) {
     if (!load(ids, data).length) return [];
     engine.setOutputFormat(mode);
     const made = bibliographyOf(engine);
-    return made ? made.entries.map(({ id, text }) => ({ id, text: saysNothing(plain(fromMarked(text))) ? `${text.trim()} ${unmarked(bareOf(data[id]))}`.trim() : text })) : [];
+    return made ? made.entries.map(({ id, text }) => {
+      const said = plain(fromMarked(text));
+      return { id, text: saysNothing(said) ? `${text.trim()} ${unmarked(bareOf(data[id], said.trim()))}`.trim() : text };
+    }) : [];
   }
 
   // The formatted entry of each reference that has data, by ID, as plain text.

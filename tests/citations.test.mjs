@@ -122,6 +122,16 @@ test("an article with nothing but a year and an address shows the address too: a
   assert.deepEqual(f.rich(["Y"], items).Y, [{ t: "2020", bold: true }, { t: " https://doi.org/10.1000/xyz" }]);
 });
 
+test("a paper whose title or author is just a number: the short style says it once, and with it the address", () => {
+  const f = makeFormatter(read("../styles/slide-short.csl"), { locales });
+  const items = { T: { type: "report", title: "19940012069" }, D: { type: "article-journal", title: "<i>1984</i>", DOI: "10.1000/xyz" }, A: { type: "webpage", author: [{ literal: "007" }], title: "007" },
+    Y: { type: "report", title: "1984", issued: { "date-parts": [[2020]] }, URL: "https://example.org" }, Q: { type: "webpage", title: "???" }, P: { type: "webpage", title: "???", page: "12" } };
+  const texts = { T: "19940012069", D: "1984 https://doi.org/10.1000/xyz", A: "007, 007", Y: "1984 2020", Q: "???", P: "???, 12" };
+  assert.deepEqual(f.entries(Object.keys(items), items), texts);
+  assert.deepEqual(Object.values(f.rich(Object.keys(items), items)).map((pieces) => pieces.map((p) => p.t).join("").trim()), Object.values(texts));
+  assert.deepEqual(f.rich(["T"], items).T, [{ t: "19940012069", italic: true }]);
+});
+
 test("a letter that APA cites in the text only has a name in the list, and a number with nothing behind it gets what the reference has", () => {
   const items = { A: { ...ITEMS.R1 }, L: { type: "personal_communication", author: [{ family: "Moss", given: "E." }], issued: { "date-parts": [[2021]] } },
     K: { type: "personal_communication", title: "Letter about <i>gels</i>", author: ["Kim", "Lee", "Roy"].map((family) => ({ family })), issued: { literal: "2020a" } }, P: { type: "webpage", DOI: "10.1000/xyz" } };

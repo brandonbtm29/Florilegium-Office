@@ -26,9 +26,13 @@ const addressOf = ({ DOI, URL }) => (DOI ? "https://doi.org/" + String(DOI).repl
 export const saysNothing = (text) => /^[^\p{L}\p{N}]*(?:\d+[^\p{L}\p{N}]*)?$/u.test(text);
 // Whether a style may print nothing for a reference because there is nothing to print. With authors and title it does that on purpose: APA cites a letter or an interview in the text only.
 export const isBare = (item) => !plain(item.title) && !peopleOf(item).length;
-// What stands for a reference for which the style prints nothing: what it has, "Kim 2020. A letter. https://example.org".
-export function bareOf(item) {
+// What stands for a reference for which the style prints nothing: what it has, "Kim 2020. A letter. https://example.org". `said`: what the style has printed all the same, a number or a sign. That
+// may be the title ("1984") or a name, which isn't said twice.
+export function bareOf(item, said = "") {
   const people = peopleOf(item);
   const who = people.length > 2 ? `${people[0]} et al.` : people.join(" and ");
-  return [who && `${who} ${yearOf(item)}`.trim(), plain(item.title), addressOf(item)].filter(Boolean).join(". ") || "(a reference without authors, title or address)";
+  const all = [who && `${who} ${yearOf(item)}`.trim(), plain(item.title), addressOf(item)].filter(Boolean);
+  const letters = (text) => text.replace(/[^\p{L}\p{N}]/gu, "");
+  const isSaid = (text) => Boolean(said) && (letters(text) ? letters(text) === letters(said) : said.includes(text));
+  return all.length ? all.filter((text) => !isSaid(text)).join(". ") : "(a reference without authors, title or address)";
 }
