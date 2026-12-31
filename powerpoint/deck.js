@@ -688,6 +688,7 @@ export async function refresh({ items, footerEntries, listEntries, numeric, link
     const isStart = (i) => (slides.items[i].id === start ? 0 : 1);
     let linked = 0;
     const changedMeanwhile = [];
+    const typedIn = [];                                      // the same, but the papers are in
     for (const i of [...work.keys()].sort((x, y) => isStart(x) - isStart(y) || x - y)) {
       const w = work.get(i);
       if (!writes(i)) { repairs.push(...w.repairs); continue; }
@@ -702,7 +703,7 @@ export async function refresh({ items, footerEntries, listEntries, numeric, link
       repairs.push(...w.repairs);
       // The lines at the foot come first: if PowerPoint stops in between, a paper stands there twice, and the next Refresh sees to it.
       const looks = w.looks.slice();
-      looks.push(...await writeFeet(context, w.feet, slides.items[i], { slideStyle, items, options, size, said, lines }));
+      looks.push(...await writeFeet(context, w.feet, slides.items[i], { slideStyle, items, options, size, said, lines, stays: () => typedIn.push(i + 1) }));
       linked += await writeBoxes(context, w.boxes);
       w.plain.forEach((shape) => shape.tags.delete(SOURCES));
       if (w.footer) {
@@ -734,6 +735,7 @@ export async function refresh({ items, footerEntries, listEntries, numeric, link
     // The slide to cite on was left alone: the papers stand nowhere.
     const missed = target && already.length < add.length && changedMeanwhile.includes(slides.items.findIndex((s) => s.id === target) + 1) ? target : null;
     if (missed) ({ perSlide, order } = planCitations(deck, {}));
+    changedMeanwhile.push(...new Set(typedIn));
 
     // References that left the deck in a way no text box can tell, such as a deleted slide.
     const before = cited.isNullObject ? [] : parseList(cited.value);
@@ -939,7 +941,7 @@ function edgeAt(shapes, at, size) {
 
 // Writes the boxes at the foot of one slide (the open one, on the web), and gives those whose looks are to be seen to.
 // `lines`: gets the lines of the new ones. A box that goes, because another has its papers now, goes last.
-async function writeFeet(context, feet, slide, { slideStyle, items, options, size, said, lines }) {
+async function writeFeet(context, feet, slide, { slideStyle, items, options, size, said, lines, stays }) {
   const jobs = [];
   const goes = (f) => !f.fresh && !f.text;
   for (const f of [...feet.filter((x) => !goes(x)), ...feet.filter(goes)]) {
@@ -961,7 +963,12 @@ async function writeFeet(context, feet, slide, { slideStyle, items, options, siz
       w.goal = footTag(w.lines);
       lines.push(...w.lines);
     }
-    if (!w.text) { w.shape.delete(); await context.sync(); continue; }
+    if (!w.text) {                                           // a second box with the same lines: is the person typing in it by now?
+      w.range.load("text");
+      await context.sync();
+      if (w.range.text === w.was) { w.shape.delete(); await context.sync(); } else stays();
+      continue;
+    }
     const { top, height } = w.shape;
     // Of a box without letters PowerPoint may not know a part, nor the size of what comes in.
     w.edits.forEach((e) => { (w.was ? w.range.getSubstring(e.index, e.length) : w.range).text = e.text; });

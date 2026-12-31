@@ -159,6 +159,29 @@ for (const web of [false, true]) {
   });
 }
 
+test("typed into a second box with the same lines, right before it goes: the words stay", async () => {
+  const lost = [];                                           // the round trips at which nobody can see it: right between the last look and that
+  for (let k = 1, typed = true; typed; k++) {
+    setup({});
+    await titles([1, ["P3"]], [0, ["P1", "P2"]]);
+    const { text } = feet(0)[0].copy(doc.slides[0]);
+    const at = doc.syncs + k;
+    typed = false;
+    doc.onSync = (n) => {
+      if (n !== at) return;
+      typed = feet(0).some((f) => f.text === text) || "gone";
+      text.replace(text.chars.length, 0, " (my words)");
+    };
+    await session.insert(["P9"]);
+    doc.onSync = null;
+    await session.refresh();
+    if (typed === true && !feet(0).some((f) => /my words/.test(f.string))) lost.push(k);
+    assert.deepEqual(cited(), ["P1", "P2", "P3", "P9"], `typed at ${k}`);
+    await quiet();
+  }
+  assert.ok(lost.length <= 1, lost.join());
+});
+
 test("a paper goes on the slide that was open when it was inserted, also at the second try", async () => {
   const on = [];                                               // for each round trip at which the person types, and then clicks slide 3
   for (let k = 1; k < 25; k++) {
