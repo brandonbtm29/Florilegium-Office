@@ -1,13 +1,13 @@
 // The add-in's own page in PowerPoint since 0.6.0. It stays out of sight: the tab's buttons start here, the work is done
 // here (session.js), and what the person has to see comes in a small window (shared/window.js).
-import { findFlorilegium } from "../shared/connection.js?v=0.6.5";
-import { createWindows } from "../shared/dialog.js?v=0.6.5";
-import { createHost, goToFlorilegium } from "../shared/host.js?v=0.6.5";
-import { library } from "../shared/library.js?v=0.6.5";
-import { connectRibbon } from "../shared/ribbon.js?v=0.6.5";
-import { ADDIN_VERSION } from "../shared/version.js?v=0.6.5";
-import * as deck from "./deck.js?v=0.6.5";
-import { createDeckSession } from "./session.js?v=0.6.5";
+import { findFlorilegium } from "../shared/connection.js?v=0.8.0";
+import { createWindows } from "../shared/dialog.js?v=0.8.0";
+import { createHost, goToFlorilegium, openPage } from "../shared/host.js?v=0.8.0";
+import { library } from "../shared/library.js?v=0.8.0";
+import { connectRibbon } from "../shared/ribbon.js?v=0.8.0";
+import { ADDIN_VERSION } from "../shared/version.js?v=0.8.0";
+import * as deck from "./deck.js?v=0.8.0";
+import { createDeckSession } from "./session.js?v=0.8.0";
 
 /* global Office */
 
@@ -122,7 +122,7 @@ connectRibbon({
   citeAuthorYear: () => host.run(changeMarkers("author-year"), "Changing the citations…"),
   addReferences: () => host.run(async () => { works(); await connect(); return said(await session.addReferences()); }, "Writing the References slide…"),
   preferences: () => host.open("preferences", preferences),
-  help: () => { Office.context.ui.openBrowserWindow(README); },
+  help: () => openPage(README),
 }, Promise.resolve(), { pane: false });
 
 // Started from Office's list of add-ins, this page opens as a panel. The tab has everything, so the panel closes itself.

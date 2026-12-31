@@ -3,7 +3,7 @@
 Office add-ins for Florilegium, a free citation manager:
 citations in PowerPoint, and a first version for Word.
 
-**Status: early.** Version 0.6.5 cites in PowerPoint: search your library, insert citations at the
+**Status: early.** Version 0.8.0 cites in PowerPoint: search your library, insert citations at the
 cursor (numbers, or author and year), get a short reference line at the bottom of each slide and a References slide in
 the style you pick. The Word add-in is new and still being tested: use it on copies of your documents
 ([`word/CHECK.md`](word/CHECK.md) lists what to try).
@@ -29,18 +29,48 @@ the add-in, even without Florilegium.
 ## Word (first version)
 
 Word citations are stored in Zotero's own format, so coauthors can refresh the document in Zotero, and Florilegium
-refreshes theirs. Cite as in PowerPoint; **Insert Bibliography** puts the reference list at the cursor. **Edit Citation** adds a
-page, words before or after, or leaves out the author; **Edit Library Reference** opens the paper of the citation at the
-cursor in Florilegium. **Update Citations and Bibliography** never overwrites a citation you changed by hand without asking. In
-Word for the web the add-in only reads for now.
+refreshes theirs. In Word for the web the add-in only reads for now, and the citations panel lists no text markers.
+
+- **Cite** opens the search window, **Cite Selected** cites what is selected in Florilegium's list.
+- **Edit Citation** adds a page or words before or after, or leaves out the author or the year. Click in the citation first.
+- **Citations Panel** opens a list of all citations beside the text, in the order of the text or by paper, with a search. Click
+  one to go to it. It marks what needs a look, such as a citation you changed by hand or a retracted paper.
+- **Update** numbers everything again and never overwrites a citation you changed by hand without asking. (Only a number you typed over is
+  put right without a question, in styles with numbers.)
+- **Style** sets how citations and the reference list look.
+- **Open Paper** opens the paper of the citation at the cursor in Florilegium. Anywhere else it brings your library to the front.
+- **More > Insert Reference List** puts the reference list at the cursor.
+
+**Cite** can show a paper in other ways too, under *Show as*: in a sentence ("Kim et al. (2020)"), without the author,
+without the year, or only in the reference list. To take a paper out that is only in the list, click in the list and choose
+**Edit Citation**.
+
+**More > Turn All Citations into Text** (or *This Citation*) makes text markers of them, for heavy editing, Track Changes or Google
+Docs; **Update** makes them citations again.
+
+**More > Settings** sets for each document when citations are updated:
+
+- *While you write*: a moment after you stop typing. After you open a document, this begins with your first click on the Florilegium tab.
+- *At each click*: the usual way. Every button that changes a citation also puts the others and the reference list in order.
+- *Number as you go*: the quickest in a long document. **Cite** puts in the new citation and changes nothing else: a paper that is cited
+  already keeps its number, a new one gets the next free number. Until you click **Update**, the numbers don't follow the order of
+  the text, and new papers aren't in the reference list. The citations panel says how many citations wait. Choosing another setting puts
+  everything in order at once.
+
+**More > Update and Save** updates everything and then saves the document. Word doesn't tell add-ins when you save or close a
+document, so with *Number as you go* use this before you send it to someone.
 
 A document with EndNote citations: choose **Library > Convert a Word document…** in Florilegium. It makes a copy with the
 same text whose citations Florilegium and Zotero can refresh.
 
-Citations typed as text: `[[flor: Kim et al. 2020 #RAB12CD34E]]` becomes a citation when you click **Update Citations and Bibliography**. In
+Citations typed as text: `[[flor: Kim et al. 2020 #RAB12CD34E]]` becomes a citation when you click **Update**. In
 Florilegium, right-click references > **Copy as text marker**. Several papers go in one marker with `;` between them. Put
 words in front with `|` and a page behind the ID (`[[flor: see | Kim 2020 #RAB12CD34E, p. 12]]`), and `-` before the name
-to leave out the author. Only the ID after `#` counts, and only if the paper is in your library.
+to leave out the author, or before the year to leave that out. Only the ID after `#` counts, and only if the paper is in your library.
+
+With Track Changes on, a citation you delete keeps its number and its entry in the list until the deletion is accepted, because it is still in
+the document until then. A text marker in which you deleted letters stays text until you accept or reject that. If Word shows deletions in balloons, it
+becomes the citation you see.
 
 ## How it works
 
@@ -84,7 +114,7 @@ node --test 'tests/*.test.mjs'
   CPAL 1.0 or AGPL 3.0 (`vendor/LICENSE-citeproc-js.txt`); used here under the AGPL. The same version Florilegium
   bundles, with its last line changed from `module.exports = CSL` to `export default CSL;`.
 - `assets/cite-*.png`, `edit-*`, `help-*`, `library-*`, `preferences-*`, `refresh-*`, `references-*`, `selected-*`, `style-*`,
-  `text-*`: icons from Lucide (https://lucide.dev), ISC
+  `text-*`, `instant-*`, `unformat-*` and `assets/tab/`: icons from Lucide (https://lucide.dev), ISC
   license (`assets/LICENSE-lucide.txt`), colored for this project.
 - `vendor/locales-en-US.xml`: the CSL US English locale (https://github.com/citation-style-language/locales),
   CC BY-SA 3.0.

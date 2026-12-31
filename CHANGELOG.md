@@ -3,6 +3,162 @@
 All notable changes to the Florilegium add-ins are listed here, newest first. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 0.8.0 - 2026-12-31
+
+A new Florilegium tab in Word, and a panel that lists the citations of the document. Both need the new `manifest/word.xml`: put it in
+the place of the old one and restart Word. With the old one everything still works, but messages use the names of the new buttons.
+
+### Added
+
+- **Citations Panel**: a list of all citations beside the text, footnotes included, under the headings of your document. Click
+  one and Word goes to it; click in a citation in the text and the panel marks it. From the list you can edit a citation or open its paper.
+  - *By paper* shows each cited paper once, with every place where it is cited, and can cite it again at the cursor.
+  - Search by author, title, year or your own text. Accents don't matter.
+  - *Need a look* shows only what may be wrong: a citation you changed by hand, one that can't be read, a retracted paper, a text marker
+    whose paper isn't in your library.
+  - It follows what you write a moment after you stop, and stays where you scrolled to. Word opens it on the right.
+  - Close it before the last save of a document. Word keeps an open panel in the file, and may say "This add-in is no longer available" when the file
+    is opened again. That message does no harm, and the panel tells you about it until you click *Got it*.
+- **Open Paper** opens the paper of the citation you are in. Anywhere else it brings your library to the front.
+- **Number as you go**, for long documents (More > Settings). Cite puts in the new citation with its number and changes nothing
+  else. It still reads the document first, but it writes no more in a long one than in a short one. A paper that is cited already
+  keeps its number, a new one gets the next free number. Letters go the same way: a second paper of (Kim, 2020) is (Kim,
+  2020b). Until you click Update, the numbers don't follow the order of the text, and new papers aren't in the reference list. Edit Citation changes only that one citation too. The citations panel says how many
+  citations wait, with a link to update them. It takes the place of *Only when you click Update*, which put in text markers. *At
+  each click* stays the usual setting.
+  When Cite or While you write takes longer than five seconds for the second time, in a document with 20 citations or more, a window asks once whether
+  you want this setting. You can also say that it shouldn't ask again in this document.
+- **More > Update and Save** updates everything and then saves the document. Word doesn't tell add-ins when you save or close a
+  document, so the update can't run by itself then. If the update stops, the document isn't saved, and a window says why. A new document
+  that has no name yet is saved too: Word asks for the name. If the update has something to tell you, that comes first.
+
+### Changed
+
+- **The tab has eight big buttons in three groups**, with new icons: *Cite* (Cite, Cite Selected, Edit Citation), *This Document*
+  (Citations Panel, Update, Style) and *Florilegium* (Open Paper, More).
+
+  | Until now | Now |
+  |---|---|
+  | Insert Citation, Insert Selected Citation(s) | Cite, Cite Selected |
+  | Update Citations and Bibliography | Update |
+  | Go to Florilegium, Edit Library Reference | Open Paper |
+  | Insert Bibliography | More > Insert Reference List |
+  | Convert Citations | More > Turn All Citations into Text, Turn This Citation into Text, Turn Text Back into Citations |
+  | Instant Formatting | More > Settings, "When citations are updated in this document" |
+  | Preferences, Help | More > Settings, More > Help |
+
+- **Updates in a long document are quicker.** When a paper comes or goes, only the entries of the reference list that change are written,
+  not the whole list. That also means far fewer steps to undo. The first Update after you open a document looks at the whole list too, and
+  writes only the entries that aren't as the style has them. Only a new style still writes all of it.
+- **A new style, and the first update after Word has started, should no longer take up to 50 seconds** in a list of 150 entries in Word for
+  Windows. Nearly all of that went into asking Word about the indents and spacing of each entry. Florilegium now reads the list in one go.
+- **A new number no longer rewrites a citation's hidden data**, only the number in the text. That was close to half of the time an update
+  took in Word for Windows, and more in a document that Word has become slow with. It also halves the steps to undo. One thing works in
+  another way now, in styles with numbers: if you type over just the number, the next update puts the right one back without asking.
+  Any other change by hand is still asked about. Zotero 10 and 11 cope with such documents, but in these styles their Refresh writes over words
+  you typed into a citation and doesn't ask. So click Update in Florilegium first and choose *Keep mine*.
+- **When much of the reference list changes, or anything in a list of 40 entries or more, it is written in one piece**: one to two seconds for
+  140 entries in Word for Windows, one to five in Word for Mac, and one step to undo, not one for each number. Florilegium looks at the list afterwards. If Word did anything else with it, it takes that back and
+  writes entry by entry as before. That is also what it does for a list with something of yours in it, such as a comment. Tracked changes in other
+  entries stay as they are.
+- **Words you typed into an entry of the reference list stay when you cite.** Cite, Edit Citation and While You Write only give that entry its new
+  number. Update still writes the list as the style has it, but now a window says which words it took out, and where. The same goes for another style,
+  and for words you type in the list while an update runs. If an update has to stop, its window names the
+  words that had already gone. To change an entry for good, change the reference in Florilegium.
+  A journal name that you made shorter counts as yours too, and a number you typed in front of an entry in a style without numbers. So does an entry with words of yours in it when you no longer cite its paper: it stays until Update.
+- **A line of your own in the reference list stays when you cite**, and Update names it when it takes it out. After you open a document, Florilegium can't
+  always tell such a line from the entry of a paper you no longer cite. So the first Cite leaves what it isn't sure of and names it in a window, and Update takes
+  it out. In a style with numbers, that is only an entry at the end of the list: further up, the numbers tell.
+- A text marker that stands in the reference list stays there when you cite, and a window says so once. Update takes it out and names it. Citations belong in the text.
+- **Papers with the same author and year stand in the order of their letters**: (Kim, 2020a, 2020b), also when you picked b first. Update puts the
+  citations right that you have already. *Keep this order* in Edit Citation still keeps yours.
+- Update also puts an entry of the reference list right that has got another paragraph style, such as Normal, the first and the last one too.
+- The list is no longer emptied before it is written, so saving in the middle of an update no longer stores half a list. With a new style,
+  which may put the papers in another order, one may be missing or stand there twice until the update is done.
+- While it works, the bar in the window shows how far it is.
+- PowerPoint's tab is the same as before.
+
+### Fixed
+
+- **Word froze for good at Update** when letters inside a text marker, `[[flor: Kim 2020 #ID]]`, had been deleted with Track Changes on. Seen
+  in Word for Mac. The cause is Word's own search with wildcards, so the add-in now searches for plain text only. It also no longer asks Word
+  about tracked changes near a link, a cross-reference or another field, which may freeze Word too.
+- **After Edit Citation, the next word you type goes behind the citation.** With the cursor in a number it went into the citation.
+- **PowerPoint: a reference with only a DOI or an address put wrong papers at the foot of slides.** The short style prints authors, title and journal. For a web page
+  that has none of them, the papers after it moved up by one, and the last one read "undefined". Now such a reference shows its address, and all others
+  keep their own text. Click *Update Citations and References* in presentations that have one. In Word, most styles print the address. If a
+  style has nothing to print for such a paper, a window now says so.
+- The Close button of a window with much to say stays in sight. The text above it scrolls.
+- **What you type or cite in a leftover "[?]" stays.** Undo right after Cite may stop at a citation that says only "[?]". If you typed on or cited
+  again with the cursor in it, the next Update took that out together with the "[?]". Now only the "[?]" goes, also when you typed several
+  paragraphs there.
+- **No window stays open for good when you open the citations panel for the first time** in Word for Mac. Word can't close a window then that was
+  already open. So Citations Panel now closes the open one first, and shows none until the panel is there.
+- When you chose *Use the style's* for a number you had changed by hand, it came back, but wasn't raised.
+- What you choose about a citation you changed by hand counts for that update only. If you changed it the same way again later, it was written over
+  without a question.
+- When a button's job failed after you had closed its window, nothing said so.
+- With another style, the last entry of the reference list kept the space above it and the right indent that it had of its own.
+- *Only in the reference list* for a cited paper that Zotero's Edit Bibliography had taken out of the list puts it back.
+- A text marker without its `]]` at the end, or with a square bracket in it, was skipped without a word. Update now names it and says why.
+- A text marker with a link or a cross-reference between its brackets stays text, and Update says so. The link went with the marker before.
+- *In a sentence* right behind a word puts a space first.
+- An entry of the reference list that you changed by hand in Zotero gets its present number. It kept the one it had when you changed it.
+- "This add-in is no longer available", in a document from an older version with While You Write, goes away with the first button that changes
+  the document. Until now only Update and Preferences did that.
+
+## 0.7.0 - 2026-12-30
+
+Never published by itself: all of it came out with 0.8.0.
+
+More ways to cite in Word, and citations as plain text for heavy editing. The two new menus on the tab need the new
+`manifest/word.xml`: put it in the place of the old one and restart Word. Everything else is there without it.
+
+### Added
+
+- **Citations in a sentence, in Insert Citation under "Show as".** *In a sentence* writes "Kim et al. (2020)": the name is your own
+  text, and the citation behind it follows the style, so with numbers it is "Kim et al. [1]". *Without the author* gives
+  "(2020)", *Without the year* gives "(Kim et al.)", which Edit Citation can now do too.
+- **Papers only in the reference list**, also under "Show as". The document has to have a list already. To take one out again,
+  click in the list and choose Edit Citation. Zotero's Refresh takes out papers it doesn't know; Update Citations and Bibliography
+  puts them back.
+- **Convert Citations** (new menu): all citations, or the one you clicked in, become text such as `[[flor: Kim 2020 #RAB12CD34E]]`, for
+  moving much text around, a coauthor's Track Changes, or Google Docs. Update Citations and Bibliography makes them citations
+  again, with their pages and words. Citations you changed by hand, and papers that aren't in your library, stay citations. It
+  needs Word 16.100 or later on a Mac, version 2508 or later on Windows.
+- **Instant Formatting** (new menu, also in Preferences), for each document:
+  - *While You Write*: a text marker you type becomes a citation a few seconds after you stop, and the numbers follow when
+    you move or delete a citation. It asks nothing; a citation changed by hand waits for Update. After you open a document it begins
+    with your first click on the Florilegium tab.
+  - *At Each Click*: as until now. This stays the usual way.
+  - *Only When You Click Update*: Insert Citation puts in a text marker, which is quick in a long document. While citations are
+    text, the document is set to this by itself, and Update sets it back.
+
+### Changed
+
+- When Word can't put a citation where a text marker is, such as right behind an equation, that marker stays as text and the others
+  still become citations. Until now the whole update stopped.
+- The cursor stays behind a text marker that becomes a citation, so you can go on typing.
+- A text marker also stays as text, and Update says why, when it has a footnote, a citation or a picture in it, or tracked changes. One in
+  the reference list is named too, because the list is written anew.
+
+### Fixed
+
+- In a text marker, words behind a paper such as "passim" or "personal communication" were read as a page, and so was "part 3". Words
+  stay words now, and "part 3", "line 4" or "note 2" are the part, the line and the note.
+- A text marker that Word made to start with a capital, `[[Flor: …]]`, is found.
+- An insert that was cut short left "[?]" in the text for good. Update takes it out and says so.
+- Update asks before it changes a citation you had changed by hand in Mendeley.
+- Edit Citation could say "This citation changed or was deleted meanwhile" when only its number had changed.
+
+### Good to know
+
+- After a change between a style with raised numbers and another one, check the space behind a name in a sentence: it is your own
+  text, so "Kim et al." and its raised number have none in between. A message reminds you when there are such citations.
+- Undo takes back what *While You Write* did in several steps, about four for a text marker. A marker that Undo has brought back stays
+  text until you click Update. In between, the marker and its citation stand side by side. If you click Update then, it takes the marker
+  out and says so. When it can't tell whether the two belong together, it leaves both and says that too.
+
 ## 0.6.5 - 2026-12-30
 
 ### Fixed

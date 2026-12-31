@@ -9,9 +9,9 @@ const read = (p) => readFileSync(new URL(p, root), "utf8");
 const names = {
   powerpoint: ["Insert Citation", "Insert Selected Citation(s)", "Go to Florilegium", "Update Citations and References", "Citation Style",
     "Citations in the Text", "Add References Slide", "Preferences", "Help"],
-  word: ["Insert Citation", "Insert Selected Citation(s)", "Go to Florilegium", "Edit Citation", "Edit Library Reference", "Citation Style",
-    "Update Citations and Bibliography", "Insert Bibliography", "Preferences", "Help"],
+  word: ["Cite", "Cite Selected", "Edit Citation", "Citations Panel", "Update", "Style", "Open Paper", "More"],
 };
+const more = ["Update and Save", "Insert Reference List", "Turn All Citations into Text", "Turn This Citation into Text", "Turn Text Back into Citations", "Settings…", "Help"];
 const styles = ["ACS", "APA", "Nature", "More Styles…"];
 
 for (const app of ["powerpoint", "word"]) {
@@ -24,14 +24,16 @@ for (const app of ["powerpoint", "word"]) {
     assert.ok(!/<OfficeTab|TaskpaneId/.test(xml));
     const buttons = [...tab.matchAll(/<Control [^>]*>\s*<Label resid="([^"]+)"/g)].map((m) => text[m[1]]);
     assert.deepEqual(buttons, names[app]);
-    const menu = /id="Florilegium\.Style">[\s\S]*?<Items>([\s\S]*?)<\/Items>/.exec(tab)[1];
-    assert.deepEqual([...menu.matchAll(/<Item [^>]*>\s*<Label resid="([^"]+)"/g)].map((m) => text[m[1]]), styles);
+    const menu = (name) => [...new RegExp(`id="Florilegium\\.${name}">[\\s\\S]*?<Items>([\\s\\S]*?)</Items>`).exec(tab)[1]
+      .matchAll(/<Item [^>]*>\s*<Label resid="([^"]+)"/g)].map((m) => text[m[1]]);
+    assert.deepEqual(menu("Style"), styles);
+    if (app === "word") assert.deepEqual(menu("More"), more);
     const ids = [...xml.matchAll(/<(?:CustomTab|Group|Control|Item)\b[^>]* id="([^"]+)"/g)].map((m) => m[1]);
     assert.equal(new Set(ids).size, ids.length);
   });
 
   test(`${app}: every button has something to do in the add-in's page`, () => {
-    const wanted = [...xml.matchAll(/<FunctionName>(\w+)</g)].map((m) => m[1]);
+    const wanted = [...new Set([...xml.matchAll(/<FunctionName>(\w+)</g)].map((m) => m[1]))];
     const block = /connectRibbon\(\{([\s\S]*?)\n\}, Promise/.exec(read(`${app}/host.js`))[1];
     assert.deepEqual([...block.matchAll(/^ {2}(\w+):/gm)].map((m) => m[1]).sort(), wanted.slice().sort());
   });

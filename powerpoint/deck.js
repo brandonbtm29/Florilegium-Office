@@ -13,10 +13,10 @@
 // What each PowerPointApi version adds here: 1.4 italic and bold, 1.5 the least the add-in needs, 1.8 subscript,
 // superscript and what is inside a group, 1.10 links on text (setting and reading them).
 
-import { TAGS, parseClusters, markerText, referenceLines, linkFor, sameText } from "../shared/citations.js?v=0.6.5";
-import { NEW_MARKER, matchBox, planDeck, boxWork, placeForNew, parseTexts } from "../shared/markers.js?v=0.6.5";
-import { itemForDocument, itemsForDocument } from "../shared/private.js?v=0.6.5";
-import { flatten, placeRuns, signature } from "../shared/rich.js?v=0.6.5";
+import { TAGS, parseClusters, markerText, referenceLines, linkFor, sameText } from "../shared/citations.js?v=0.8.0";
+import { NEW_MARKER, matchBox, planDeck, boxWork, placeForNew, parseTexts } from "../shared/markers.js?v=0.8.0";
+import { itemForDocument, itemsForDocument } from "../shared/private.js?v=0.8.0";
+import { flatten, placeRuns, signature } from "../shared/rich.js?v=0.8.0";
 
 /* global Office, PowerPoint */
 
@@ -390,7 +390,7 @@ async function openSlide(context, id) {
     if (await openSlideId(context) === id) { await pause(timing.settle); return; }
     await pause(timing.wait);
   }
-  throw new Error("PowerPoint didn't open the slide to update. Nothing on it was changed: click Refresh again.");
+  throw new Error("PowerPoint didn't open the slide to update. Nothing on it was changed: click Update Citations and References again.");
 }
 
 // Finds every citation again, writes its marker, rebuilds each slide's footer and the References slide. Only what
