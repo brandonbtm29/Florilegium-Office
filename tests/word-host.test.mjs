@@ -161,16 +161,104 @@ test("Help on the web, where Office can't open a page itself", async () => {
   assert.equal(office.links.length, 0);
 });
 
-test("a document that starts the add-in, as those of a test version did: Update and a choice in Preferences end that", async () => {
+test("a document that starts the add-in, as those of a test version did: every button that changes the document ends that", async () => {
   await office.click("updateCitations");
   assert.deepEqual(office.startups, []);               // a document that never did stays as it is
-  for (const button of ["updateCitations", "instantClick", "instantOn"]) {
+  installPage("view");
+  flor.selected = [A];
+  const buttons = ["updateCitations", "instantClick", "instantOn", "insertSelected", "styleApa", "insertBibliography", "unformatAll"];
+  for (const button of buttons) {
+    if (button === "insertBibliography") word.selection = word.body.range(word.body.nodes.length - 1, word.body.nodes.length - 1);
     office.startup = "Load";
     await office.click(button);
+    if (office.window) office.window.closedByPerson();
     assert.equal(office.startup, "None", button);
   }
-  await office.click("instantOff");
-  assert.equal(office.startups.length, 3);
+  for (const button of ["preferences", "openPaper", "citationsPanel"]) {                 // and no other: they leave the document as it is
+    office.startup = "Load";
+    await office.click(button);
+    if (office.window) office.window.closedByPerson();
+    assert.equal(office.startup, "Load", button);
+  }
+  assert.equal(office.startups.length, buttons.length);
+  await office.click("citationsPanel");                // closed, or it is still busy in the next test
+  await closing();
+});
+
+test("Edit Citation with the cursor in a number: afterwards it is behind the citation, so the next word doesn't go in there", async () => {
+  flor.selected = [A];
+  await office.click("insertSelected");
+  const typed = () => {                                // in place of what is selected, as in Word
+    const { story, a, b } = word.selection;
+    story.nodes.splice(story.at(a), story.at(b) - story.at(a), { t: "ch", c: "x", fmt: {} });
+    return [word.text(), shown(word.fields[0])];
+  };
+  word.cursorIn(word.fields[0]);
+  const w = await office.click("editCitation");
+  w.data.model.items[0].locator = "3";
+  await w.press("saveCitation", w.data.model);
+  assert.deepEqual(typed(), ["Carbon sorbs it1x. Gels do too.\r\r", "1"]);
+  for (const leave of [(w2) => w2.closedByPerson(), (w2) => w2.say({ type: "close" })]) {              // the X, and Cancel
+    word.cursorIn(word.fields[0]);
+    leave(await office.click("editCitation"));
+    const { syncs } = word.log;
+    await closing();
+    assert.equal(word.log.syncs, syncs);               // nothing moves the cursor while the person types on already
+    assert.equal(typed()[1], "1");
+  }
+  // Who clicks somewhere else while the window is open finds the cursor there afterwards, also after Save.
+  word.cursorIn(word.fields[0]);
+  const again = await office.click("editCitation");
+  again.data.model.items[0].locator = "4";
+  word.cursor("Gels");
+  await again.press("saveCitation", again.data.model);
+  await closing();
+  assert.match(typed()[0], /Gelsx do/);
+  installPage("view");
+  await office.click("citationsPanel");
+  word.cursorIn(word.fields[0]);
+  (await office.click("editCitation")).closedByPerson();
+  await closing();
+  assert.equal(typed()[1], "1");
+  // The same with a citation that is selected as a whole, as after a click on it in the panel.
+  word.selection = word.body.range(...["begin", "end"].map((t, i) => word.body.nodes.findIndex((n) => n.t === t) + i));
+  (await office.click("editCitation")).closedByPerson();
+  await closing();
+  assert.equal(typed()[1], "1");
+});
+
+test("with the panel open but the keyboard in the text, a window that closes doesn't move the cursor of who types on", async () => {
+  const page = installPage("view");
+  await office.click("citationsPanel");
+  await moment();
+  let got = 0;
+  word.onSelect = () => { got += 1; };
+  word.cursor("Gels");
+  await office.click("preferences");
+  office.window.closedByPerson();
+  page.page.hasFocus = false;
+  await closing();
+  assert.equal(got, 0);
+});
+
+test("the citations panel takes the keyboard when it opens: the text gets it back, unless the person does something first", async () => {
+  const page = installPage("view");
+  let got = 0;
+  word.onSelect = () => { got += 1; page.page.hasFocus = false; };
+  const open = async (then) => {
+    page.page.hasFocus = true;
+    got = 0;
+    let ring = () => {};                               // half a second later
+    globalThis.setTimeout = (f, ms) => { if (ms !== 500) return quick(f, ms); ring = f; return 0; };
+    try { await office.click("citationsPanel"); await then(); } finally { globalThis.setTimeout = quick; }
+    ring();
+    await moment();
+    await office.click("citationsPanel");
+    return got;
+  };
+  assert.equal(await open(async () => {}), 1);
+  assert.equal(await open(async () => { page.tell("keydown"); }), 0);
+  assert.equal(await open(() => office.click("preferences")), 0);
 });
 
 test("Florilegium was closed while the window to choose a paper was open: it says so, and asks nobody", async () => {
@@ -198,6 +286,7 @@ async function hurried(job) {
   try { await job(); } finally { globalThis.setTimeout = quick; }
 }
 const moment = () => new Promise((r) => { quick(r, 60); });
+const closing = () => new Promise((r) => { quick(r, 260); });          // a window: the add-in waits a moment, in case another one opens
 const typed = (text) => {
   const { story, b } = word.selection;
   story.nodes.splice(story.at(b), 0, ...[...text].map((c) => ({ t: "ch", c, fmt: {} })));
@@ -209,7 +298,7 @@ test("Insert Citation shows a paper in other ways too", async () => {
   const w = await office.click("insertCitation");
   assert.deepEqual(w.data.forms.map((f) => f.value), ["", "sentence", "no-author", "no-year", "list"]);
   await w.press("insert", [A], "sentence");
-  assert.equal(word.text(), "Carbon sorbs itAdams (2020). Gels do too.\r\r");
+  assert.equal(word.text(), "Carbon sorbs it Adams (2020). Gels do too.\r\r");
   await office.click("insertCitation");
   await office.window.press("insert", [B], "list");
   assert.match(office.window.answer.error, /no reference list yet/);
@@ -315,9 +404,10 @@ test("a document that has it on is watched from the start; all to text stops it,
     await moment();
     assert.deepEqual([word.listeners.length, word.fields.length], [1, 1]);
     word.cursor("do too");
+    office.startup = "Load";                           // as a test version left it
     await typed(` [[flor: Brown #${B}]]`);
     await moment();
-    assert.equal(word.fields.length, 2);
+    assert.deepEqual([word.fields.length, office.startup], [2, "None"]);
   });
 });
 
@@ -379,7 +469,7 @@ test("with the panel open, the keyboard goes back to the text when a window clos
   await w.press("insert", [A], "");
   await closing();
   assert.deepEqual([office.window, did.at(-1), page.page.hasFocus], [null, "select", false]);
-  assert.match((await office.click("preferences")).data.details.join("\n"), /The panel had the keyboard when the last window closed: before true, after select false/);
+  assert.match((await office.click("preferences")).data.details.join("\n"), /The panel had the keyboard when it opened or the last window closed: before true, after select false/);
   did.length = 0;
   page.tell("keydown");                                // a search, say
   office.window.closedByPerson();
@@ -393,6 +483,19 @@ test("with the panel open, the keyboard goes back to the text when a window clos
   did.length = 0;
   await close("preferences");
   assert.deepEqual([did, page.page.hasFocus], [["select", "activate"], false]);
+});
+
+test("Details keep how long the last updates took, so it can be seen whether Word gets slower", async () => {
+  const details = async () => { const { data } = await office.click("preferences"); office.window.closedByPerson(); return data.details.join("\n"); };
+  assert.doesNotMatch(await details(), /Updates so far/);
+  flor.selected = [A];
+  await office.click("insertSelected");
+  await office.click("updateCitations");               // nothing to write
+  await office.click("styleApa");
+  if (office.window) office.window.closedByPerson();
+  word.cursor("too");
+  await office.click("insertSelected");
+  assert.match(await details(), /Updates so far, text markers \+ citations: (\d\d:\d\d 0 \+ \d+ in \d+\.\d s(, )?){2}$/m);
 });
 
 // The panel open, a citation in the text for each of `cited` ({after, id, page}), and the entry of the last one clicked.
@@ -415,7 +518,6 @@ async function withPanel(cited) {
   await page.querySelectorAll("button.entry").at(-1).tell("click");
   return { page, edit: page.querySelectorAll("button").find((b) => b.textContent === "Edit") };
 }
-const closing = () => new Promise((r) => { quick(r, 260); });
 const pages = () => word.fields.map((f) => JSON.parse(f.code.slice(f.code.indexOf("{"), f.code.lastIndexOf("}") + 1)).citationItems[0].locator || "");
 
 test("Edit in the panel right after the numbers have changed: the citation that was clicked, not another one of the same paper", async () => {

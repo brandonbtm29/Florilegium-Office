@@ -90,7 +90,7 @@ The add-in refuses to write there. That is on purpose: setting the text of such 
 
 | Step | Do | Look for |
 |---|---|---|
-| C1 | Open the document from A in Word for the web; every button of the tab | A window explains why it can't write there; nothing changes. Note what the Citations Panel does |
+| C1 | Open the document from A in Word for the web; every button of the tab. Open the Citations Panel, type a word and press Ctrl+Z once | A window explains why it can't write there; nothing changes. The panel lists the citations, but no text markers. The one Ctrl+Z takes the word back |
 | C2 | Type a sentence beside a citation, close, open it in desktop Word, Update there | The citations are whole; at most new numbers, no questions |
 | C3 | Zotero > Refresh there | No dialog |
 
@@ -98,7 +98,8 @@ The add-in refuses to write there. That is on purpose: setting the text of such 
 
 Take the new `manifest/word.xml` first (see Install) and restart Word: **More** has *Turn All Citations into Text*,
 and **Settings** says when citations are updated. Use the document from A, with a list, in APA. On a Mac all but D12 ran on 2026-12-30.
-After that much changed in how text markers, Undo and While you write work, so do D8, D9, D13 to D15 and D17 to D28 again there.
+After that much changed in how text markers, Undo and While you write work, so do D8, D9, D13 to D15 and D17 to D28 again there. On 2026-12-30 they ran there again and on Windows; after that the search for text
+markers, the writing of the list and the cursor after Edit Citation changed, so do D8, D9, D13, D14, D23 to D24, E11 to E11c and part G once more.
 
 | Step | Do | Look for |
 |---|---|---|
@@ -118,14 +119,16 @@ After that much changed in how text markers, Undo and While you write work, so d
 | D14 | Then Undo, one at a time, and wait ten seconds after each. Then the same again, but stop with the marker and its citation side by side and click Update | Nothing changes by itself between two Undos. The marker is back after about four (more with a reference list) and stays text. Update in between leaves one citation and no marker, and says so in a window |
 | D15 | Delete a citation; cut a paragraph with one and paste it further up | The numbers follow by themselves each time |
 | D16 | Type normally for some minutes in a long document with it on | Typing doesn't stutter; nothing flashes |
-| D17 | While you write is on. Save, close and open the document, and type a marker **before any click on the tab**. Then click any button of the tab and type another one | Word opens the document without any message. The first marker stays text until you click Update; the second one becomes a citation by itself |
+| D17 | While you write is on. Save, close and open the document, and type a marker **before any click on the tab**. Then click any button of the tab and type another one | Word opens the document without any message. The first marker stays text at first. When you type the second one, both become citations by themselves |
 | D18 | More > Settings: Only when you click Update. Cite twice, also In a sentence | Text markers right away, in the place of the cursor. Update makes citations of them |
 | D19 | The cursor right behind an equation: Cite, In a sentence; and in the setting of D18 a normal one | Both are refused with the steps of A31 and leave nothing behind, no name and no text marker in the equation. After the Right arrow and a space the marker goes in, and Update makes a citation of it |
 | D20 | While you write is on. A line that starts with a citation; at the end of the line above it type a text marker of the same paper. The same with Update instead of While you write, and with a space, a tab or a line break (Shift+Enter) between the two | Each time the marker becomes a citation: two citations of one paper, and nothing disappears |
 | D21 | Cite a paper with Cite. Type a text marker of the same paper right in front of it, with nothing in between, then Update | Both stay. A window says that the same citation stands right behind it, and to delete one of the two |
 | D22 | A document that an older version saved with While you write on. Open it, Update, save, close, open it again. Then a new document with While you write on, saved: open it on a computer without the add-in | The old one may say "This add-in is no longer available" the first time, not after Update. The new one opens without any message everywhere. If a message stays: rename a copy to .zip and note what is in `word/webextensions` |
-| D23 | Track Changes on. Type a text marker, delete a few letters of its name, and Update. Then accept the change, Update | It stays text, and a window says that it has tracked changes. Then it becomes a citation |
-| D24 | While you write and Track Changes on. Type a text marker and stop. Then delete a citation | Both are taken care of. Track Changes is on afterwards, and Word marks no changes at the citation it made |
+| D23 | **Save all other documents first: Word froze here before.** Type four text markers, each in a paragraph of its own, with Track Changes off. Turn it on and delete a few letters: of the name in the first, of the ID in the second, one of the two last brackets in the third, the word "flor" in the fourth. Update; open the Citations Panel; Cite in the same paragraph; While you write on, and type a word. Then accept the changes, Update. All of it with deletions shown in the line, and once more in balloons | Word answers each time. **In the line:** all four stay text, and a window says that they have tracked changes. After accepting, the first becomes a citation; the second is named as not in your library, or without an ID; the third as one whose ]] is missing. The fourth is ordinary text by then, and isn't named. **In balloons:** all that happens at once, without accepting. Note it if Word does something else there |
+| D23a | **Save all other documents first.** With Track Changes on, in one paragraph: a text marker without its last bracket, and a cross-reference behind it (References > Cross-reference). Click in the cross-reference and press F9. In another paragraph, a text marker with a link between its brackets: `[[flor: x #ID, https://example.org]]`, with a space behind the address so that Word makes it a link. Update; Citations Panel; While you write on, and type a word | Word answers each time. Both markers stay text, and the window says why: the ]] is missing, and a link is in it. The cross-reference and the link are still there |
+| D23b | A text marker with one bracket missing at its end, and one with a square bracket in its words. Update | Both stay text, and a window names them and says why |
+| D24 | While you write and Track Changes on. Type a text marker and stop. Then delete a citation | The marker becomes a citation. Track Changes is on afterwards, and Word marks no changes at the citation it made. The deleted citation keeps its number and its entry in the list until the deletion is accepted; then the numbers follow |
 | D25 | Style Nature, While you write on, two citations further down. Type a text marker above them. When it is a citation, Undo **once**, wait ten seconds, then type another text marker somewhere else | Nothing by itself after the Undo. After the second marker all numbers are right, and Update asks nothing |
 | D26 | Type a text marker, put a footnote inside it, Update | It stays text, the footnote is still there, and a window says why |
 | D27 | While you write on. Type a text marker; when it is a citation, Undo until both stand side by side. Edit Citation, page 12, Save, then Update | One citation with the page. The marker is gone, and a window says so |
@@ -147,7 +150,9 @@ A long document with headings, as a copy.
 | E8 | Search for an author with an accent, without typing the accent; two words | The right ones are left |
 | E9 | Change the text of a citation by hand | "1 needs a look". A click shows only that one |
 | E10 | Close the panel with its own X, then type; then Citations Panel again | It opens with everything up to date |
-| E11 | With the panel open, and the cursor in the text: Cite, choose a paper, Insert. Then type a word **without a click**. The same after Edit Citation, More Styles, Settings and Help, and after closing each window with its X | The word lands in the text, behind the citation or where the cursor was. If it doesn't: More > Settings > Details, the line "The panel had the keyboard when the last window closed" |
+| E11 | With the panel open, and the cursor in the text: Cite, choose a paper, Insert. Then type a word **without a click**. The same after Edit Citation, More Styles, Settings and Help, and after closing each window with its X | The word lands in the text, behind the citation or where the cursor was. If it doesn't: More > Settings > Details, the line "The panel had the keyboard when it opened or the last window closed" |
+| E11b | With the panel open and with it closed: click **in** a number, Edit Citation, add a page, Save, and type a word **as soon as the window is gone**. The same with Cancel and with the X. Once more, but click somewhere else in the text while the window is open. Then open the panel with its button and type a word without a click | The word stands behind the citation each time, never in it, with its letters in order; after a click somewhere else, it stands there. After the panel opens, the word lands in the text |
+| E11c | In a numbered style with raised numbers, type a word over a number. Update, *Use the style's* | The number is back and raised |
 | E12 | Scroll the panel in the long document, to the middle and to the end, in both views | The headings stay at the top and nothing shows through them |
 | E13 | Click a citation far down in the panel. Edit it there and Save, twice in a row, without waiting | The list stays where it was, and the window opens for that citation both times |
 | E14 | Click in the panel's search field and type while an update runs (While you write) | What you type stays in the field |
@@ -174,6 +179,10 @@ Your longest document, **as a copy**, with a reference list and a numbered style
 | G3 | The same with a marker behind the last citation, with one in front of the first, and with a citation deleted | The entry comes at the end or at the beginning, or goes; all as in G2 |
 | G4 | Undo, one at a time, until the marker is back. Then Update | Fewer steps than there are entries in the list. The document is right after Update |
 | G5 | The same in APA with a paper that comes first in the alphabet, and one that comes last | As in G2 |
+| G6 | A text marker in front of the first citation, Update, and save (Ctrl+S, Mac: Cmd+S) while the window says "Writing the reference list". Open the saved file | Every entry is in the list, also if some still have the old number |
+| G7 | In a freshly started Word: Update with a new marker in front of the first citation, and note "The last update". Go on for half an hour or 20 such updates and do it again | The second time takes about as long as the first. If not, note both and the memory Word uses |
+| G8 | Choose another style and watch the list. Then the first one again | Every entry has the look of the new style: italics, bold, tabs, indents. No empty line, and none twice or missing once the update is done. The list is never empty meanwhile |
+| G9 | Delete two sentences whose papers stand side by side in the list, and Update. Type a word right behind the last entry of the list, and Update with one more paper. Move a sentence with a citation from the end of the document to its beginning, and Update | Each time only the entries that change are written, as "The last update" in Details says. No empty line; the word behind the list is still there |
 
 ## If something goes wrong
 

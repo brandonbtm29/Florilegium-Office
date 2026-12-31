@@ -115,7 +115,7 @@ test("what Update won't turn into a citation, and what an Undo has left halfway,
   const markers = ["", "holds", "isTracked", "inList", "isHalfway"].map((what) => ({ text: "[[flor: Adams 2020 #RADAMS22222]]", before: 4, twin: "", [what]: true }));
   const { rows } = overviewOf({ citations, lists: [], extras: {}, markers }, known, ours);
   assert.deepEqual(rows.map((r) => r.problems.join()), ["", "Not finished: click Update", "Not finished: click Update", "You changed this text by hand", "",
-    "There is a citation, a note or a picture in it, so it stays text", "It has tracked changes, so it stays text",
+    "There is a citation, a link, another field, a note or a picture in it, so it stays text", "It has tracked changes, so it stays text",
     "It stands in the reference list, which Update writes anew: put it in the text", "Not finished: click Update"]);
 });
 
@@ -213,6 +213,19 @@ test("by paper: how often each is cited, where, and a way to cite it again", asy
   await page.click("4");
   await page.click("Cite again");
   assert.deepEqual(said, [["show", "(2020)"], ["cite", A]]);
+});
+
+test("a paper without an author goes by its title, not by its year alone", async () => {
+  items.RREPORT222 = { ...paper("RREPORT222", "", 2004, "Carbon handbook"), author: [] };
+  new FakeWord().install().paragraph(["See ", cite([B, "RREPORT222"], "(Brown, 2019; Carbon handbook, 2004)"), "."]);
+  const { page, panel, list: rows } = setUp();
+  await panel.open();
+  assert.deepEqual(rows(), ["(Brown, 2019; Carbon handbook, 2004) | Brown 2019 · Soft gels | Carbon handbook · 2004"]);
+  await page.querySelectorAll("button.entry")[0].tell("click");
+  assert.match(rows()[0], /Open Brown 2019 \| Open Carbon handbook$/);
+  await page.click("By paper");
+  assert.deepEqual(rows(), ["Brown 2019 | 1× | Soft gels", "Carbon handbook · 2004 | 1×"]);
+  delete items.RREPORT222;
 });
 
 test("search and what needs a look; the arrow keys go through the list", async () => {

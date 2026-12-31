@@ -26,15 +26,19 @@ const withoutNumber = (line) => {
 
 // `old`: the list's text as Word has it, a paragraph for each entry; `runs`: what it should be; `known`: the runs Florilegium wrote
 // the last time, if it did: an entry whose text is the same may be in italics now that wasn't.
-// Returns null if the list is better written as a whole, else what to do, from the end of the list to its beginning: [{at: which
-// paragraph (of the old ones), and
+// `all`: every entry gets its text again, in its own place: a list that is emptied first and filled again is half a list for as long as that
+// takes, and Word may save it just then.
+// Returns null if too much is another, or if the list has one entry only, now or then; else what to do, in this order (Word may save, or stop,
+// after any of it): with `all`, first the entries that only get other formats, so that the list has another text than it should until all is
+// done, and the next Update sees that; then the new entries, the texts and numbers, and at last what goes, so that a paper that moves is
+// there twice for a moment and not gone. Of each kind from the end of the list to its beginning. [{at: which paragraph (of the old ones), and
 //   number: {from, to}   if only its number changes
 //   runs                 if it gets another text
 //   gone: true           if it goes
 //   after: [runs, …]     the new entries behind it, if any}].
 // The first paragraph and the last one always stay, with another text if need be: the field starts in one and ends in the other. New
 // ones only come behind a paragraph that isn't the last.
-export function changesOf(old, runs, known = null) {
+export function changesOf(old, runs, known = null, { all = false } = {}) {
   const were = old.replace(/[\r\n\v]+$/, "").split(/\r\n?|\n/);
   const lines = linesOf(runs);
   const [n, m] = [were.length, lines.length];
@@ -60,7 +64,7 @@ export function changesOf(old, runs, known = null) {
   pairs.forEach(([i, k], p) => {
     const [from, to] = [numberOf(were[i]), numberOf(texts[k])];
     const wrote = before.get(nameOf(texts[k]));
-    if (!sameText(were[i].replace(NUMBER, ""), texts[k].replace(NUMBER, "")) || (wrote && !sameRuns(withoutNumber(wrote), withoutNumber(lines[k]))) || Boolean(from) !== Boolean(to)) put(i, lines[k]);
+    if (all || !sameText(were[i].replace(NUMBER, ""), texts[k].replace(NUMBER, "")) || (wrote && !sameRuns(withoutNumber(wrote), withoutNumber(lines[k]))) || Boolean(from) !== Boolean(to)) put(i, lines[k]);
     else if (from !== to) step(i, { number: { from, to } });
     if (p === pairs.length - 1) return;
     // Between this one and the next: as many as there are both of get another text, the others go or are new.
@@ -71,31 +75,36 @@ export function changesOf(old, runs, known = null) {
     const after = lines.slice(k + both + 1, k2);
     if (after.length) { step(i + both, { after }); written += after.length; }
   });
-  return written > m / 2 ? null : [...steps.values()].sort((x, y) => y.at - x.at);
+  const turn = ({ at, runs: line, after, gone }) => (all && line && !after && plainText(line) === were[at] ? 0 : after ? 1 : gone ? 3 : 2);
+  return !all && written > m / 2 ? null : [...steps.values()].sort((x, y) => turn(x) - turn(y) || y.at - x.at);
 }
 
 // What this session has written of the lists: their entries are in the right italics then, as long as nobody changes or undoes anything.
 export function createWritten() {
   const written = new Map();                           // index -> runs
   let misses = 0;                                      // how often in a row Word did something else with a few changes
+  let misplaced = 0;                                   // and with every entry in its place
   let isOutdated = false;                              // a list may be in the formats of another style
   return {
-    // Gives each list that gets another text (`lists`: planRefresh's) its `changes`, or none if all of it has to be written. `texts`:
-    // the lists as they are; `whole`: write all of it; `thorough`: also if this session doesn't know how it was written. Returns what
-    // to call with applyPlan's result.
+    // Gives each list that gets another text (`lists`: planRefresh's) its `changes`, or none if all of it has to be written, and `inPlace`:
+    // whether to try that entry by entry. `texts`: the lists as they are; `whole`: write all of it; `thorough`: also if this session
+    // doesn't know how it was written. Returns what to call with applyPlan's result.
     plan(texts, lists, { whole = false, thorough = false, restyle = false } = {}) {
       const known = new Map([...written].filter(([i, runs]) => sameText(plainText(runs), texts[i])));
       if (!whole && !restyle && !isOutdated && misses < 2) for (const l of lists) {
         if (known.has(l.index) || !thorough) l.changes = changesOf(texts[l.index], l.runs, known.get(l.index));
       }
-      const isTried = lists.some((l) => l.changes);
+      for (const l of lists) l.inPlace = misplaced < 2;
       written.clear();                                 // if it fails, nobody knows how they are
-      return ({ odd, whole: isWhole }) => {
-        if (isTried) misses = isWhole ? misses + 1 : 0;
+      return ({ odd, ways = [] }) => {                 // `ways`: how the lists were written, see applyPlan
+        const count = (way, before) => (ways.some((w) => w[way]) ? before + 1 : ways.some((w) => w.way === way) ? 0 : before);
+        misses = count("few", misses);
+        misplaced = count("inPlace", misplaced);
         if (lists.length) isOutdated = false;
         if (!odd.length) {
           known.forEach((runs, i) => written.set(i, runs));
-          lists.filter((l) => !l.changes || known.has(l.index)).forEach((l) => written.set(l.index, l.runs));
+          const few = (l) => ways.some((w) => w.index === l.index && w.way === "few");
+          lists.filter((l) => !few(l) || known.has(l.index)).forEach((l) => written.set(l.index, l.runs));
         }
         if (restyle && texts.some((_, i) => !written.has(i))) isOutdated = true;           // both styles give it the same text
       };

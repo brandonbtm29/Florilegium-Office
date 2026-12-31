@@ -283,11 +283,11 @@ function planList(l, index, made, out, toList) {
   if (l.absent) { leave(`it shows ${l.absent} reference(s) added by hand in Zotero, which this file doesn't carry`); return; }
   if (!toList) return;
   if (!made) { leave("this style has no reference list"); return; }
-  const entries = made.entries.filter((e) => !l.omitted.has(e.id));
+  const entries = made.entries.map((e, i) => ({ ...e, number: i + 1 })).filter((e) => !l.omitted.has(e.id));
   const runs = [];
   entries.forEach((e, i) => {
     if (i) runs.push({ text: "\n" });
-    runs.push(...(l.custom.has(e.id) ? rtfRuns(l.custom.get(e.id)) : htmlRuns(e.html)));
+    runs.push(...(l.custom.has(e.id) ? numbered(rtfRuns(l.custom.get(e.id)), htmlRuns(e.html), e.number) : htmlRuns(e.html)));
   });
   const merged = mergeRuns(runs);
   const text = plainText(merged);
@@ -297,6 +297,21 @@ function planList(l, index, made, out, toList) {
   const write = { index, ...(code ? { code } : {}) };
   if (!sameText(text, l.text)) Object.assign(write, { text, runs: merged });
   if (write.code || write.runs) out.lists.push(write);
+}
+
+// An entry changed by hand in Zotero carries the number it had then. `now`: what the style writes for it. Its number, `number`, is
+// taken where both start with one in the same way, "(3)" or "3." and so on.
+const NUMBER = /^([^\p{L}\p{N}]{0,2})(\d+)([^\p{L}\p{N}])/u;
+function numbered(runs, now, number) {
+  const [was, is] = [runs, now].map((all) => NUMBER.exec(plainText(all)));
+  if (!was || !is || was[1] !== is[1] || was[3].trim() !== is[3].trim() || Number(is[2]) !== number) return runs;
+  let at = 0;
+  return runs.map((r) => {
+    const from = was[1].length - at;
+    at += r.text.length;
+    return from >= 0 && from + was[2].length <= r.text.length
+      ? { ...r, text: r.text.slice(0, from) + is[2] + r.text.slice(from + was[2].length) } : r;
+  });
 }
 
 // References with the same DOI but no shared URI (cited from two libraries): Zotero lists both, so Florilegium does too,

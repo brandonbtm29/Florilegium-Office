@@ -8,6 +8,9 @@ import { createOurs, inWords, isHalfDone, readReferences } from "./plan.js?v=0.8
 import { readMarker } from "./typed.js?v=0.8.0";
 import { onlyInList } from "./unformatted.js?v=0.8.0";
 
+// `p`: a paper of the overview. Without an author its line is only the year, which names no paper.
+export const hasAuthor = (p) => /\p{L}/u.test(p.line);
+
 const PLACES = { page: "p.", chapter: "ch.", section: "sec.", figure: "fig.", table: "table", equation: "eq." };
 const placeOf = (it) => (it.locator ? `${PLACES[it.label || "page"] || it.label} ${it.locator}` : "");
 // "Kim 2020; Lee 2021, p. 3" of "[[flor: Kim 2020 #ID; Lee 2021 #ID, p. 3]]".
@@ -73,7 +76,7 @@ export function overviewOf(d, known = null, ours = createOurs()) {
     if (m.twin) row.problems.push("The same citation stands right behind it");
     if (m.isHalfway) row.problems.push("Not finished: click Update");
     if (m.inList) row.problems.push("It stands in the reference list, which Update writes anew: put it in the text");
-    if (m.holds) row.problems.push("There is a citation, a note or a picture in it, so it stays text");
+    if (m.holds) row.problems.push("There is a citation, a link, another field, a note or a picture in it, so it stays text");
     if (m.isTracked) row.problems.push("It has tracked changes, so it stays text");
     if (!row.problems.length) row.notes.push("Text until you click Update");
     return row;
@@ -91,7 +94,7 @@ export function overviewOf(d, known = null, ours = createOurs()) {
     const { rows: places, notes } = paper(nameOf(p.id, p.uris), p.id, p.itemData);
     if (!places.length) notes.unshift("Only in the reference list");
   }
-  const name = (p) => `${p.line || p.title} ${p.title}`;
+  const name = (p) => (hasAuthor(p) ? `${p.line} ${p.title}` : `${p.title} ${p.line}`);
   const byName = [...papers.values()].sort((a, b) => name(a).localeCompare(name(b)));
   return { rows: all, sections: (d.sections || []).map(({ text, level }) => ({ text, level })), papers: byName,
     counts: { citations: rows.length, markers: typed.length, papers: new Set(rows.flatMap((r) => r.papers.map((p) => p.key))).size, look: all.filter((r) => r.problems.length).length } };

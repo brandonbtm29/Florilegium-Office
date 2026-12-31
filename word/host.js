@@ -70,7 +70,7 @@ const CHOICES = [
     "Update makes the citations." },
 ];
 const instant = createInstant({ look: () => session.look(), peek: doc.peek, later, forget,
-  update: async () => { await connect(); return session.refresh({ answers, meanwhile: true }); } });
+  update: async () => { await connect(); await startOnlyByClick(); return session.refresh({ answers, meanwhile: true }); } });
 let unwatch = null;
 let watchProblem = "";
 // Watches the document while Instant Formatting is on or the citations panel is open. The add-in starts with the first click on the tab
@@ -88,6 +88,8 @@ async function watch() {
     watchProblem = "";
   } catch (err) { unwatch = null; watchProblem = doc.wordError(err); }
 }
+// A document of an older version still starts it, and Word tells whoever hasn't the add-in that it is missing. So whatever changes the
+// document takes that out.
 async function startOnlyByClick() {
   try { await doc.startOnlyByClick(); } catch (err) { watchProblem = `Office starts the add-in with the document: ${doc.wordError(err)}`; }
 }
@@ -97,12 +99,11 @@ async function changeInstant(value) {
   if (value === "on" && !unwatch) {
     throw new Error(`Word doesn't say when the text changes (${watchProblem}). What you type or move waits for Update.`);
   }
-  await startOnlyByClick();
 }
 // What a button does to the document: never at the same time as an update of Instant Formatting, which reads from the session's own
 // result what the document cites then. `say`: what of it goes on to the window.
 const alone = (job, say = told) => async () => {
-  try { return say(await instant.during(job)); } finally { if (panel) panel.reread(); }
+  try { return say(await instant.during(async () => { const done = await job(); await startOnlyByClick(); return done; })); } finally { if (panel) panel.reread(); }
 };
 const setInstant = (value) => alone(() => changeInstant(value), () => undefined);
 
@@ -134,16 +135,17 @@ async function preferences() {
       `Citations: read ${can.read ? "yes" : "no"}, write ${can.write ? "yes" : "no"}${can.why ? ` (${can.why})` : ""}`,
       ...tried.map((t) => `${t.base}: ${t.ok ? "OK" : t.error} (${t.ms} ms)`), ...(lastError ? [`Word's last error: ${lastError}`] : []),
       ...(panel && panel.times() ? [`Citations panel: ${panel.times()}`] : []),
-      ...(keyboard ? [`The panel had the keyboard when the last window closed: ${keyboard}`] : []),
+      ...(keyboard ? [`The panel had the keyboard when it opened or the last window closed: ${keyboard}`] : []),
       ...(watched && instant.isOn() ? [`Updating while you write watches ${watched}`, `Updating while you write: ${[instant.times(), howLate() && `its clock rang ${howLate()}`]
         .filter(Boolean).join("; ")}`] : []), ...(watchProblem ? [`Watching the text: ${watchProblem}`] : []),
       ...(session.times() ? [`The last update: ${session.times()}`] : []),
+      ...(session.earlier() ? [`Updates so far, text markers + citations: ${session.earlier()}`] : []),
       ...(doc.lastLook() ? [`At the cursor, last time: ${doc.lastLook()}`] : [])],
   };
 }
 
 const asked = (r) => ({ ...told(r), asked: true });
-const update = (options = {}) => alone(async () => { await connect(); await startOnlyByClick(); return session.refresh({ answers, thorough: true, ...options }); }, asked);
+const update = (options = {}) => alone(async () => { await connect(); return session.refresh({ answers, thorough: true, ...options }); }, asked);
 const changeStyle = (id) => alone(async () => {
   await connect();
   if (!connection.base) throw new Error("Start Florilegium to choose another style: it has the styles.");
@@ -168,14 +170,15 @@ const windows = createWindows({
     showReference: (id) => host.runFromWindow(() => show(id)),
     preferences,
   },
-  // Word gives the keyboard to the panel then, if that is open. It stays there only if the person did something there last, after the
-  // click on a button and what they did in the window.
-  onClosed: async (heard) => {
-    if (!panel || !panel.isOpen || panel.isTouchedSince(Math.max(heard, host.clicked))) return;
-    try { keyboard = await doc.backToText(() => document.hasFocus()); } catch (err) { keyboard = doc.wordError(err); }
-  },
+  onClosed: async (heard) => { if (panel && panel.isOpen && !panel.isTouchedSince(Math.max(heard, host.clicked))) await toText(); },
 });
+const leave = () => doc.leaveCitation().catch(() => {});
 let keyboard = "";                                     // what gave it back to the text the last time, for Details
+// Word gives the keyboard to the panel when that opens, and when a window closes while it is open. It stays there only if the person did
+// something there last, after the click on a button and what they did in the window.
+async function toText() {
+  try { keyboard = await doc.backToText(() => document.hasFocus()); } catch (err) { keyboard = doc.wordError(err); }
+}
 const host = createHost({ windows, messageOf });
 
 // "Open Paper": the paper of the citation at the cursor, in Florilegium. Anywhere else, the library.
@@ -224,6 +227,7 @@ async function panelIs(isOpen) {
         doc.mustWrite();
         await connect();
         const { raw, text } = isFresh ? row : await instant.wait(() => doc.citationNow(row));
+        await leave();
         return { view: "edit", model: editModel(raw, text), locators: LOCATORS };
       }),
       openPaper: (id) => host.run(async () => { await connect(); await show(id); return { keep: true }; }),        // an open window stays
@@ -250,6 +254,8 @@ async function togglePanel() {
   const isOpen = !(panel && panel.isOpen);
   await (isOpen ? addin.showAsTaskpane() : addin.hide());
   panelIs(isOpen).catch((err) => console.error(err));  // it says itself what goes wrong; the button is done
+  const { clicks, clicked } = host;
+  if (isOpen) later(() => { if (panel && panel.isOpen && document.hasFocus() && host.clicks === clicks && !panel.isTouchedSince(clicked)) toText(); }, 500);
 }
 
 const style = (id) => () => host.run(changeStyle(id), "Changing the citation style…");
@@ -265,7 +271,9 @@ connectRibbon({
   editCitation: () => host.open(({ view }) => view, async () => {
     doc.mustWrite();
     await connect();
-    return { ...(await session.openAtCursor()), locators: LOCATORS };
+    const at = await session.openAtCursor();
+    if (at.view === "edit") await leave();
+    return { ...at, locators: LOCATORS };
   }),
   openPaper: () => host.run(openPaper),
   styleAcs: style("american-chemical-society"),

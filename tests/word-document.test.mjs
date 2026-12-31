@@ -451,6 +451,45 @@ test("a citation changed by hand: asked about, then kept or replaced", async () 
   assert.equal(word.text(), "A1 B2.\r");
 });
 
+test("a raised number changed by hand: the style's text comes back raised, whatever the citation says about its old look", async () => {
+  useStyle("nature");
+  const raisedOnes = [zotero("AAAA1111", PAPERS.RA, "1"), zotero("BBBB1111", PAPERS.RB, "2"), zotero("CCCC1111", PAPERS.RC, "3")];
+  word.paragraph(["A", raisedOnes[0], " B", raisedOnes[1], " C", raisedOnes[2], "."]);
+  await session.refresh();
+  assert.deepEqual(word.fields.map(look), ["<sup>1</sup>", "<sup>2</sup>", "<sup>3</sup>"]);
+  // By hand: words typed in place of the number, and words behind it that aren't raised.
+  const inside = (f) => { const { nodes } = word.body; const from = nodes.findIndex((n) => n.t === "sep" && n.f === f); return [from + 1, nodes.findIndex((n) => n.t === "end" && n.f === f)]; };
+  const put = (f, at, count, text) => word.body.nodes.splice(at, count, ...[...text].map((c) => ({ t: "ch", c, fmt: {} })));
+  let [from, to] = inside(word.fields[1]);
+  put(word.fields[1], from, to - from, "see 2");
+  [from, to] = inside(word.fields[2]);
+  put(word.fields[2], to, 0, " and others");
+  const r = await session.refresh();
+  assert.equal(r.questions.length, 2);
+  await session.refresh({ answers: new Map(r.questions.map((q) => [q.name, "replace"])) });
+  assert.deepEqual(word.fields.map(look), ["<sup>1</sup>", "<sup>2</sup>", "<sup>3</sup>"]);
+});
+
+test("from a style in which a part of the citation is in italics to one in which all of it is, and back", async () => {
+  const layout = /<layout vertical-align="sup" delimiter=",">\s*<text variable="citation-number"\/>/;
+  Object.assign(STYLES, {
+    partly: STYLES.nature.replace("/nature<", "/partly<").replace(layout, '<layout prefix="(" suffix=")" delimiter=","><text variable="citation-number" font-style="italic"/>'),
+    wholly: STYLES.nature.replace("/nature<", "/wholly<").replace(layout, '<layout prefix="(" suffix=")" delimiter="," font-style="italic"><text variable="citation-number"/>'),
+  });
+  try {
+    useStyle("partly");
+    word.paragraph(["A", zotero("AAAA1111", PAPERS.RA, "1"), " B", zotero("BBBB1111", PAPERS.RB, "2"), "."]);
+    await session.refresh();
+    const partly = ["(<i>1</i>)", "(<i>2</i>)"];
+    assert.deepEqual(word.fields.map(look), partly);
+    await session.changeStyle("wholly");
+    const wholly = word.fields.map(look);
+    assert.deepEqual(wholly, ["<i>(1)</i>", "<i>(2)</i>"]);
+    await session.changeStyle("partly");
+    assert.deepEqual(word.fields.map(look), partly);
+  } finally { delete STYLES.partly; delete STYLES.wholly; }
+});
+
 test("editing: page, order, a paper less; the text follows", async () => {
   useStyle("apa");
   word.paragraph("Text here.");

@@ -18,19 +18,21 @@ function numbers(seed) {
 // ------------------------------------------------------------------ what to change
 const runsOf = (entries) => entries.flatMap((text, i) => [...(i ? [{ text: "\n" }] : []), { text: `${text} ` }, { text: "Journal", i: true }]);
 const textOf = (runs) => plainText(runs).replaceAll("\n", "\r");
-// Does the changes on a list of texts, as Word does them on paragraphs.
-function applied(old, changes) {
-  const lines = old.split("\r");
-  let before = Infinity;
+// Does the changes on a list of texts, as Word does them on paragraphs: each is where it was, whatever comes in front of it.
+function applied(old, changes, look = () => {}) {
+  const lines = old.split("\r").map((text) => [text]);
+  const text = () => lines.flat().join("\r");
+  const done = new Set();
   for (const { at, number, runs, after = [], gone } of changes) {
-    assert.ok(at < before, "from the end to the beginning");
-    before = at;
-    if (gone || after.length) assert.notEqual(at, lines.length && old.split("\r").length - 1, "nothing goes, and nothing is new, behind the last one");
+    assert.ok(!done.has(at), "one step for each");
+    done.add(at);
+    if (gone || after.length) assert.notEqual(at, lines.length - 1, "nothing goes, and nothing is new, behind the last one");
     if (gone) assert.ok(at > 0);
-    const own = gone ? [] : [runs ? plainText(runs) : number ? lines[at].replace(number.from, number.to) : lines[at]];
-    lines.splice(at, 1, ...own, ...after.map(plainText));
+    const [own] = lines[at];
+    lines[at] = [...(gone ? [] : [runs ? plainText(runs) : number ? own.replace(number.from, number.to) : own]), ...after.map(plainText)];
+    look(text());
   }
-  return lines.join("\r");
+  return text();
 }
 
 test("whatever comes, goes or moves in a list, the changes give the new one", () => {
@@ -56,12 +58,31 @@ test("whatever comes, goes or moves in a list, the changes give the new one", ()
   assert.ok(few > 200, `${few}`);
 });
 
+test("with every entry in its place: until the last step is done, the list has another text than it should, so an Update after a stop sees it", () => {
+  const next = numbers(11);
+  let styled = 0;
+  for (let round = 0; round < 300; round += 1) {
+    const names = Array.from({ length: 2 + next(9) }, (_, i) => `Author N${i}, Paper`);
+    const later = names.map((name) => (next(4) ? name : `${name} more`));
+    if (!next(3)) later.splice(next(later.length), 0, ...later.splice(next(later.length), 1));
+    if (!next(4)) later.splice(next(later.length + 1), 0, "Author New, Paper");
+    const [old, runs] = [names, later].map((all) => runsOf(all));
+    if (textOf(old) === textOf(runs)) continue;
+    const changes = changesOf(textOf(old), runs, null, { all: true });
+    const looks = [];
+    assert.equal(applied(textOf(old), changes, (text) => looks.push(text)), textOf(runs));
+    assert.ok(!looks.slice(0, -1).includes(textOf(runs)), `${names} -> ${later}`);
+    styled += looks.filter((text) => text === textOf(old)).length;
+  }
+  assert.ok(styled > 100, `${styled}`);
+});
+
 test("one more paper in the middle: it is written, and the others only get another number", () => {
   const names = ["Kim", "Lee", "Moss", "Nash", "Olsen"];
   const list = (all) => runsOf(all.map((n, i) => `${i + 1}. ${n}`));
   const changes = changesOf(textOf(list(names)), list(["Kim", "Lee", "Adams", "Moss", "Nash", "Olsen"]));
   assert.deepEqual(changes.map(({ at, number, after }) => [at, number && `${number.from} to ${number.to}`, after && after.map(plainText)]),
-    [[4, "5. to 6.", undefined], [3, "4. to 5.", undefined], [2, "3. to 4.", undefined], [1, undefined, ["3. Adams Journal"]]]);
+    [[1, undefined, ["3. Adams Journal"]], [4, "5. to 6.", undefined], [3, "4. to 5.", undefined], [2, "3. to 4.", undefined]]);
   assert.deepEqual(changesOf(textOf(list(names)), list(names)), []);
 });
 
@@ -100,7 +121,13 @@ let word;
 let session;
 let reads = 0;                                         // how often the whole document was read
 const counted = { ...doc, readDocument: (what) => { reads += 1; return doc.readDocument(what); } };
-const newSession = () => { session = createSession({ doc: counted, library, usEnglish }); session.connect("https://127.0.0.1:23121"); };
+let tell = () => {};                                   // hears what the update says it is doing
+let ways = [];                                         // how the last update wrote the list
+const newSession = () => { session = createSession({ doc: { ...counted, applyPlan: async (...all) => {
+  const done = await doc.applyPlan(...all);
+  if (done.ways.length) ways = done.ways.map(({ index, ...how }) => how);
+  return done;
+} }, library, usEnglish, onProgress: (text) => tell(text) }); session.connect("https://127.0.0.1:23121"); };
 const beforeEachTime = () => { word = new FakeWord().install(); newSession(); };
 beforeEach(beforeEachTime);
 // A document with a sentence for each paper, and the list at its end with a paragraph behind it.
@@ -198,7 +225,6 @@ for (const [what, set] of [
   ["Word can't do the first of it", () => { word.refuseIntersect = true; }],
   ["the old last entry stays beside the new one", () => { word.refuseStretch = true; }],
   ["an entry doesn't go", () => { word.keepsParagraphs = true; }],
-  ["an entry goes and its line doesn't", () => { word.keepsParagraphs = "empty"; }],
 ]) {
   test(`${what}: the list is written as a whole, and after a second time always`, async () => {
     const cited = ids(12);
@@ -226,6 +252,96 @@ for (const [what, set] of [
     assert.ok(between * 2 < first && between * 2 < last, `${first}, ${between}, ${last}`);
   });
 }
+
+test("an entry goes and Word leaves its line there, empty: the line goes too, and nothing else is written", async () => {
+  word.keepsParagraphs = "empty";
+  const cited = ids(12);
+  await documentWith(cited);
+  for (const at of [0, 4, 9]) {                        // the first one, one in the middle, the last one
+    deleteSentence(at);
+    cited.splice(at, 1);
+    const { writes } = word.log;
+    assert.deepEqual((await session.refresh()).odd, []);
+    assert.deepEqual([ways, word.log.writes - writes < 60], [[{ way: "few", few: "" }], true], `${word.log.writes - writes}`);
+    assert.deepEqual(now(), await whole(cited));
+  }
+});
+
+for (const [neighbours, isLast] of [[2, false], [3, false], [2, true]]) {
+  test(`${neighbours} papers side by side go${isLast ? " from the end" : ""}, and Word leaves their lines there: they go too, and nothing else is written`, async () => {
+    word.keepsParagraphs = "empty";
+    const cited = ids(20);
+    await documentWith(cited);
+    for (let round = 0; round < 3; round += 1) {
+      const at = isLast ? cited.length - neighbours : 3;
+      for (let i = 0; i < neighbours; i += 1) deleteSentence(at);
+      cited.splice(at, neighbours);
+      let least = Infinity;
+      word.beforeSync = () => { least = Math.min(least, cited.filter((id) => shown(list()).includes(id)).length); };
+      assert.deepEqual((await session.refresh()).odd, []);
+      word.beforeSync = null;
+      assert.deepEqual([ways, least], [[{ way: "few", few: "" }], cited.length]);
+      assert.deepEqual(now(), await whole(cited));
+    }
+  });
+}
+
+test("a paper that moves is never missing in the list while it is written", async () => {
+  for (const [from, to] of [[23, 0], [20, 3], [0, 23]]) for (const isKnown of [true, false]) {
+    beforeEachTime();
+    const cited = ids(24);
+    await documentWith(cited);
+    deleteSentence(from);
+    addSentence(cited[from], to);
+    cited.splice(to, 0, ...cited.splice(from, 1));
+    if (!isKnown) newSession();
+    const missing = new Set();
+    let looks = 0;
+    word.beforeSync = () => { looks += 1; cited.filter((id) => !shown(list()).includes(id)).forEach((id) => missing.add(id)); };
+    await session.refresh({ thorough: true });
+    word.beforeSync = null;
+    assert.ok(looks > 5);
+    assert.deepEqual([[...missing], ways[0].way], [[], isKnown ? "few" : "inPlace"], `${from} to ${to}`);
+    assert.deepEqual(now(), await whole(cited));
+  }
+});
+
+// Word may save the document at any round trip: with an update that takes minutes that is likely.
+for (const [what, change, wanted] of [
+  ["another style", () => session.changeStyle("apa"), "apa"],
+  ["a click on Update in a session of its own, with one paper less", async () => { newSession(); deleteSentence(3); await session.refresh({ thorough: true }); }],
+  ["an update after Word did something else with a few changes", async () => {
+    deleteSentence(3);
+    word.keepsParagraphs = 1;
+    await session.refresh();
+  }],
+]) {
+  test(`${what}: the list has all its entries at every moment, and is right at the end`, async () => {
+    const cited = ids(20);
+    await documentWith(cited);
+    const names = cited.filter((_, i) => i !== 3);
+    const looks = [];
+    word.beforeSync = () => {
+      const text = shown(list());
+      // In another style they also come in another order, so there one may stand for another meanwhile.
+      looks.push(wanted ? text.split("\r").length : names.filter((id) => text.includes(id)).length);
+    };
+    await change();
+    word.beforeSync = null;
+    assert.ok(looks.length > 5);
+    assert.equal(Math.min(...looks), wanted ? cited.length : names.length);
+    assert.equal(ways[0].way, "inPlace");
+    assert.deepEqual(now(), await whole(wanted ? cited : names, wanted));
+  });
+}
+
+test("Word doesn't tell the formats of the list: every entry gets all of them", async () => {
+  await documentWith(ids(8));
+  word.refuseFont = true;
+  await session.changeStyle("apa");
+  assert.equal(ways[0].way, "inPlace");
+  assert.deepEqual(now(), await whole(ids(8), "apa"));
+});
 
 const entry = (n) => look(list()).split("\r")[n];
 const without = (tags, text) => text.replace(new RegExp(`</?(${tags})>`, "g"), "");
@@ -302,6 +418,95 @@ test("Undo that stops anywhere in an update, then one more paper: every entry is
   }
 });
 
+test("a new style that stops anywhere, by an Undo or because Word closed: the next Update puts every entry in its right formats", async () => {
+  const { author } = PAPERS[idOf(5)];
+  try {
+    // The same words for all papers but the last one, and other formats.
+    STYLES.other = STYLES.nature.replaceAll('font-weight="bold"', 'font-style="italic"').replace("/nature<", "/other<").replace('et-al-min="6"', 'et-al-min="3"');
+    PAPERS[idOf(5)].author = ["Zed", "Yu", "Xu", "Wu"].map((family) => ({ family, given: "A." }));
+    const cited = ids(6);
+    const [right] = await whole(cited, "other");
+    let mixed = 0;
+    for (let steps = 1, most = 2; steps < most; steps += 1) {
+      beforeEachTime();
+      await documentWith(cited);
+      word.past = [];
+      await session.changeStyle("other");
+      assert.equal(look(list()), right);
+      most = word.past.length;
+      word.undo(steps);
+      if (/<b>/.test(look(list())) && look(list()).split("<i>").length > 6 + 6) mixed += 1;
+      if (steps % 2) newSession();
+      await session.refresh({ thorough: true });
+      assert.equal(look(list()), right, `${steps} steps back`);
+    }
+    assert.ok(mixed > 5, `${mixed}`);
+  } finally { delete STYLES.other; PAPERS[idOf(5)].author = author; }
+});
+
+test("another style, or Update in a session of its own: the italics an entry begins with don't run on", async () => {
+  const [one, two] = [idOf(33), idOf(34)];
+  const were = [PAPERS[one], PAPERS[two]];
+  // Books without an author: in APA they begin with the title, in italics.
+  [[one, "Oysters of the world"], [two, "Birds of the coast"]].forEach(([id, title]) => {
+    PAPERS[id] = { id, type: "book", title, publisher: "FAO", issued: { "date-parts": [[2001]] } };
+  });
+  const visible = (text) => text.replace(/<(\w+)>\r/g, "\r<$1>").replace(/\r<\/(\w+)>/g, "</$1>\r").replace(/<(\w+)><\/\1>/g, "").replace(/<\/(\w+)><\1>/g, "");
+  try {
+    const cited = [one, ...ids(5), two];
+    await documentWith(cited, "apa");
+    assert.match(visible(look(list())), /\r<i>Birds of the coast<\/i>.*\r<i>Oysters/s);
+    await session.changeStyle("nature");
+    assert.equal(ways[0].way, "inPlace");
+    assert.equal(visible(look(list())), visible((await whole(cited, "nature"))[0]));
+    await session.changeStyle("apa");
+    newSession();
+    deleteSentence(3);
+    cited.splice(3, 1);
+    await session.refresh({ thorough: true });
+    assert.equal(ways[0].way, "inPlace");
+    assert.equal(visible(look(list())), visible((await whole(cited, "apa"))[0]));
+  } finally { [PAPERS[one], PAPERS[two]] = were; }
+});
+
+test("an entry in another paragraph style gets that of the others again, with a new style and with Update", async () => {
+  const styles = () => { const [a, b] = ["begin", "end"].map((t) => word.body.nodes.findIndex((n) => n.t === t && n.f === list())); return word.body.nodes.slice(a, b).filter((n) => n.c === "\r").map((n) => n.style); };
+  for (const change of [() => session.changeStyle("apa"), async () => { newSession(); addSentence(idOf(20), 3); await session.refresh({ thorough: true }); }]) {
+    beforeEachTime();
+    await documentWith(ids(8));
+    const mark = word.body.nodes.find((n, i) => n.c === "\r" && i > word.body.find("Vauthor3, A. "));
+    assert.equal(mark.style, "Bibliography");
+    mark.style = "Normal";
+    await change();
+    assert.equal(ways[0].way, "inPlace");
+    assert.deepEqual([...new Set(styles())], ["Bibliography"]);
+  }
+});
+
+test("while the list is written, the person sees how far it is", async () => {
+  await documentWith(ids(20));
+  const told = [];
+  for (const work of [() => { addSentence(idOf(30), 0); return session.refresh(); }, () => session.changeStyle("apa")]) {
+    told.length = 0;
+    tell = (text) => told.push(text);
+    await work();
+    const shares = told.filter((t) => t.startsWith("Writing the reference list")).map((t) => Number(/(\d+)%/.exec(t)[1]));
+    assert.ok(shares.length && shares.every((x, i) => x <= 100 && (!i || x >= shares[i - 1])), told.join());
+  }
+  tell = () => {};
+});
+
+test("Word puts the entries wrong twice in a row, one by one and all in their place: after that the list is written as a whole", async () => {
+  await documentWith(ids(12));
+  for (let round = 0; round < 3; round += 1) {
+    word.refuseIntersect = round < 2;
+    addSentence(idOf(20 + round), 2);
+    assert.deepEqual((await session.refresh()).odd, []);
+    assert.equal(ways[0].way, "whole");
+    assert.equal(Boolean(ways[0].few && ways[0].inPlace), round < 2, JSON.stringify(ways));
+  }
+});
+
 test("a new entry in an empty line of the list keeps the italics it begins with", async () => {
   const other = PAPERS[idOf(35)];
   PAPERS[idOf(35)] = { id: idOf(35), type: "book", title: "Oysters of the world", publisher: "FAO", issued: { "date-parts": [[2001]] } };
@@ -336,17 +541,24 @@ test("the list is deleted while the citations are written: Update says that the 
   }
 });
 
-test("something of the person's in a paragraph of the list: written as a whole", async () => {
-  const cited = ids(8);
+test("words of the person's right behind the list, or in front of it: they stay, and only what changes is written", async () => {
+  const cited = ids(12);
   await documentWith(cited);
-  // The list and the words behind it in one paragraph.
   const { nodes } = word.body;
-  const end = nodes.findIndex((n) => n.t === "end" && n.f === list());
-  nodes.splice(end + 1, 0, { t: "ch", c: "!", fmt: {} });
-  addSentence(idOf(30), 8);
-  assert.deepEqual((await session.refresh()).odd, []);
-  assert.ok(word.text().includes("8.\t") && word.text().includes("9.\t"));
-  assert.ok(/!\r/.test(word.text()));
+  const put = (at, words) => nodes.splice(at, 0, ...[...words].map((c) => ({ t: "ch", c, fmt: {} })));
+  put(nodes.findIndex((n) => n.t === "end" && n.f === list()) + 1, " Typed behind the last entry.");
+  put(nodes.findIndex((n) => n.t === "begin" && n.f === list()), "References: ");
+  for (const [id, at] of [[idOf(30), 12], [idOf(31), 0], [idOf(32), 5]]) {
+    cited.splice(at, 0, id);
+    addSentence(id, at);
+    let least = Infinity;
+    word.beforeSync = () => { least = Math.min(least, shown(list()).split("\r").length); };
+    assert.deepEqual((await session.refresh()).odd, []);
+    word.beforeSync = null;
+    assert.deepEqual([ways, least], [[{ way: "few", few: "" }], cited.length - 1]);
+    assert.equal(look(list()), (await whole(cited))[0]);
+    assert.match(word.text(), /\rReferences: 1\.\t[^]*\)\. Typed behind the last entry\.\r/);
+  }
   assert.equal(parsePrefs([...word.properties].map(([key, value]) => ({ key, value }))).style.id, "http://www.zotero.org/styles/nature");
 });
 

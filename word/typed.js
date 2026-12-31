@@ -13,9 +13,22 @@
 // Only the ID counts; the name and year are for people. Anything else in brackets or braces is the person's own text: a
 // marker needs "[[flor:" and an ID for every paper, and is only replaced when Florilegium knows them all.
 
-export const WILDCARDS = "\\[\\[[Ff][Ll][Oo][Rr]:[!\\]]@\\]\\]";        // for Word's search, which minds capitals
+export const START = "[[flor:";                        // what Word's search is asked for, and then the end behind it (document.js)
+export const END = "]]";
 export const MARKERS = /\[\[flor:[^[\]\r\n]+\]\]/gi;                // the same for a paragraph's text
 const MARKER = /^\[\[flor:([^[\]\r\n]+)\]\]$/i;
+export const looksRight = (text) => MARKER.test(text);
+export const looksLike = (text) => text.toLowerCase().startsWith(START);
+// Why a text that starts like a marker can't be one. `text`: up to the first "]]", or to the end of the paragraph. `holds`: something
+// that isn't text is in it.
+export const HOLDS = "there is a citation, a link, another field, a note or a picture in it. Move that out of the brackets";
+export const whyNoMarker = (text, holds = false) => (!text.endsWith(END) || text.toLowerCase().lastIndexOf(START) > 0 ? "its ]] is missing"
+  : holds ? HOLDS : /^\[\[flor:\s*\]\]$/i.test(text) ? "it names no paper"
+  : `${text.lastIndexOf("[[") > 0 ? "its ]] is missing, or " : ""}there is a square bracket in it`);
+// The part of such a text that is the marker's own, to name it. What stands behind it changes (numbers, what the person types), and the same
+// marker would be told about again and again.
+export const beginningOf = (text) => (/^\[\[flor:[^[\]\r\n]*\]{1,2}/i.exec(text) || /^\[\[flor:[^[\]#\r\n]*#[A-Z0-9]{6,24}/i.exec(text) ||
+  /^\[\[flor:[^[\]\r\n]{0,30}/i.exec(text) || [text])[0].trim();
 const IN_ORDER = /^\s*in this order:/i;
 const PAPER = /^(?:([^|#]*)\|)?\s*(-?)([^|#]*)#([A-Z0-9]{6,24})(?![A-Za-z0-9])\s*(?:,?\s*(.*))?$/;
 const NO_YEAR = /(?:^|\s)-(?:\d{4}[a-z]?|n\.\s?d\.)\s*$/;

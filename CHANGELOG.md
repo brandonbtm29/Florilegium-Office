@@ -37,7 +37,24 @@ the place of the old one and restart Word. With the old one everything still wor
 - **Updates in a long document are quicker.** When a paper comes or goes, only the entries of the reference list that change are written,
   not the whole list. That also means far fewer steps to undo. A new style, and the first Update after you
   open a document or change the list by hand, still write all of it.
+- The list is no longer emptied before it is written, so saving in the middle of an update no longer stores half a list. With a new style,
+  which may put the papers in another order, one may be missing or stand there twice until the update is done.
+- While it works, the bar in the window shows how far it is.
 - PowerPoint's tab is the same as before.
+
+### Fixed
+
+- **Word froze for good at Update** when letters inside a text marker, `[[flor: Kim 2020 #ID]]`, had been deleted with Track Changes on. Seen
+  in Word for Mac. The cause is Word's own search with wildcards, so the add-in now searches for plain text only. It also no longer asks Word
+  about tracked changes near a link, a cross-reference or another field, which may freeze Word too.
+- **After Edit Citation, the next word you type goes behind the citation.** With the cursor in a number it went into the citation.
+- When you chose *Use the style's* for a number you had changed by hand, it came back, but wasn't raised.
+- A text marker without its `]]` at the end, or with a square bracket in it, was skipped without a word. Update now names it and says why.
+- A text marker with a link or a cross-reference between its brackets stays text, and Update says so. The link went with the marker before.
+- *In a sentence* right behind a word puts a space first.
+- An entry of the reference list that you changed by hand in Zotero gets its present number. It kept the one it had when you changed it.
+- "This add-in is no longer available", in a document from an older version with While You Write, goes away with the first button that changes
+  the document. Until now only Update and Preferences did that.
 
 ## 0.7.0 - 2026-12-30
 

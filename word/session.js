@@ -6,7 +6,7 @@ import {
 } from "./zotero.js?v=0.8.0";
 import { makeDocumentFormatter } from "./cite.js?v=0.8.0";
 import { applyEdit, citationOf, createOurs, editModel, idsToFetch, inWords, planRefresh, readReferences, sentenceOf, unreadable } from "./plan.js?v=0.8.0";
-import { markerFor, readMarker } from "./typed.js?v=0.8.0";
+import { HOLDS, markerFor, readMarker } from "./typed.js?v=0.8.0";
 import { addToList, fromMarker, onlyInList, planMarkers, takeFromList } from "./unformatted.js?v=0.8.0";
 import { leaveOutYear } from "./shown.js?v=0.8.0";
 import { citesOf, signatureOf } from "./instant.js?v=0.8.0";
@@ -18,6 +18,9 @@ const AT_EACH_CLICK = "at each click";
 const FRESH = 1000;                                    // ms for which what a look has read still counts
 const raised = (runs) => runs.every((r) => r.sup);
 const some = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+// How a reference list was written (`ways` in document.js), and what Word did when less was tried.
+const wayOf = ({ way, few, inPlace }) => ` (${{ few: "only what changes", inPlace: "every entry in its place", whole: "as a whole" }[way]}` +
+  `${few || inPlace ? `, after ${[few, inPlace].filter(Boolean).join(" and ")}` : ""})`;
 
 // The formatter, which gives its last result again for the same document: text markers are worked out once before they go in and once
 // with all the rest, and with 500 citations each time takes about a second.
@@ -46,6 +49,7 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
   let looked = null;                                   // what the last look has read
   let isProven = false;                                // Word took the text and the code of a citation as written
   let took = "";                                       // how long the parts of the last update took, for Details
+  const history = [];                                  // the last ones that wrote something, in short: does Word get slower?
   const untold = [];                                   // the markers taken out that nobody was told of yet: something failed after that
 
   // ---------------------------------------------------------------- reading
@@ -254,7 +258,7 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
       lookInFront: behindNames.map((w) => w.index) });
     noteLists(done);
     if (done.odd.length) isProven = false; else if (plan.citations.some((w) => w.runs && w.code)) isProven = true;
-    took = `writing ${some(done.written, "citation")} ${done.took.citations} ms, the list ${done.took.lists} ms`;
+    took = `writing ${some(done.written, "citation")} ${done.took.citations} ms, the list ${done.took.lists} ms${done.ways.map(wayOf).join("")}`;
     report.spaces = behindNames.filter((w) => {
       const before = inFront.get(w.index);
       return before === null || (raised(w.runs) ? /\S\s+$/ : /[^\s([{\u2013\u2014-]$/).test(before);
@@ -308,7 +312,12 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
     if (isEmpty()) return nothing(done);
     const keepLists = meanwhile && markers.inList.length > 0;            // or a marker typed there would be gone without a word
     const report = await run(d, chosen, { answers, leaveBroken, meanwhile, keepLists, thorough });
-    took = `reading ${isRead - start} ms, text markers ${isTurned - isRead} ms, ${took}, all of it ${Date.now() - start} ms`;
+    const all = Date.now() - start;
+    took = `reading ${isRead - start} ms, text markers ${isTurned - isRead} ms, ${took}, all of it ${all} ms`;
+    if (done || report.written || report.listsWritten) {
+      history.push(`${new Date(start).toTimeString().slice(0, 5)} ${done} + ${report.written || 0} in ${(all / 1000).toFixed(1)} s`);
+      if (history.length > 10) history.shift();
+    }
     return { ...report, unfinished, markers: told(done, markers) };
   }
   async function isStuck(d) {
@@ -328,9 +337,9 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
   // No marker goes without a word: it becomes a citation, stays as text, or is named as `undone`.
   const told = (done, { left, inList, problem = "" }) => ({ done, left, undone: untold.splice(0), inList, ...(problem ? { problem } : {}) });
   // `meanwhile`: what an Undo has brought back stays as it is.
-  async function readTyped({ markers: seen = [], markerProblem: problem }, meanwhile = false) {
-    const left = [];
-    const inList = seen.filter((m) => m.inList).map((m) => m.text);
+  async function readTyped({ markers: seen = [], strays = [], markerProblem: problem }, meanwhile = false) {
+    const left = strays.filter((s) => !s.inList);
+    const inList = [...seen, ...strays].filter((m) => m.inList).map((m) => m.text);
     const isBack = seen.map((m) => meanwhile && (m.back || m.isHalfway || m.twin === "undone"));
     const undone = seen.flatMap((m, index) => (m.twin === "undone" && !isBack[index] ? [{ index, text: m.text }] : []));
     const markers = seen.map((m, i) => (isBack[i] || m.holds || m.inList || m.isTracked ? null : readMarker(m.text)));
@@ -338,9 +347,9 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
       if (seen[i].inList) return;
       if (isBack[i]) left.push({ text: seen[i].text, why: "Undo has brought it back" });
       // Its citation would take the place of the other one too.
-      else if (seen[i].holds) left.push({ text: seen[i].text, why: "there is a citation, a note or a picture in it. Move that out of the brackets" });
+      else if (seen[i].holds) left.push({ text: seen[i].text, why: HOLDS });
       else if (seen[i].isTracked) left.push({ text: seen[i].text, why: "it has tracked changes. Accept or reject them first, then update again" });
-      else if (!m) left.push({ text: seen[i].text, why: /\[\[flor:.*\[\[flor:/is.test(seen[i].text) ? "its ]] is missing" : "a paper in it has no ID" });
+      else if (!m) left.push({ text: seen[i].text, why: "a paper in it has no ID" });
     });
     let items = {};
     if (markers.some(Boolean) && base) ({ items } = await fetchItems([...new Set(markers.flatMap((m) => (m ? m.papers.map((x) => x.id) : [])))]));
@@ -464,10 +473,11 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
     if (how === "sentence") {
       pieces = sentenceOf(ids.map((id) => citationOf([items[id]], d.citations)), { citations: d.citations, lists: d.lists, formatter,
         library: items, listed: d.extras.listed, and: formatter.and });
+      if (pieces[0].text !== undefined) pieces[0].isWord = true;
       if (asText) {
         const text = pieces.map((p) => (p.text !== undefined ? p.text
           : markerFor(p.data.citationItems.map(({ id, itemData }) => ({ id, itemData, "suppress-author": true }))))).join("");
-        await doc.insertPieces([{ text }]);
+        await doc.insertPieces([{ text, isWord: pieces[0].isWord }]);
         return { quiet: true };
       }
     } else {
@@ -586,11 +596,12 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
   };
 
   // ---------------------------------------------------------------- the citations panel (overview.js)
-  // `again`: ask Florilegium about its papers also if they are the same as the last time.
+  // `again`: ask Florilegium about its papers also if they are the same as the last time. Word for the web makes an Undo step of every look at
+  // a text marker (each `expandTo`, office-js 5715), so there they aren't listed.
   let asked = { ids: "", known: null };
   async function overview({ again = false } = {}) {
     const start = Date.now();
-    const d = await open({ typed: true, headings: true });
+    const d = await open({ typed: doc.support().write, headings: true });
     const ids = [...new Set([...idsToFetch(d.citations, d.lists, d.extras.listed), ...markedIds(d.markers)])];
     if (!base) asked = { ids: "", known: null };
     else if (again || !asked.known || asked.ids !== ids.join()) {
@@ -602,7 +613,7 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
     return { ...overviewOf(d, asked.known, ours), took: Date.now() - start };
   }
 
-  return { overview, connect: (address) => { base = address; }, times: () => took, open, styleNow, refresh, insert, unformat, changeStyle, addList,
+  return { overview, connect: (address) => { base = address; }, times: () => took, earlier: () => history.join(", "), open, styleNow, refresh, insert, unformat, changeStyle, addList,
     openCitation, openAtCursor, saveCitation, takeFromTheList, instantNow, setInstant, look };
 }
 

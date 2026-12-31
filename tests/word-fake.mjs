@@ -17,27 +17,33 @@ export class FakeWord {
     this.tracking = "Off";
     this.styles = { Bibliography: {} };
     this.selection = null;
-    this.log = { writes: 0, tracked: 0, syncs: 0, modes: [] };
+    this.log = { writes: 0, tracked: 0, syncs: 0, modes: [], stretched: 0 };
     this.beforeSync = null;                            // hook: the person types while the add-in works
     this.changeText = (t) => t;                        // hook: Word alters what is written
     this.refuseIntersect = false;                      // hook: Word doesn't tell what two ranges have in common
-    this.keepsParagraphs = false;                      // hook: a paragraph that is deleted stays (true), or its mark does ("empty")
+    this.keepsParagraphs = false;                      // hook: a paragraph that is deleted stays (true, or so many of them), or its mark does ("empty")
     this.endsOutside = false;                          // hook: text added at the end of a field lands behind the field
     this.hidesEdges = true;                            // Word for Mac 16.121: a cursor at the edge of a field counts as beside it
+    this.refuseFont = false;                           // hook: Word doesn't tell the formats of a range
     this.refuseStyle = false;                          // hook: Word doesn't take a paragraph's style
     this.refuseLayout = false;                         // hook: Word doesn't take a style's indents and spacing
     this.refuseOutline = false;                        // hook: Word doesn't tell which paragraphs are headings
-    this.refuseSearch = false;                         // hook: Word doesn't search with wildcards
+    this.refuseSearch = false;                         // hook: Word doesn't search
     this.refuseUnlink = null;                          // hook: a field stays one ("quietly", or an error's message)
     this.equation = "\u222b";                          // stands for an equation (Word for Mac 16.121): what is typed right behind it
                                                        // is in it too, and no field goes there
     this.noFieldBehind = "";                           // hook: no field goes behind these words
-    this.refuseStretch = false;                        // hook: Word doesn't make one range of two
+    this.refuseStretch = false;                        // hook: Word doesn't make one range of two that ends in a field
     this.listeners = [];                               // who wants to know about changed paragraphs
+    this.balloons = false;                             // hook: a range's text is without the letters that Track Changes has deleted
+    this.hung = "";                                    // why Word never answers again
     this.tellsCodes = false;                           // hook: a range's text has the codes of the fields in it
     this.past = null;                                  // [] to be able to undo: the document before each change
     this.keepsMark = true;                             // as seen in Word for Mac 16.121 (Dec 2026): a paragraph mark at the
   }                                                    // end of a range stays when its text is replaced or added to
+
+  // Nothing the add-in can catch: every later round trip waits for good.
+  hang(why) { this.hung = why; throw new Error(`Word hangs for good: ${why}`); }
 
   // Where a range ends for writing: in front of the paragraph mark it ends with, if Word leaves that alone.
   writeEnd(story, i, j) {
@@ -193,6 +199,7 @@ class Context {
   constructor(word) { this.word = word; this.queue = []; this.document = new DocumentP(this); }
   async sync() {
     const { word } = this;
+    if (word.hung) word.hang(word.hung);
     word.log.syncs += 1;
     if (word.beforeSync) word.beforeSync(word.log.syncs);
     const queue = this.queue;
@@ -226,11 +233,11 @@ class P {
 class List extends P {
   constructor(context, find, make) { super(context, find); this.make = make; }
   get items() { return this.loaded("items"); }
-  // New objects every time, as in Office.js. Word forgets those from the time before (Word for Mac 16.121): whoever loads a
-  // collection twice can't use what the first time gave.
+  // New objects every time, as in Office.js. Word forgets those from the time before (Word for Mac 16.121), and may keep all the others for
+  // good then (inTurns in document.js): nothing may load a collection twice in one Word.run.
   load(what) {
     this.context.queue.push(() => {
-      (this.values.items || []).forEach((p) => { p.isGone = true; });
+      if (this.values.items) this.context.word.hang(`a collection of ${this.values.items.length} was loaded twice in one Word.run`);
       this.values.items = this.real.map((x) => this.make(this.context, () => x));
       for (const name of String(what).split(",").map((s) => s.trim().split("/")[1]).filter(Boolean)) {
         this.values.items.forEach((p) => p.fill(name));
@@ -238,6 +245,14 @@ class List extends P {
     });
   }
   getFirst() { return this.make(this.context, () => this.real[0]); }
+  getFirstOrNullObject() {                             // Word says whether there is one once something of it was loaded
+    const p = this.make(this.context, () => this.real[0]);
+    p.load = (what) => this.context.queue.push(() => {
+      p.isNullObject = !this.real.length;
+      if (!p.isNullObject) String(what).split(",").forEach((name) => p.fill(name.trim()));
+    });
+    return p;
+  }
 }
 
 class DocumentP extends P {
@@ -333,15 +348,20 @@ class BodyP extends P {
     this.endnotes = new List(context, () => context.word.notes.Endnote, (c, f) => new NoteP(c, f));
   }
   get paragraphs() { return this.ps || (this.ps = new List(this.context, () => this.real.nodes.filter((n) => n.t === "ch" && n.c === "\r").map((mark) => ({ mark, story: this.real })), (c, f) => new ParagraphP(c, f))); }
+  getRange(where) {                                    // as good as the body itself, with collections of its own
+    if (where !== "Whole") throw new Error("InvalidArgument");
+    return new BodyP(this.context, () => this.real);
+  }
   get type() { return this.loaded("type"); }
   read(name) { return this.real[name]; }
   search(pattern, options) { return searchIn(this.context, () => ({ story: this.real, i: 0, j: this.real.nodes.length }), pattern, options); }
 }
-// Word's search with wildcards, as far as the add-in uses it: "\\[" is a bracket, "[Ff]" one of these, "[!\\]]@" anything but a bracket.
-// It minds capitals, and doesn't find what is in an equation (Word for Mac 16.121).
+// Word's search for plain text. It doesn't mind capitals, and doesn't find what is in an equation (Word for Mac 16.121). With wildcards Word
+// for Mac may never come back when letters were deleted with Track Changes, so nothing may ask for that.
 function searchIn(context, where, pattern, { matchWildcards = false } = {}) {
-  if (!pattern || (matchWildcards && !(pattern.startsWith("\\[\\[") && pattern.endsWith(":[!\\]]@\\]\\]")))) throw new Error("InvalidArgument");
-  const wanted = new RegExp(matchWildcards ? pattern.replace("[!", "[^").replace("@", "+") : pattern.replace(/[^\w\s]/g, "\\$&"), "g");
+  if (matchWildcards) context.word.hang("a search with wildcards");
+  if (!pattern || pattern.includes("^")) throw new Error("InvalidArgument");
+  const wanted = new RegExp(pattern.replace(/[^\w\s]/g, "\\$&"), "gi");
   return new List(context, () => {
     if (context.word.refuseSearch) throw new Error("InvalidArgument");
     const { story, i, j } = where();
@@ -384,7 +404,13 @@ class FieldP extends P {
       if (!refuseUnlink) s.nodes = s.nodes.filter((n) => n.f !== this.real);
     });
   }
-  select() { this.context.queue.push(() => { const s = this.real.story; const i = s.nodes.findIndex((n) => n.t === "end" && n.f === this.real) + 1; this.context.word.selection = s.range(i, i); }); }
+  select(mode = "Select") {
+    this.context.queue.push(() => {
+      const s = this.real.story;
+      const [a, b] = ["begin", "end"].map((t) => s.nodes.findIndex((n) => n.t === t && n.f === this.real));
+      this.context.word.selection = s.range(...{ Select: [a, b + 1], Start: [a, a], End: [b + 1, b + 1] }[mode]);
+    });
+  }
   delete() {
     this.context.change(() => {
       const s = this.real.story;
@@ -405,28 +431,46 @@ class RangeP extends P {
       const mark = { begin: (n) => `\u0013${n.f.code}`, sep: () => "\u0014", end: () => "\u0015", ch: (n) => n.c };
       return r.story.nodes.slice(r.story.at(r.a), r.story.at(r.b)).map((n) => (mark[n.t] ? mark[n.t](n) : "")).join("");
     }
-    if (name === "text") return r.story.text(r.story.at(r.a), r.story.at(r.b));
+    if (name === "text" && this.context.word.balloons) return this.letters((n) => !n.gone);
+    if (name === "text") return this.letters();
     throw new Error(`can't load ${name}`);
   }
+  letters(keep = () => true) { const { story, a, b } = this.real; return story.nodes.slice(story.at(a), story.at(b)).filter((n) => n.t === "ch" && keep(n)).map((n) => n.c).join(""); }
   // Without what Track Changes has deleted (a letter with `gone`).
   getReviewedText(version) {
-    if (version !== "Current") throw new Error("InvalidArgument");
-    return later(this.context, () => { const { story, a, b } = this.real; return story.nodes.slice(story.at(a), story.at(b)).filter((n) => n.t === "ch" && !n.gone).map((n) => n.c).join(""); });
+    if (!["Current", "Original"].includes(version)) throw new Error("InvalidArgument");
+    if (version === "Original") this.context.word.hang("the original text, with a form field in the document (a crash)");
+    return later(this.context, () => {
+      const { story, a, b } = this.real;
+      if (story.nodes.slice(story.at(a), story.at(b)).some((n) => n.f)) this.context.word.hang("the reviewed text of a field");
+      return this.letters((n) => !n.gone);
+    });
   }
   getRange(where) {
-    if (where !== "End") throw new Error("InvalidArgument");
-    return new RangeP(this.context, () => { const { story, b } = this.real; const j = story.at(b); return story.range(j, j); });
+    if (!["Whole", "End"].includes(where)) throw new Error("InvalidArgument");
+    return new RangeP(this.context, () => { const { story, a, b } = this.real; const j = story.at(b); return story.range(where === "End" ? j : story.at(a), j); }, where === "Whole" && this.inField);
   }
   get parentBody() { return new BodyP(this.context, () => this.real.story); }
   // The same collection for as long as this object lives, as in Office.js.
   get paragraphs() { return this.ps || (this.ps = new List(this.context, () => this.real.story.marks(this.real).map((mark) => ({ mark, story: this.real.story })), (c, f) => new ParagraphP(c, f))); }
   get fields() { return this.fs || (this.fs = new List(this.context, () => { const r = this.real; return r.story.fields(r.story.at(r.a), r.story.at(r.b)); }, (c, f) => new FieldP(c, f))); }
   get font() {
-    return new Proxy({}, { set: (_t, name, v) => {
+    if (this.fontP) return this.fontP;
+    // What a range has only in a part of it is null, and "Mixed" for underlines.
+    const load = (names) => this.context.queue.push(() => {
+      const all = this.real.story.nodes.slice(this.real.story.at(this.real.a), this.real.story.at(this.real.b)).filter((n) => n.t === "ch" && n.c !== "\r");
+      for (const name of names.split(",")) {
+        if (!FORMATS.includes(name) || this.context.word.refuseFont) throw new Error(`no font property ${name}`);
+        const of = (n) => (n.fmt || {})[name] || (name === "underline" ? "None" : false);
+        this.values[`font.${name}`] = all.every((n) => of(n) === of(all[0])) ? (all.length ? of(all[0]) : null) : name === "underline" ? "Mixed" : null;
+      }
+    });
+    this.fontP = new Proxy({}, { get: (_t, name) => (name === "load" ? load : this.loaded(`font.${name}`)), set: (_t, name, v) => {
       if (!FORMATS.includes(name)) throw new Error(`no font property ${name}`);
       this.context.change(() => { const r = this.real; r.story.nodes.slice(r.story.at(r.a), r.story.at(r.b)).forEach((n) => { if (n.t === "ch") n.fmt = { ...n.fmt, [name]: v }; }); });
       return true;
     } });
+    return this.fontP;
   }
   select(mode = "Select") {
     this.context.queue.push(() => {
@@ -505,10 +549,12 @@ class RangeP extends P {
   }
   // From the start of the one to the end of the other, whichever comes first.
   expandTo(other) {
+    this.context.word.log.stretched += 1;              // Word for the web makes an Undo step of each (office-js 5715)
     return new RangeP(this.context, () => {
       const [x, y] = [this.real, other.real];
       const { story } = x;
-      if (story !== y.story || this.context.word.refuseStretch) throw new Error("InvalidArgument");
+      const inField = (at) => story.nodes.slice(0, at).filter((n) => n.t === "begin").length > story.nodes.slice(0, at).filter((n) => n.t === "end").length;
+      if (story !== y.story || (this.context.word.refuseStretch && inField(story.at(y.b)))) throw new Error("InvalidArgument");
       return story.range(Math.min(story.at(x.a), story.at(y.a)), Math.max(story.at(x.b), story.at(y.b)));
     });
   }
@@ -565,15 +611,20 @@ class ParagraphP extends P {
     return story.text(i, j - 1);
   }
   search(pattern, options) { return searchIn(this.context, () => this.whole(), pattern, options); }
-  // "Content" is without the mark at its end.
+  // "Content" is without the mark at its end, and "End" is in front of that mark.
   getRange(where = "Whole") {
-    if (!["Whole", "Start", "Content"].includes(where)) throw new Error("InvalidArgument");
-    return new RangeP(this.context, () => { const { story, i, j } = this.whole(); return story.range(i, where === "Start" ? i : where === "Content" ? j - 1 : j); });
+    if (!["Whole", "Start", "Content", "End"].includes(where)) throw new Error("InvalidArgument");
+    return new RangeP(this.context, () => {
+      const { story, i, j } = this.whole();
+      return story.range(where === "End" ? j - 1 : i, where === "Start" ? i : where === "Whole" ? j : j - 1);
+    });
   }
   delete() {
     this.context.change(() => {
       const { story, i, j } = this.whole();
-      const { keepsParagraphs } = this.context.word;
+      const { word } = this.context;
+      const { keepsParagraphs } = word;
+      if (keepsParagraphs > 0 && keepsParagraphs !== true) word.keepsParagraphs -= 1;
       if (keepsParagraphs === "empty") story.nodes.splice(i, j - 1 - i, ...story.nodes.slice(i, j - 1).filter((n) => n.t === "a"));
       else if (!keepsParagraphs) story.nodes.splice(i, j - i, ...story.nodes.slice(i, j).filter((n) => n.t === "a"));
     });

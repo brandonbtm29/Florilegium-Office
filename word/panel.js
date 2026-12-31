@@ -3,13 +3,13 @@
 //
 // It is the add-in's own page (host.html), which is out of sight otherwise. While it is out of sight nothing is read for it.
 import { button, make } from "../shared/dom.js?v=0.8.0";
-import { rowAgain, rowOf, sift } from "./overview.js?v=0.8.0";
+import { hasAuthor, rowAgain, rowOf, sift } from "./overview.js?v=0.8.0";
 
 const QUIET = 1500;                                    // ms without a change before the document is read again
 const LONGEST = 30000;
 
 const some = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const nameOf = (p) => p.line || p.title;
+const nameOf = (p) => (hasAuthor(p) ? p.line : [p.title, p.line].filter(Boolean).join(" · "));
 const isTheSame = (a, b) => a && JSON.stringify({ ...a, took: 0 }) === JSON.stringify({ ...b, took: 0 });
 
 // `root`: where to draw; `load({again})`: overviewOf's result and how long it `took` in ms, `again` to ask Florilegium anew; `can()`:
@@ -83,13 +83,13 @@ export function createPanel({ root, load, can, actions, later = (f, ms) => setTi
     const entry = button("", () => go(row), { className: "entry", attrs: isChosen ? { "aria-current": "true" } : {} });
     entry.append(make("span", { className: "title", textContent: row.text.trim() || "(shows nothing)" }),
       ...papers.map(({ p, place }) => make("span", { className: "meta paper" },
-        make("span", { className: "what", textContent: [nameOf(p), place, p.line ? p.title : ""].filter(Boolean).join(" · ") }),
+        make("span", { className: "what", textContent: [nameOf(p), place, hasAuthor(p) ? p.title : ""].filter(Boolean).join(" · ") }),
         p.rows.length > 1 ? make("span", { className: "times", textContent: `${p.rows.length}×`, title: `Cited ${p.rows.length} times` }) : null)),
       ...remarks(row));
     const known = papers.filter(({ p }) => p.id);
     const links = !isChosen ? [] : [
       row.kind === "citation" && can().write ? link("Edit", () => actions.edit(row, !isDue && !reading)) : null,
-      ...known.map(({ p }) => link(known.length > 1 ? `Open ${nameOf(p)}` : "Open paper", () => actions.openPaper(p.id))),
+      ...known.map(({ p }) => link(known.length > 1 ? `Open ${hasAuthor(p) ? p.line : p.title}` : "Open paper", () => actions.openPaper(p.id))),
     ].filter(Boolean);
     return entryOf(row, isChosen ? "chosen" : "", entry, links.length ? make("div", { className: "links" }, ...links) : null);
   }
@@ -130,7 +130,7 @@ export function createPanel({ root, load, can, actions, later = (f, ms) => setTi
     const entry = button("", () => { unfolded = isOpened ? "" : p.key; draw(); }, { className: "entry", attrs: { "aria-expanded": String(isOpened) } });
     entry.append(make("span", { className: "meta paper" }, make("span", { className: "title", textContent: nameOf(p) }),
       p.rows.length ? make("span", { className: "times", textContent: `${p.rows.length}×`, title: `Cited ${some(p.rows.length, "time")}` }) : null),
-      ...(p.line ? [make("span", { className: "meta", textContent: p.title })] : []), ...remarks(p));
+      ...(hasAuthor(p) ? [make("span", { className: "meta", textContent: p.title })] : []), ...remarks(p));
     if (!isOpened) return entryOf(p.key, "", entry);
     const links = p.id ? [link("Open paper", () => actions.openPaper(p.id)),
       ...(can().write ? [link("Cite again", () => actions.cite(p.id), { title: "Where the cursor is in the text" })] : [])] : [];

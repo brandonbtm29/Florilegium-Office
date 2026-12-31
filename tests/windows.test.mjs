@@ -249,13 +249,14 @@ test("the window's page: every view the add-in opens exists, and its text can be
 
 // As much of a page as shared/window.js needs to draw its views. Returns what the tab's page does: `show` a view; and what the
 // window sent.
-async function installPage() {
+async function installPage(again = "") {
   class Node {
     constructor(tag) { Object.assign(this, { tag, value: "", children: [], attributes: {}, heard: {} }); }
     setAttribute(name, value) { this.attributes[name] = value; }
     addEventListener(type, f) { (this.heard[type] ||= []).push(f); }
     append(...some) { this.children.push(...some); }
     replaceChildren(...some) { this.children = some; }
+    removeAttribute(name) { delete this.attributes[name]; }
     focus() {}
     all(tag) { return this.children.flatMap((c) => (c instanceof Node ? [...(c.tag === tag ? [c] : []), ...c.all(tag)] : [])); }
     // What the browser asks before it changes the text; false when the page said no.
@@ -273,8 +274,9 @@ async function installPage() {
   globalThis.Office = { EventType: {}, onReady: (f) => f(), context: { ui: {
     messageParent: (m) => sent.push(JSON.parse(m)), addHandlerAsync: (_type, f) => { receive = f; },
   } } };
-  await import("../shared/window.js");
+  await import(`../shared/window.js${again}`);
   return { view, sent, show: (name, data) => receive({ message: JSON.stringify({ type: "show", view: name, data }) }),
+    tell: (text) => receive({ message: JSON.stringify({ type: "progress", text }) }),
     remove: () => Object.assign(globalThis, old) };
 }
 
@@ -293,4 +295,23 @@ test("Edit Citation keeps what is typed: a Mac may not make \"see\" into \"See\"
     for (const [type, text] of [["insertReplacementText", "ü"], ["insertReplacementText", "compare"], ["insertReplacementText", null],
       ["insertText", "S"], ["insertFromPaste", "See"]]) assert.equal(f.may(type, text), true, `${type} ${text}`);
   }
+});
+
+test("while it works: the bar follows the numbers in the text, and only moves where there are none", async (t) => {
+  const page = await installPage("?progress");
+  t.after(page.remove);
+  page.show("progress", { text: "Working…" });
+  const bar = () => page.view.all("div").find((x) => x.attributes.role === "progressbar");
+  const now = () => [page.view.all("p")[0].textContent, bar().className, bar().attributes["aria-valuenow"], bar().children[0].style];
+  assert.deepEqual(now(), ["Working…", "bar", undefined, ""]);
+  page.tell("Writing citations: 30 of 120…");
+  assert.deepEqual(now(), ["Writing citations: 30 of 120…", "bar known", "25", "width: 25%"]);
+  page.tell("Writing the reference list: 100%…");
+  assert.deepEqual(now().slice(1), ["bar known", "100", "width: 100%"]);
+  page.tell("Asking Florilegium…");
+  assert.deepEqual(now().slice(1), ["bar", undefined, ""]);
+  page.show("progress", { text: "Turning 0 of 0…" });
+  assert.equal(bar().className, "bar");
+  page.show("pick", { papers: [] });
+  page.tell("too late");                               // the window shows something else by now
 });

@@ -65,15 +65,16 @@ test("in a sentence: the name is the document's text, the citation behind it fol
   assert.equal((await session.refresh()).written, 0);
 });
 
-test("several papers in a sentence: each name with its own citation, and in a style with raised numbers no space", async () => {
+for (const tellsCodes of [false, true]) test(`several papers in a sentence: each name with its own citation, and in a style with raised numbers no space${tellsCodes ? " (Word gives the codes too)" : ""}`, async () => {
   start({}, "nature");
+  word.tellsCodes = tellsCodes;
   word.paragraph("See .");
   word.cursor("See ");
   await session.insert([B, A, C], "sentence");
   assert.equal(word.text(), "See Brown and Ng1, Adams2, and Clark et al.3.\r");
   assert.deepEqual(cites().map(look), ["<sup>1</sup>", "<sup>2</sup>", "<sup>3</sup>"]);
   await session.insert([A], "sentence");               // right behind a raised number
-  assert.ok(word.text().includes("Clark et al.3Adams2."));
+  assert.ok(word.text().includes("Clark et al.3 Adams2."));
   assert.ok(word.body.nodes.filter((n) => n.t === "ch" && /[A-Za-z]/.test(n.c)).every((n) => !n.fmt.superscript));
 });
 
@@ -86,15 +87,34 @@ test("if Word doesn't take the citation, the name goes too; inside a citation no
   assert.deepEqual([word.text(), word.fields.length], ["Energy E = \u222b.\r", 0]);
   word.cursor("Energy");
   await session.insert([A], "sentence");
-  assert.equal(word.text(), "EnergyAdams (2020) E = \u222b.\r");
+  assert.equal(word.text(), "Energy Adams (2020) E = \u222b.\r");
   word.cursorIn(word.fields[0]);
   await assert.rejects(session.insert([B], "sentence"), /cursor is inside a citation/);
-  assert.equal(word.text(), "EnergyAdams (2020) E = \u222b.\r");
+  assert.equal(word.text(), "Energy Adams (2020) E = \u222b.\r");
   word.cursor("E =");
   let made = 0;                                        // the second of two isn't taken: both go, with their names
   word.changeText = (t) => { made += t.startsWith("[?") ? 1 : 0; return made > 2 ? "" : t; };
   await assert.rejects(session.insert([B, A], "sentence"), /didn't store the citation/);
-  assert.deepEqual([word.text(), word.fields.length], ["EnergyAdams (2020) E = \u222b.\r", 1]);
+  assert.deepEqual([word.text(), word.fields.length], ["Energy Adams (2020) E = \u222b.\r", 1]);
+});
+
+test("in a sentence, right behind a word: a space comes first, elsewhere none", async () => {
+  for (const [before, is] of [["and", "and Adams"], ["and ", "and Adams"], ["", "Adams"], ["(", "(Adams"], ["\u201c", "\u201cAdams"], ["10%", "10% Adams"],
+    ["\u00e9t\u00e9", "\u00e9t\u00e9 Adams"], ["non-", "non-Adams"], ["\u8bf4", "\u8bf4Adams"],
+    ["Andre\u0301", "Andre\u0301 Adams"], ["\u05db\u05e4\u05d9", "\u05db\u05e4\u05d9 Adams"], ["\uae40\uc740", "\uae40\uc740 Adams"], ["\u00bb", "\u00bbAdams"]]) {
+    word = new FakeWord().install();
+    word.paragraph(`${before}.`);
+    word.selection = word.body.range(before.length, before.length);
+    await doc.insertPieces([{ text: "Adams", isWord: true }]);
+    assert.equal(word.text(), `${is}.\r`);
+    await doc.insertPieces([{ text: "[[flor: Kim #RAB12CD34E]]" }]);    // a citation without a name goes where the cursor is
+    assert.equal(word.text(), `${is}[[flor: Kim #RAB12CD34E]].\r`);
+  }
+  word = new FakeWord().install();
+  word.paragraph("As shown by").paragraph("Next.");
+  word.selection = word.body.range(0, "As shown by\r".length);           // a whole paragraph, with its mark
+  await doc.insertPieces([{ text: "Adams", isWord: true }]);
+  assert.equal(word.text(), "As shown by Adams\rNext.\r");
 });
 
 // ------------------------------------------------------------------ without the author, without the year
@@ -248,6 +268,19 @@ test("Word can't make text of a citation: nothing changes, whatever way it fails
   assert.equal(cites().length, 3);
 });
 
+test("Word for the web: the citations panel makes no Undo steps, so it lists no text markers there", async () => {
+  for (const platform of ["OfficeOnline", "Mac"]) {
+    start({ platform });
+    word.paragraph(["One ", { code: citationCode(newCitation([{ id: A, itemData: PAPERS[A] }], "(Adams, 2020)")), text: "(Adams, 2020)" }, ` two [[flor: Brown #${B}]] and [[flor: Clark #${C}].`]);
+    const seen = await session.overview();
+    word.cursorBeside(word.fields[0]);
+    const here = await doc.citationHere();
+    word.cursorIn(word.fields[0]);
+    assert.equal((await doc.citationHere()).text, "(Adams, 2020)");
+    assert.deepEqual([seen.counts.citations, seen.counts.markers, Boolean(here), word.log.stretched > 0], platform === "Mac" ? [1, 1, true, true] : [1, 0, false, false]);
+  }
+});
+
 test("the text changed while it worked: it stops and says so", async () => {
   await threeCitations("apa");
   const seen = await session.open();
@@ -283,7 +316,7 @@ test("only when you click Update: Insert puts in text markers, and nothing else 
   assert.deepEqual([r, describe(r)], [{ quiet: true }, []]);
   type("!");                                           // the cursor is behind it
   word.cursor("Three"); await session.insert([C], "sentence");
-  assert.equal(word.text(), `One[[flor: Brown and Ng 2019 #${B}]]!. Two(Adams, 2020). ThreeClark et al. [[flor: -Clark et al. 2021 #${C}]].\r`);
+  assert.equal(word.text(), `One[[flor: Brown and Ng 2019 #${B}]]!. Two(Adams, 2020). Three Clark et al. [[flor: -Clark et al. 2021 #${C}]].\r`);
   word.cursorIn(cites()[0]);                           // an edit updates the citations, and leaves the markers for Update
   const { model } = await session.openAtCursor();
   model.items[0].locator = "5";
@@ -291,7 +324,7 @@ test("only when you click Update: Insert puts in text markers, and nothing else 
   assert.match(word.text(), /Two\(Adams, 2020, p\. 5\)\. Three/);
   assert.deepEqual([edited.markers.done, word.text().match(/flor/g).length], [0, 2]);
   assert.equal((await session.refresh()).markers.done, 2);
-  assert.equal(word.text(), "One(Brown & Ng, 2019)!. Two(Adams, 2020, p. 5). ThreeClark et al. (2021).\r");
+  assert.equal(word.text(), "One(Brown & Ng, 2019)!. Two(Adams, 2020, p. 5). Three Clark et al. (2021).\r");
   assert.equal(await session.instantNow(), "off");     // the person's choice stays
 });
 

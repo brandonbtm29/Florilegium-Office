@@ -19,6 +19,7 @@ export const needsReading = (r, known = new Set()) => Boolean(r && (r.stopped ||
 export function createHost({ windows, messageOf = (err) => (err && err.message) || String(err), slowAfter = SLOW }) {
   let busy = false;
   let clicked = 0;                                     // when a button was clicked last
+  let clicks = 0;                                      // and how often one was
   let asked = 0;                                       // how many windows were asked for
   let progress = "";
   const known = new Set();                             // what the person was told already
@@ -36,6 +37,7 @@ export function createHost({ windows, messageOf = (err) => (err && err.message) 
     if (busy) return null;
     busy = true;
     clicked = Date.now();
+    clicks += 1;
     progress = text;
     const slow = setTimeout(() => { windows.show("progress", { text: progress }).catch(() => {}); }, slowAfter);
     let result;
@@ -61,6 +63,7 @@ export function createHost({ windows, messageOf = (err) => (err && err.message) 
   async function open(view, data) {
     if (busy) return;
     clicked = Date.now();
+    clicks += 1;
     const mine = (asked += 1);
     let d;
     try { d = await data(); } catch (err) {
@@ -72,7 +75,7 @@ export function createHost({ windows, messageOf = (err) => (err && err.message) 
     await windows.show(typeof view === "function" ? view(d) : view, d);
   }
 
-  return { run, runFromWindow, open, tell: (text) => { progress = text; windows.tell(text); }, get busy() { return busy; }, get clicked() { return clicked; } };
+  return { run, runFromWindow, open, tell: (text) => { progress = text; windows.tell(text); }, get busy() { return busy; }, get clicked() { return clicked; }, get clicks() { return clicks; } };
 }
 
 // Opens a page of the web in the browser. Office on the web has no call of its own for that.

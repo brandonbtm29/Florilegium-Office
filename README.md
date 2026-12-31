@@ -29,7 +29,7 @@ the add-in, even without Florilegium.
 ## Word (first version)
 
 Word citations are stored in Zotero's own format, so coauthors can refresh the document in Zotero, and Florilegium
-refreshes theirs. In Word for the web the add-in only reads for now.
+refreshes theirs. In Word for the web the add-in only reads for now, and the citations panel lists no text markers.
 
 - **Cite** opens the search window, **Cite Selected** cites what is selected in Florilegium's list.
 - **Edit Citation** adds a page or words before or after, or leaves out the author or the year. Click in the citation first.
@@ -56,6 +56,10 @@ Citations typed as text: `[[flor: Kim et al. 2020 #RAB12CD34E]]` becomes a citat
 Florilegium, right-click references > **Copy as text marker**. Several papers go in one marker with `;` between them. Put
 words in front with `|` and a page behind the ID (`[[flor: see | Kim 2020 #RAB12CD34E, p. 12]]`), and `-` before the name
 to leave out the author, or before the year to leave that out. Only the ID after `#` counts, and only if the paper is in your library.
+
+With Track Changes on, a citation you delete keeps its number and its entry in the list until the deletion is accepted, because it is still in
+the document until then. A text marker in which you deleted letters stays text until you accept or reject that. If Word shows deletions in balloons, it
+becomes the citation you see.
 
 ## How it works
 

@@ -73,7 +73,7 @@ test("a citation inside a text marker: the marker stays, so that citation stays 
   let r = await session.refresh();
   assert.equal(cites().length, 1);
   assert.match(everything(), /One \[\[flor: Adams #RAB12CD34E, \(Brown, 2019\)\]\]/);
-  assert.match(said(r), /there is a citation, a note or a picture in it\. Move that out of the brackets/);
+  assert.match(said(r), /there is a citation, a link, another field, a note or a picture in it\. Move that out of the brackets/);
   start();
   word.paragraph(`One ${marker(A)} two.`);
   await session.setInstant("off");                     // a marker waits for Update
@@ -91,10 +91,21 @@ test("capitals in a marker: it is found", async () => {
   assert.equal((await session.refresh()).markers.done, 2);
 });
 
-test("a marker without its brackets at the end says so", async () => {
-  word.paragraph(`One [[flor: Adams #${A} and ${marker(B)}.`);
-  const r = await session.refresh();
-  assert.match(said(r), /Left as text, its \]\] is missing/);
+test("a marker that has lost a bracket says so, and the whole one behind it becomes a citation", async () => {
+  word.paragraph(`One [[flor: Adams #${A} and ${marker(B)}.`).paragraph(`Two [[flor: Clark #${C}] end.`);
+  let r = await session.refresh();
+  assert.equal(r.markers.done, 1);
+  assert.equal(everything(), `One [[flor: Adams #${A} and (Brown, 2019).\rTwo [[flor: Clark #${C}] end.\r`);
+  assert.deepEqual(r.markers.left.map(({ text, why }) => [text, why]), [`[[flor: Adams #${A}`, `[[flor: Clark #${C}]`].map((text) => [text, "its ]] is missing"]));
+  assert.match(said(r), /Left as text, its \]\] is missing: \[\[flor: Clark/);
+  await instant.set(true);                                // and While You Write doesn't try it again and again
+  await instant.pause();
+  const { writes } = word.log;
+  await instant.pause();
+  assert.equal(word.log.writes, writes);
+  word.cursor(`Clark #${C}]`); type("]");
+  r = await session.refresh();
+  assert.deepEqual([r.markers.done, r.markers.left.length], [1, 1]);
 });
 
 test("Cite over a selection of several paragraphs while a click only puts in text: it isn't taken for an equation", async () => {
@@ -109,7 +120,46 @@ test("Cite over a selection of several paragraphs while a click only puts in tex
   }
 });
 
-test("a marker with tracked changes in it, or one that was deleted: it waits until they are accepted", async () => {
+test("a link, a cross-reference or a figure's number in a marker or behind a broken one: Word isn't asked about tracked changes there", async () => {
+  for (const [code, text] of [[" REF _Ref123456 \\h ", "Figure 3"], [' HYPERLINK "https://example.org" ', "example.org"], [" SEQ Figure ", "3"]]) {
+    const field = { code, text };
+    start();
+    word.paragraph([`One [[flor: Adams #${A}, `, field, "]] two."]).paragraph([`Three [[flor: Brown #${B}] as `, field, " shows."])
+      .paragraph([`Four [[flor: Clark #${C}] and `, field, ` and ${marker(C)}.`]);
+    const r = await session.refresh();                 // the stand-in hangs if it is asked
+    assert.equal(r.markers.done, 1);
+    assert.deepEqual(r.markers.left.map((m) => m.why.slice(0, 19)).sort(), ["its ]] is missing", "its ]] is missing", "there is a citation"]);
+    assert.equal(word.fields.filter((f) => f.code === code).length, 3);
+    await session.look();
+    await session.overview();
+  }
+});
+
+test("a broken marker that was deleted with Track Changes isn't named, whatever stands behind it", async () => {
+  const text = `[[flor: Brown #${B}] as `;
+  word.paragraph([`One ${text}`, { code: " REF _Ref123456 \\h ", text: "Figure 3" }, " shows."]);
+  const end = word.body.find(text);
+  for (let i = end; i > end - text.length; i -= 1) word.body.nodes[i].gone = true;
+  assert.deepEqual((await session.refresh()).markers.left, []);
+});
+
+test("a broken marker is told about in the same words, whatever comes behind it", async () => {
+  start("nature");
+  word.paragraph(["One ", cited(B), "."]).paragraph([`Two [[flor: Adams #${A}] and `, cited(C), " end."]);
+  const first = said(await session.refresh());
+  assert.match(first, new RegExp(`its \\]\\] is missing: \\[\\[flor: Adams #${A}\\]$`, "m"));
+  word.cursor("] and ");
+  type("gels ");
+  word.cursor("One ");
+  await session.insert([A]);
+  assert.equal(numbers(), "1 2 3");
+  const left = (r) => describe(r).map((m) => m.text).filter((t) => t.startsWith("Left as text")).join();
+  const next = left(await session.refresh());
+  assert.ok(next && first.includes(next), next);
+});
+
+for (const balloons of [false, true]) test(`a marker with letters deleted in it, or all of it: ${balloons ? "with deletions in balloons it is what the person sees" : "it waits until that is accepted"}`, async () => {
+  word.balloons = balloons;
   word.paragraph(`One [[flor: Adams #${A}, p. 1215]] two ${marker(B)} three ${marker(C)}.`);
   const { nodes } = word.body;
   const at = word.body.find("p. 12");
@@ -117,8 +167,27 @@ test("a marker with tracked changes in it, or one that was deleted: it waits unt
   const end = word.body.find(marker(B));
   for (let i = end; i > end - marker(B).length; i -= 1) nodes[i].gone = true;
   const r = await session.refresh();
+  if (balloons) {
+    assert.deepEqual([r.markers.done, r.markers.left.length, cites().length], [2, 0, 2]);
+    assert.match(shown(cites()[0]), /15\)$/);
+    return;
+  }
   assert.deepEqual([r.markers.done, r.markers.left.length, cites().length], [1, 2, 1]);
   assert.match(said(r), /it has tracked changes\. Accept or reject them first/);
+  word.body.nodes = word.body.nodes.filter((n) => !n.gone);                   // accepted
+  assert.deepEqual([(await session.refresh()).markers.done, cites().length], [1, 2]);
+});
+
+test("a marker typed with Track Changes on, one with letters added, one without its end that was deleted, and one with a citation in it", async () => {
+  word.paragraph(`One ${marker(A)} two ${marker(B)} three [[flor: Clark #${C}] end`).paragraph(["Four [[flor: x ", cited(B), `#${C}]].`]);
+  const { nodes } = word.body;
+  const letters = (text, what) => { const end = word.body.find(text); for (let i = end; i > end - text.length; i -= 1) nodes[i][what] = true; };
+  letters(marker(A), "came");
+  letters("own", "came");
+  letters(`[[flor: Clark #${C}] end`, "gone");
+  const r = await session.refresh();
+  assert.equal(r.markers.done, 2);
+  assert.deepEqual(r.markers.left.map((m) => m.why), ["there is a citation, a link, another field, a note or a picture in it. Move that out of the brackets"]);
 });
 
 test("a marker typed at the end of the reference list: Update says that it can't stay there, While You Write leaves the list", async () => {
@@ -135,6 +204,23 @@ test("a marker typed at the end of the reference list: Update says that it can't
     const r = await session.refresh();
     assert.deepEqual([shown(list), cites().length], [before, 1]);
     assert.match(said(r), /1 text marker stood in the reference list.*x #.*Put it in the text instead/);
+  }
+});
+
+test("a broken marker in the reference list: Update names it too, and While You Write leaves the list", async () => {
+  for (const text of [`[[flor: x #${C}]`, `[[flor: x [2020] #${C}]]`, `[[flor: x #${C}`]) {
+    start();
+    word.paragraph(["One ", cited(A), " and ", cited(B), "."]).paragraph([{ code: LIST, text: "old" }]);
+    await session.refresh();
+    const list = word.fields.find((f) => f.code.includes("ZOTERO_BIBL"));
+    const before = shown(list);
+    word.cursorIn(list, "end");
+    type(` ${text}`);
+    await session.refresh({ meanwhile: true });
+    assert.equal(shown(list), `${before} ${text}`);
+    const r = await session.refresh();
+    assert.deepEqual([shown(list), cites().length, r.markers.left], [before, 2, []]);
+    assert.match(said(r), /1 text marker stood in the reference list.*\[\[flor: x.*Put it in the text instead/);
   }
 });
 
@@ -458,6 +544,35 @@ test("While You Write: a change of Track Changes is never lost: what the person 
   word.beforeSync = () => seen.push(word.tracking);
   await session.refresh({ meanwhile: true });
   assert.deepEqual([[...new Set(seen)], word.tracking, word.log.tracked, cites().length], [["TrackAll"], "TrackAll", 0, 2]);
+});
+
+test("Track Changes from one look at the document to the next: nothing the add-in writes is tracked, also in the list", async () => {
+  for (const meanwhile of [true, false]) {
+    start("nature");
+    word.tracking = "TrackAll";
+    word.paragraph(["One ", cited(A), " two ", cited(B), " three ", cited(C), "."]).paragraph([{ code: LIST, text: "old" }]).paragraph("End.");
+    await session.refresh({ meanwhile });
+    assert.ok(word.log.writes > 20);
+    assert.deepEqual([word.log.tracked, word.tracking], [0, "TrackAll"], `meanwhile: ${meanwhile}`);
+  }
+});
+
+test("Word fails to give the next look at the document: Track Changes is on again afterwards, or the message says that it isn't", async () => {
+  const { run } = globalThis.Word;
+  for (const meanwhile of [true, false]) for (let n = 1, isHit = true; isHit; n += 1) {
+    start("nature");
+    word.tracking = "TrackAll";
+    word.paragraph(["One ", cited(A), " two ", cited(B), "."]).paragraph([{ code: LIST, text: "old" }]).paragraph("End.");
+    const { run: again } = globalThis.Word;
+    let k = 0;
+    isHit = false;
+    globalThis.Word.run = (...args) => { k += 1; if (k !== n) return again(...args); isHit = true; return Promise.reject(new Error("GeneralException")); };
+    let said = "";
+    try { await session.refresh({ meanwhile }); } catch (err) { said = err.message; } finally { globalThis.Word.run = again; }
+    assert.ok(word.tracking === "TrackAll" || /Track Changes was paused/.test(said), `run ${n}: ${said}`);
+    assert.ok(isHit || n > 5);
+  }
+  globalThis.Word.run = run;
 });
 
 test("While You Write: a marker moved or deleted while Florilegium takes long to answer: the document is read again", async () => {

@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { WILDCARDS, markerFor, parseMarker, readMarker } from "../word/typed.js";
+import { beginningOf, looksRight, markerFor, parseMarker, readMarker, whyNoMarker } from "../word/typed.js";
 import { makeDocumentFormatter } from "../word/cite.js";
 
 const A = "RAB12CD34E";
@@ -21,8 +21,27 @@ test("everything else is the person's own text", () => {
     `\\[ x = {${A}} \\]`, `[[flora: Kim #${A}]]`, `[[flor: Kim #${A}`, `[flor: Kim #${A}]`, "[[flor: ]]", ""]) assert.equal(parseMarker(text), null, text);
 });
 
-test("Word is asked for the same thing", () => {
-  assert.equal(WILDCARDS, String.raw`\[\[[Ff][Ll][Oo][Rr]:[!\]]@\]\]`);           // its search minds capitals
+test("what only starts like a marker: why it can't be one", () => {
+  assert.ok(looksRight(`[[Flor: Kim #${A}]]`) && looksRight("[[flor: no paper]]"));
+  for (const [text, why] of [[`[[flor: Kim #${A}] and more`, "its ]] is missing"], [`[[flor: Kim #${A} and [[flor: Lee #${B}]]`, "its ]] is missing"],
+    [`[[flor: Kim [in press] #${A}]]`, "there is a square bracket in it"], ["[[flor: ]]", "it names no paper"],
+    [`[[flor: Kim #${A}] and [[note]]`, "its ]] is missing, or there is a square bracket in it"], ["[[flor: Kim [[2020]]", "its ]] is missing, or there is a square bracket in it"]]) {
+    assert.equal(whyNoMarker(text), why, text);
+  }
+  assert.match(whyNoMarker(`[[flor: Kim #${A}, [1]]`, true), /there is a citation/);
+  assert.match(whyNoMarker(`[[flor: \u0013ADDIN {"date-parts":[[2020]]}\u0014[1]\u0015 #${A}]]`, true), /there is a citation/);
+});
+
+test("what only starts like a marker is named by its own part", () => {
+  for (const [text, own] of [[`[[flor: Kim #${A}] and more`, `[[flor: Kim #${A}]`], [`[[flor: Kim #${A}; Lee #${B}] and more [2]`, `[[flor: Kim #${A}; Lee #${B}]`],
+    [`[[flor: Kim #${A} and more [2]`, `[[flor: Kim #${A}`], ["[[flor: Kim and a long sentence behind it that goes on", "[[flor: Kim and a long sentence behin"],
+    [`[[flor: Kim [in press] #${A}]]`, "[[flor: Kim"], ["[[flor: ]]", "[[flor: ]]"], ["[[flor:", "[[flor:"]]) assert.equal(beginningOf(text), own);
+});
+
+test("Word never searches with wildcards: it can hang for good on them (Word for Mac 16.121)", () => {
+  for (const file of ["document", "session", "instant", "host", "panel", "taskpane"]) {
+    assert.doesNotMatch(readFileSync(new URL(`../word/${file}.js`, import.meta.url), "utf8"), /matchWildcards/i, file);
+  }
 });
 
 test("a word that only starts like a page or a chapter is no page", () => {

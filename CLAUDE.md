@@ -44,7 +44,14 @@ for everyone who has the add-in**.
 - And: the range that `insertText(…, "End")` is called on has the new text in it from then on, though no other range that ended
   there has. So `insertPieces` works from the last piece to the first.
 - And: whoever loads a collection again in the same `Word.run` can't use the objects it gave before ("GeneralException at
-  Document._GetObjectByReferenceId"). The stand-in does the same. So use what the last `collect` gave.
+  Document._GetObjectByReferenceId"). Office.js still releases them at the end of the run, and if Word refuses that, all others stay in Word
+  too (about 1,700 after one Update, in a simulation with Microsoft's library). So a second look at the document takes another `Word.run`
+  (`inTurns`); in the stand-in Word hangs when a collection is loaded twice in one.
+- **What can freeze Word for good**, so that nothing in JavaScript can stop it (the stand-in's `hang`): a search with wildcards when letters of
+  what it finds were deleted with Track Changes (Word for Mac 16.121, also in Word's own Find window); asking for the tracked changes
+  or the reviewed text of a range in which a field ends inside a tracked change (office-js #7085, open in December 2026). So `startsIn` searches
+  for plain text, `reviewed` never asks with a field of any kind in the range (a cross-reference, a link), and a citation deleted with Track
+  Changes counts until that is accepted. And a crash: the "Original" text of a range, in a document with a form field (#6085).
 - A text marker never goes silently: it becomes a citation, stays as text, or Update says that it took it out (`twins` in
   `word/document.js`). When in doubt, both stay.
 - Every write is an Undo step of its own; Office.js can't join them. An Undo can stop anywhere, so each state on the way has to be
@@ -55,11 +62,17 @@ for everyone who has the add-in**.
   add-in is no longer available" to whoever has another version or none (seen on 2026-12-30). `startOnlyByClick` takes it back.
 - A reference list is written entry by entry where it can be (`entries.js`, `writeChanges`): each entry takes about ten writes, and the
   whole list of a long document took over 40 seconds on a Mac (2026-12-30). Only a new style gets
-  all of it, or a list that isn't as this session wrote it when the person clicks Update. If Word does something else with the few changes, the
-  whole list is written, and after the second time in a row always (`createWritten`).
+  all of it, or a list that isn't as this session wrote it when the person clicks Update, and then each entry is written in its place: the
+  person may save at any moment, and a list written from nothing is half a list for a while. That (`writeList`) is only for a new
+  list, for a list of one entry, and when writing each entry in its place failed; after that has failed twice in a row nothing else is tried
+  (`createWritten`). Details in Settings say which way it was. The order of the steps matters (`changesOf`): what a stop leaves must have
+  another text than the list should, or no Update repairs it.
 - Text that replaces the end of a field may land behind it. So the last entry gets its new text in front of the old one, which goes then.
 - When a window of the add-in closes while the citations panel is open, Word for Mac gives the keyboard to the panel. `onClosed` in
-  `shared/dialog.js` and `backToText` in `document.js` give it back to the text.
+  `shared/dialog.js` and `backToText` in `document.js` give it back to the text. Whoever moves the cursor after a window has closed may do it
+  while the person types: a range read a round trip ago is behind by then, and the letters land in the wrong order. So Edit Citation moves it
+  when its window opens (`leaveCitation`).
+- Word for the web makes an Undo step of every `expandTo` (office-js #5715), so what only looks doesn't use it there.
 - An item of a menu needs an `<Icon>` of its own in the manifest: Word for Mac draws a dark blue one otherwise, which can't be read in dark mode.
 - WebKit rings the timers of a page out of sight late, and later the longer it is hidden: probably why While You Write took 5 to 30
   seconds in its first hand test (Details in Preferences say how late they ring). What has to come in time uses

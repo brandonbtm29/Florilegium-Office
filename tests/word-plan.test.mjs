@@ -213,6 +213,12 @@ test("the list's settings from Zotero: left out, written by hand, added", () => 
   assert.equal(plan.lists[0].text, "2.\tMy own entry");
   assert.equal(plan.lists[0].runs[1].i, true);
   assert.equal(plan.lists[0].code, undefined);
+  // Zotero keeps the number the entry had when it was changed by hand. Only a number written like the style's own is one.
+  for (const [rtf, is] of [["7.\\tab My {\\i{}entry}", "2.\tMy entry"], ["12.\\tab See 12. too", "2.\tSee 12. too"], ["(7) My entry", "(7) My entry"],
+    ["7th entry", "7th entry"], ["My entry, 7.", "My entry, 7."]]) {
+    const old = { ...settings, custom: [[uris(B), rtf]] };
+    assert.equal(planRefresh({ citations: cs, lists: [list("", old)], formatter: nature }).lists[0].text, is);
+  }
 
   const added = { ...settings, omitted: [], custom: [], uncited: [uris(C)] };
   const without = planRefresh({ citations: cs, lists: [list("old", added)], formatter: nature });

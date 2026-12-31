@@ -26,11 +26,11 @@ function receive(arg) {
     isShown = true;
     const draw = VIEWS[m.view] || VIEWS.report;
     onEnter = null;
+    further = () => {};
     view.replaceChildren();
     draw(m.data);
   } else if (m.type === "progress") {
-    const line = document.getElementById("progress");
-    if (line) line.textContent = m.text;
+    further(m.text);
   } else if (m.type === "answer" && waiting.has(m.id)) {
     const { resolve, reject } = waiting.get(m.id);
     waiting.delete(m.id);
@@ -38,6 +38,7 @@ function receive(arg) {
   }
 }
 let onEnter = null;
+let further = () => {};                                // the view that shows how far something is
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") { e.preventDefault(); close(); }
   if (e.key === "Enter" && onEnter && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); onEnter(); }
@@ -296,8 +297,22 @@ function pick({ papers }) {
       make("div", { className: "meta", textContent: p.line })))))), note, closing());
 }
 
-const progress = ({ text }) => view.append(make("h1", { textContent: "Florilegium" }), make("p", { id: "progress", textContent: text }),
-  make("div", { className: "bar" }));
+// The bar follows what the text says, "Writing citations: 40 of 120…" or "35%". Where it doesn't say, the bar only moves.
+function progress({ text }) {
+  const line = make("p", {});
+  const done = make("div", {});
+  const bar = make("div", { attrs: { role: "progressbar", "aria-label": "Progress" } }, done);
+  further = (now) => {
+    const [, part, all, percent] = /(\d+) of (\d+)|(\d+)%/.exec(now) || [];
+    const share = percent ? Number(percent) : all > 0 ? Math.round((100 * part) / all) : null;
+    line.textContent = now;
+    bar.className = share === null ? "bar" : "bar known";
+    if (share === null) bar.removeAttribute("aria-valuenow"); else bar.setAttribute("aria-valuenow", String(share));
+    done.style = share === null ? "" : `width: ${Math.min(100, share)}%`;
+  };
+  view.append(make("h1", { textContent: "Florilegium" }), line, bar);
+  further(text);
+}
 
 const VIEWS = { cite, edit, listed, style, preferences, report, pick, progress };
 
