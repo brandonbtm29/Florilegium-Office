@@ -6,6 +6,14 @@ import CSL from "../vendor/citeproc.js?v=0.8.0";
 // Zotero and Florilegium print the first word after a colon in capitals for APA ("Covalent networks: A review").
 const upperSubtitles = (id) => /^(apa|american-psychological-association)/i.test(String(id || "").split("/").pop());
 
+// The numbers of papers come out of citeproc-js in digits of their own (code points that Unicode keeps for such use), so that it can be told
+// which of a citation's digits are such a number, and which a page.
+const OWN = 0xfdd0;
+const marked = { format: (n) => String(n).replace(/\d/g, (d) => String.fromCharCode(OWN + Number(d))) };
+const usual = (html) => html.replace(/[\ufdd0-\ufdd9]/g, (c) => c.charCodeAt(0) - OWN);
+// With a "#" for each number, or null if there is none, or a "#" of the person's own.
+const open = (html) => (/[\ufdd0-\ufdd9]/.test(html) && !html.replace(/&#?\w+;/g, "").includes("#") ? html.replace(/[\ufdd0-\ufdd9]+/g, "#") : null);
+
 // One formatter per style. `style`: {id, xml}; `locales`: language -> locale XML (en-US must be there, it is the
 // fallback); `lang` prints in another language than the style's own.
 export function makeDocumentFormatter(style, { locales = {}, lang = null } = {}) {
@@ -19,15 +27,16 @@ export function makeDocumentFormatter(style, { locales = {}, lang = null } = {})
       uppercase_subtitles: upperSubtitles(style.id),
     }, asGiven ? unsorted : style.xml, lang || undefined, Boolean(lang));
     engine.setOutputFormat("html");
+    engine.citation.tokens.filter((t) => (t.variables_real || [])[0] === "citation-number" && !t.formatter).forEach((t) => { t.formatter = marked; });
     return engine;
   }
 
   // `citations` in document order: [{citationItems: [{id, locator, label, prefix, suffix, "suppress-author"}], noteIndex,
-  // unsorted}]; `data`: id -> CSL-JSON; `uncited`: ids the list shows too. Returns {citations: [html], list:
-  // null (the style has none) or {entries: [{id, html}], indent, firstLine, lineSpacing, spaceAfter} in points}.
+  // unsorted}]; `data`: id -> CSL-JSON; `uncited`: ids the list shows too. Returns {citations: [html], open: [the same with a "#" for each
+  // number, or null], list: null (the style has none) or {entries: [{id, html}], indent, firstLine, lineSpacing, spaceAfter} in points}.
   function format(...what) {
     const { engine, texts } = print(...what);
-    return { citations: texts, list: list(engine) };
+    return { citations: texts.map(usual), open: texts.map(open), list: list(engine) };
   }
 
   function print(citations, data, uncited = [], asGiven = false) {
@@ -54,18 +63,20 @@ export function makeDocumentFormatter(style, { locales = {}, lang = null } = {})
   const hasLabels = prints("citation-label");
   return {
     format,
-    // The citation when its papers have these numbers: html. `numbers`: Map of ID -> number; `data`: ID -> CSL-JSON.
+    // The citation when its papers have these numbers: {html, open}, as `format` gives them. `numbers`: Map of ID -> number; `data`: ID -> CSL-JSON.
     withNumbers(citation, numbers, data) {
       const order = Array.from({ length: Math.max(...numbers.values()) }, (_, i) => `free:${i + 1}`);
       const items = Object.fromEntries(order.map((id) => [id, { type: "article", title: id }]));
       for (const [id, n] of numbers) { order[n - 1] = id; items[id] = data[id]; }
-      return format([{ citationItems: order.map((id) => ({ id })) }, citation], items, [], true).citations[1];
+      const { citations: [, html], open: [, isOpen] } = format([{ citationItems: order.map((id) => ({ id })) }, citation], items, [], true);
+      return { html, open: isOpen };
     },
     // The citation `i` of `citations`, with other letters behind the years ("2020a") than an Update would give: html. `choose(made)` says which:
     // Map of ID -> 1 for a, 0 for none. `made`: {texts: the citations' html, papers: for each citation the IDs of those with a letter, in the order of
     // its text, mates(id): the papers that differ only by such letters, letterOf(id), entries: the list's, hasLabels: it prints "KiLe20a"}.
     withLetters(citations, i, data, uncited, choose) {
-      const { engine: made, texts } = print(citations, data, uncited);
+      const { engine: made, texts: printed } = print(citations, data, uncited);
+      const texts = printed.map(usual);
       const { registry, ambigcites, citationreg: { citationByIndex: cited } } = made.registry;
       const hasLetter = (id) => Boolean(registry[id]) && registry[id].disambig.year_suffix !== false;
       const papers = cited.map((c) => c.sortedItems.map(([, item]) => String(item.id)).filter(hasLetter));
@@ -81,7 +92,7 @@ export function makeDocumentFormatter(style, { locales = {}, lang = null } = {})
         mates: (id) => ambigcites[registry[id].ambig].filter((x) => hasLetter(x) && withoutLetter(x) === withoutLetter(id)),
         entries: (list(made) || { entries: [] }).entries });
       for (const [id, n] of letters) registry[id].disambig.year_suffix = n ? String(n - 1) : false;
-      return CSL.getCitationCluster.call(made, cited[i].sortedItems, cited[i]);
+      return usual(CSL.getCitationCluster.call(made, cited[i].sortedItems, cited[i]));
     },
     // Not `update_mode`: it says something else for a style that also looks at where a citation stands.
     isNumbered: prints("citation-number"),

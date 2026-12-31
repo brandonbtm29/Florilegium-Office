@@ -2,7 +2,7 @@
 // cited in. It only reads. No Office here, so it can be tested.
 
 import { ITEM_URI, namesOf } from "./zotero.js?v=0.8.0";
-import { sameText } from "./richtext.js?v=0.8.0";
+import { isAsNoted } from "./noted.js?v=0.8.0";
 import { leavesOutYear } from "./shown.js?v=0.8.0";
 import { createOurs, inWords, isHalfDone, readReferences } from "./plan.js?v=0.8.0";
 import { readMarker } from "./typed.js?v=0.8.0";
@@ -56,10 +56,11 @@ export function overviewOf(d, known = null, ours = createOurs()) {
       if (!ref.data && !(known && known.items[ref.id])) row.problems.push("It doesn't carry its reference");
       row.papers.push({ key: p.key, place: placeOf(item) });
     }
-    const { dontUpdate, custom, plainCitation } = c.data.properties;
+    const { dontUpdate, custom } = c.data.properties;
+    const isOther = !isAsNoted(c.data.properties, c.text);
     if (dontUpdate || (custom && !leavesOutYear(c.data))) row.notes.push("Keeps your own text");
-    else if (isHalfDone(c) || (plainCitation && !sameText(plainCitation, c.text) && ours.find(row.citationID, c.text))) row.problems.push("Not finished: click Update");
-    else if (plainCitation && !sameText(plainCitation, c.text)) row.problems.push("You changed this text by hand");
+    else if (isHalfDone(c) || (isOther && ours.find(row.citationID, c.text))) row.problems.push("Not finished: click Update");
+    else if (isOther) row.problems.push("You changed this text by hand");
     return row;
   });
 

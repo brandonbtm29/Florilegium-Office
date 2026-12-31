@@ -13,6 +13,7 @@
 import { EXTRAS_NS, PREF_KEY, citationCode, extrasXml, fieldKind, listCode, parseCitation, parseExtras } from "./zotero.js?v=0.8.0";
 import { FLAGS, breaksFirst, sameText } from "./richtext.js?v=0.8.0";
 import { END, MARKERS, START, beginningOf, looksLike, looksRight, whyNoMarker } from "./typed.js?v=0.8.0";
+import { isAsNoted, isOpen } from "./noted.js?v=0.8.0";
 import { saysTheSame } from "./plan.js?v=0.8.0";
 import { changesOf } from "./entries.js?v=0.8.0";
 
@@ -634,7 +635,7 @@ async function check(context, now, step, holds) {
     const wanted = w.runs ? w.runs.map((x) => x.text).join("") : w.text;
     if (bare(r.text) !== bare(wanted) || (w.code && !sameCode(r.raw, w.code))) {
       odd.push({ text: r.text, wanted });
-    } else if (w.runs && r.text !== w.data.properties.plainCitation) {
+    } else if (w.runs && !isOpen(w.data.properties) && r.text !== w.data.properties.plainCitation) {
       w.data.properties.plainCitation = r.text;
       r.raw = citationCode(w.data);
       r.field.code = r.raw;
@@ -983,7 +984,7 @@ async function addField(context, sel, code, text, where = "End", { cursor = fals
 
 // If Word changed a character (a kind of space, say), the citation notes what is there, as in `check`. It goes with the next round trip.
 function noteText(field, data, text) {
-  if (text === data.properties.plainCitation) return;
+  if (isOpen(data.properties) || text === data.properties.plainCitation) return;
   data.properties.plainCitation = text;
   field.code = citationCode(data);
 }
@@ -1380,7 +1381,9 @@ export function toEdit(citations, { raw, text }) {
   if (same.length > 1) {
     throw new Error("This citation was copied, and the copies are still linked. Click Update first, then edit it.");
   }
-  if (same[0].text !== text) throw new Error("This citation's text changed meanwhile. Choose Edit Citation again.");
+  // Another number is fine: While You Write may have given it one, and its code stays the same then.
+  const isRenumbered = () => { const p = parseCitation(raw).data.properties; return isOpen(p) && isAsNoted(p, text) && isAsNoted(p, same[0].text); };
+  if (same[0].text !== text && !isRenumbered()) throw new Error("This citation's text changed meanwhile. Choose Edit Citation again.");
   return same[0];
 }
 // Its marker, from an Undo, may be back beside it.

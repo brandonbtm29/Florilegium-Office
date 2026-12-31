@@ -45,8 +45,7 @@ test("numbers follow the first use in the document; a second plan has nothing le
   assert.ok(plan.lists[0].runs.some((r) => r.i && r.text === "Test Journal") && plan.lists[0].runs.some((r) => r.b && r.text === "1"));
   for (const w of plan.citations) {
     const { properties } = parseCitation(w.code).data;
-    assert.equal(properties.plainCitation, w.text);
-    assert.equal(properties.formattedCitation, `\\super ${w.text}\\nosupersub{}`);
+    assert.deepEqual([properties.plainCitation, properties.formattedCitation], [undefined, `\\super ${w.text.replace(/\d/g, "#")}\\nosupersub{}`]);     // noted.js
   }
   const again = planRefresh({ citations: after(cs, plan), lists: [list(plan.lists[0].text.replaceAll("\n", "\r"))], formatter: nature });
   assert.deepEqual([again.citations, again.lists, again.questions, again.kept], [[], [], [], []]);
@@ -82,7 +81,7 @@ test("a citation changed by hand is asked about, never overwritten, and still co
   const cs = [cited([flor(A)], "1"), cited([flor(B)], "2"), cited([flor(C)], "3")];
   cs[1].text = "2, see also the appendix";
   const plan = planRefresh({ citations: cs, formatter: nature });
-  assert.deepEqual(plan.questions.map((q) => [q.index, q.was, q.now, q.would]), [[1, "2", "2, see also the appendix", "2"]]);
+  assert.deepEqual(plan.questions.map((q) => [q.index, q.now, q.would]), [[1, "2, see also the appendix", "2"]]);
   assert.ok(!plan.citations.some((w) => w.index === 1));
   const { name } = plan.questions[0];
   assert.equal(name, nameOfCitation(cs[1]));
@@ -130,7 +129,8 @@ test("a hand edit that happens to be right needs no question", () => {
   c.text = "1";
   const plan = planRefresh({ citations: [c], formatter: nature });
   assert.equal(plan.questions.length, 0);
-  assert.equal(parseCitation(plan.citations[0].code).data.properties.plainCitation, "1");
+  const { properties } = parseCitation(plan.citations[0].code).data;
+  assert.deepEqual([properties.plainCitation, properties.formattedCitation], [undefined, "\\super #\\nosupersub{}"]);
 });
 
 test("one paper cited by Zotero and by Florilegium is one reference, and both get both addresses", () => {

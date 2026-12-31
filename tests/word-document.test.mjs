@@ -58,7 +58,7 @@ test("a first citation: a Zotero field at the cursor, numbered, with Zotero's se
   assert.equal(look(word.fields[0]), "<sup>1</sup>");
   const { code } = word.fields[0];
   assert.ok(code.startsWith(' ADDIN ZOTERO_ITEM CSL_CITATION {"citationID":"') && code.endsWith("} "));
-  assert.equal(data(word.fields[0]).properties.plainCitation, "1");
+  assert.equal(data(word.fields[0]).properties.formattedCitation, "\\super #\\nosupersub{}");      // see noted.js
   assert.deepEqual(data(word.fields[0]).citationItems[0].uris, [ITEM_URI + "RA"]);
   assert.equal(settings().style.id, "http://www.zotero.org/styles/nature");
   assert.equal(settings().prefs.fieldType, "Field");

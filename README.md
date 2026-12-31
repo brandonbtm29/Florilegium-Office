@@ -35,7 +35,8 @@ refreshes theirs. In Word for the web the add-in only reads for now, and the cit
 - **Edit Citation** adds a page or words before or after, or leaves out the author or the year. Click in the citation first.
 - **Citations Panel** opens a list of all citations beside the text, in the order of the text or by paper, with a search. Click
   one to go to it. It marks what needs a look, such as a citation you changed by hand or a retracted paper.
-- **Update** numbers everything again and never overwrites a citation you changed by hand without asking.
+- **Update** numbers everything again and never overwrites a citation you changed by hand without asking. (Only a number you typed over is
+  put right without a question, in styles with numbers.)
 - **Style** sets how citations and the reference list look.
 - **Open Paper** opens the paper of the citation at the cursor in Florilegium. Anywhere else it brings your library to the front.
 - **More > Insert Reference List** puts the reference list at the cursor.

@@ -6,7 +6,8 @@
 // Zotero can make such a note wrong.
 
 import { citationCode } from "./zotero.js?v=0.8.0";
-import { htmlRuns, plainText, runsRtf, sameText } from "./richtext.js?v=0.8.0";
+import { htmlRuns, plainText, runsRtf } from "./richtext.js?v=0.8.0";
+import { isAsNoted, note } from "./noted.js?v=0.8.0";
 import { leavesOutYear, yearless } from "./shown.js?v=0.8.0";
 import { isUnprinted, prepare } from "./plan.js?v=0.8.0";
 
@@ -20,11 +21,16 @@ export function writeAlone(data, { citations, at = -1, lists = [], formatter, li
   const read = (all) => prepare({ citations: all, lists, library, listed });
   let runs = [];
   let noYear = null;
+  let open = null;                                     // with a "#" for each number (noted.js)
   if (formatter.isNumbered) {
     const { good, given, data: papers } = read([...citations, mine]);      // what it replaces still shows a number
     const i = good.findIndex((c) => c.index === citations.length);
     const inList = (ids) => numbersInList(formatter.format([{ citationItems: ids.map((id) => ({ id })) }], papers).list, lists);
-    if (i >= 0) runs = htmlRuns(formatter.withNumbers(given[i], numbersFor(given[i], { good, given, citations, lists, inList }), papers));
+    if (i >= 0) {
+      const made = formatter.withNumbers(given[i], numbersFor(given[i], { good, given, citations, lists, inList }), papers);
+      runs = htmlRuns(made.html);
+      open = made.open && htmlRuns(made.open);
+    }
   } else {
     // Where a new one stands isn't known here. It is printed as the last one, as when the person writes on, but not as "ibid.": a paper that
     // doesn't exist stands between it and the one before. What an edited one was comes behind all, only for its letters.
@@ -43,15 +49,15 @@ export function writeAlone(data, { citations, at = -1, lists = [], formatter, li
     }
   }
   if (isUnprinted(runs)) return null;
-  Object.assign(data.properties, { formattedCitation: runsRtf(runs), plainCitation: plainText(runs) });
+  note(data.properties, runs, open);
   if (noYear) data.properties.custom = runsRtf(runs); else delete data.properties.custom;
   return runs;
 }
 
 // Whether a citation has the text the program gave it. `c`: as `prepare` returns it.
 function isOurs({ data, text }) {
-  const { dontUpdate, custom, plainCitation } = data.properties;
-  return !dontUpdate && (!custom || leavesOutYear(data)) && sameText(plainCitation || text, text);
+  const { dontUpdate, custom } = data.properties;
+  return !dontUpdate && (!custom || leavesOutYear(data)) && isAsNoted(data.properties, text);
 }
 const BETWEEN = "between";
 const idsOf = (citation) => [...new Set(citation.citationItems.map((it) => it.id))];

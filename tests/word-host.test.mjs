@@ -372,7 +372,7 @@ test("Settings while numbers wait: another choice puts everything in order, and 
     word.cursor("sorbs it");
     await office.click("insertSelected");
     assert.equal(word.text(), "Carbon sorbs it2. Gels do too1.\r\r");
-    typeInto(word.fields[1], "7");                      // changed by hand: it asks, as Update does
+    typeInto(word.fields[1], "!");                      // changed by hand: it asks, as Update does
     const again = await office.click("preferences");
     await again.press("setInstant", choice);
     assert.deepEqual([office.window.view, office.window.data.questions.length], ["report", 1]);

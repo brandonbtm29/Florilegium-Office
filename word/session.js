@@ -13,7 +13,8 @@ import { citesOf, signatureOf } from "./instant.js?v=0.8.0";
 import { markedIds, overviewOf } from "./overview.js?v=0.8.0";
 import { createWritten } from "./entries.js?v=0.8.0";
 import { writeAlone } from "./alone.js?v=0.8.0";
-import { plainText, rtfRuns } from "./richtext.js?v=0.8.0";
+import { plainText } from "./richtext.js?v=0.8.0";
+import { notedRuns } from "./noted.js?v=0.8.0";
 
 const US = "en-US";
 const AT_EACH_CLICK = "at each click";
@@ -50,7 +51,8 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
   const ours = createOurs();                           // the texts written so far
   const written = createWritten();                     // the reference lists
   let looked = null;                                   // what the last look has read
-  let isProven = false;                                // Word took the text and the code of a citation as written
+  const proven = new Set();                            // what Word has taken as written in this session: "runs", a citation's text, and "code"
+  const partsOf = (plan) => ["runs", "code"].filter((part) => plan.citations.some((w) => w[part]));
   let took = "";                                       // how long the parts of the last update took, for Details
   const history = [];                                  // the last ones that wrote something, in short: does Word get slower?
   const untold = [];                                   // the markers taken out that nobody was told of yet: something failed after that
@@ -260,10 +262,10 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
     const prefs = await saveSettings(d, chosen, formatter, { restyle, listStyle, reread: plan.reread, listed });
     ours.learn(plan.citations);
     const noteLists = written.plan(d.lists.map((l) => l.text), plan.lists.filter((l) => l.runs), { whole: listStyle, thorough, restyle });
-    const { laidOut, inFront, ...done } = await doc.applyPlan(d, plan, { onProgress, listStyle, meanwhile, trial: !isProven,
+    const { laidOut, inFront, ...done } = await doc.applyPlan(d, plan, { onProgress, listStyle, meanwhile, trial: partsOf(plan).some((part) => !proven.has(part)),
       lookInFront: behindNames.map((w) => w.index) });
     noteLists(done);
-    if (done.odd.length) isProven = false; else if (plan.citations.some((w) => w.runs && w.code)) isProven = true;
+    if (done.odd.length) proven.clear(); else partsOf(plan).forEach((part) => proven.add(part));
     took = `writing ${some(done.written, "citation")} ${done.took.citations} ms, the list ${done.took.lists} ms${done.ways.map(wayOf).join("")}`;
     report.spaces = behindNames.filter((w) => {
       const before = inFront.get(w.index);
@@ -505,7 +507,7 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
       const known = { ...await notCarried(d), ...items };
       for (const p of pieces.filter((x) => x.data)) {
         p.runs = writeAlone(p.data, { citations, lists: d.lists, formatter, library: known, listed: d.extras.listed });
-        citations.push({ raw: citationCode(p.data), text: p.data.properties.plainCitation, noteIndex: 0 });      // the next one counts on from it
+        citations.push({ raw: citationCode(p.data), text: p.runs ? plainText(p.runs) : "[?]", noteIndex: 0 });      // the next one counts on from it
       }
     }
     await doc.insertPieces(pieces);
@@ -600,11 +602,11 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
     const runs = writeAlone(data, { citations: d.citations, at: index, lists: d.lists, formatter, library, listed: d.extras.listed });
     const was = parseCitation(cite.raw).data;
     const code = citationCode(data);
-    const before = isHalfDone(cite) ? [] : rtfRuns(was.properties.formattedCitation || "");
+    const before = isHalfDone(cite) ? [] : notedRuns(was.properties, cite.text);
     const plan = { lists: [], citations: [{ index, code, data, was: was.citationID, isAsked: Boolean(model.byHand),
       ...(runs ? { runs, text: plainText(runs), before } : { text: cite.text }) }] };
     ours.learn(plan.citations);
-    const { odd } = await doc.applyPlan(d, plan, { onProgress, trial: !isProven });
+    const { odd } = await doc.applyPlan(d, plan, { onProgress, trial: partsOf(plan).some((part) => !proven.has(part)) });
     doc.isEdited(cite.raw, code);
     const isLacking = !runs && unreadable(readReferences([{ raw: code }]).cites, library).length > 0;
     return { quiet: true, odd, lacking: isLacking ? [cite] : [], unprinted: runs || isLacking ? [] : [cite] };

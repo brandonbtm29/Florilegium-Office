@@ -451,7 +451,7 @@ test("Number as you go: a citation changed by hand, copied, or gone when its edi
   await assert.rejects(session.saveCitation(model), /changed or was deleted meanwhile/);
   const f = cites()[0];
   const at = word.body.nodes.findIndex((n) => n.t === "ch" && n.c === "1");
-  word.body.nodes[at].c = "7";
+  word.body.nodes[at].c = "x";
   word.cursorIn(f);
   const mine = (await session.openAtCursor()).model;
   assert.equal(mine.byHand, true);

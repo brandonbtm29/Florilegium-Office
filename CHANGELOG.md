@@ -46,6 +46,10 @@ the place of the old one and restart Word. With the old one everything still wor
 - **Updates in a long document are quicker.** When a paper comes or goes, only the entries of the reference list that change are written,
   not the whole list. That also means far fewer steps to undo. A new style, and the first Update after you
   open a document or change the list by hand, still write all of it.
+- **A new number no longer rewrites a citation's hidden data**, only the number in the text. That was close to half of the time an update
+  took in Word for Windows, and more in a document that Word has become slow with. It also halves the steps to undo. One thing works in
+  another way now, in styles with numbers: if you type over just the number, the next update puts the right one back without asking.
+  Any other change by hand is still asked about. Zotero 10 and 11 cope with such documents.
 - The list is no longer emptied before it is written, so saving in the middle of an update no longer stores half a list. With a new style,
   which may put the papers in another order, one may be missing or stand there twice until the update is done.
 - While it works, the bar in the window shows how far it is.

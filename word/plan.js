@@ -7,13 +7,14 @@
 //   answer. "Keep mine" is noted as dontUpdate, which Zotero respects too.
 // - A citation without its year is the exception: Zotero needs its text noted as the person's own (shown.js), but the program
 //   wrote it, so it is written again like all others.
-// - Only what differs is written.
+// - Only what differs is written: in a style with numbers, a citation that only gets another number keeps its data (noted.js).
 
 import {
   ITEM_URI, citationCode, florilegiumId, itemForDocument, listCode, namesOf, newCitation, onlyInDocument, parseCitation,
   parseList, randomId, sameWork,
 } from "./zotero.js?v=0.8.0";
 import { FLAGS, htmlRuns, mergeRuns, plainText, rtfRuns, runsRtf, sameRuns, sameText } from "./richtext.js?v=0.8.0";
+import { isAsNoted, isOpen, note, notedRuns } from "./noted.js?v=0.8.0";
 import { inSentence, leaveOutYear, leavesOutYear, yearless } from "./shown.js?v=0.8.0";
 import { citedTheSame, readMarker } from "./typed.js?v=0.8.0";
 
@@ -107,7 +108,8 @@ export function planRefresh({ citations, lists = [], formatter, library = {}, an
       usedIds.add(c.data.citationID);
       return;
     }
-    planCitation(c, runs, { answers, library, usedIds, out, ours, noYear: noYears.has(i) });
+    const open = !noYears.has(i) && made.open[i] ? htmlRuns(made.open[i]) : null;
+    planCitation(c, runs, { answers, library, usedIds, out, ours, noYear: noYears.has(i), open });
   });
   listPlans.forEach((l, index) => planList(l, index, made.list, out, good.length + uncited.length));
   return out;
@@ -189,7 +191,8 @@ export function createOurs() {
   };
 }
 
-function planCitation(c, runs, { answers, library, usedIds, out, ours: written, noYear }) {
+// `runs`: its text now; `open`: the same with a "#" for each number, or null (noted.js).
+function planCitation(c, runs, { answers, library, usedIds, out, ours: written, noYear, open }) {
   const props = c.data.properties;
   const text = plainText(runs);
   // Copying a citation in the text copies its ID too: from the second one on, it gets its own.
@@ -199,12 +202,12 @@ function planCitation(c, runs, { answers, library, usedIds, out, ours: written, 
   const kept = props.dontUpdate ? "kept" : props.custom && !ours ? "custom" : "";
   const data = JSON.parse(JSON.stringify(c.data));
   const halfDone = isHalfDone(c);
-  const isOther = Boolean(props.plainCitation) && !sameText(props.plainCitation, c.text);
+  const isOther = !isAsNoted(props, c.text);
   const earlier = !kept && isOther ? written.find(c.data.citationID, c.text) : null;
   const changedByHand = !kept && isOther && !sameText(text, c.text) && !halfDone && !earlier;
   const answer = changedByHand ? answers.get(nameOfCitation(c)) : null;
   if (changedByHand && !answer) {
-    out.questions.push({ index: c.index, name: nameOfCitation(c), was: props.plainCitation, now: c.text, would: text });
+    out.questions.push({ index: c.index, name: nameOfCitation(c), now: c.text, would: text });
     return;
   }
   // Its data, also where the text is kept: the first citation of a paper decides which details Zotero uses. What changes here
@@ -237,11 +240,17 @@ function planCitation(c, runs, { answers, library, usedIds, out, ours: written, 
   if (kept || answer === "keep") {
     out.kept.push({ index: c.index, text: c.text, would: text, why: kept || "kept" });
   } else {
-    const before = rtfRuns(props.formattedCitation || "");
+    const before = notedRuns(props, c.text);
     const sameLook = sameRuns(before, runs) || (unformatted(before) && unformatted(runs));
     if (!sameText(text, c.text) || !sameLook) Object.assign(write, { text, runs, before: halfDone ? [] : earlier || before });
-    data.properties.formattedCitation = sameRuns(before, runs) ? props.formattedCitation : runsRtf(runs);
-    data.properties.plainCitation = write.runs ? text : c.text;
+    if (open && isOpen(props) && sameRuns(rtfRuns(props.formattedCitation), open)) {
+      // Whatever its numbers are now, its data is right.
+    } else if (open && (write.runs || isOpen(props) || citationCode(data) !== citationCode(c.data))) {
+      note(data.properties, runs, open);
+    } else {
+      data.properties.formattedCitation = sameRuns(before, runs) && !isOpen(props) ? props.formattedCitation : runsRtf(runs);
+      data.properties.plainCitation = write.runs ? text : c.text;
+    }
   }
   const code = citationCode(data);
   if (code !== citationCode(c.data)) write.code = code;
@@ -362,7 +371,7 @@ export function editModel(raw, text) {
   const p = data.properties;
   return {
     raw, text,
-    byHand: Boolean(p.dontUpdate || (p.custom && !leavesOutYear(data)) || (p.plainCitation && !sameText(p.plainCitation, text) && !isHalfDone({ raw, text }))),
+    byHand: Boolean(p.dontUpdate || (p.custom && !leavesOutYear(data)) || (!isAsNoted(p, text) && !isHalfDone({ raw, text }))),
     unsorted: Boolean(p.unsorted),
     items: data.citationItems.map((it, from) => ({ from, ...inWords(it.itemData),
       locator: it.locator || "", label: it.label || "page", prefix: it.prefix || "", suffix: it.suffix || "",
@@ -387,7 +396,7 @@ export function applyEdit(model) {
   });
   model.items.forEach((m, k) => leaveOutYear(data, Boolean(m.leaveOutYear), [k]));
   // The next Refresh writes its text again, also if it was changed by hand before: the pane says so.
-  data.properties.plainCitation = model.text;
+  if (!isAsNoted(data.properties, model.text)) data.properties.plainCitation = model.text;
   delete data.properties.dontUpdate;
   delete data.properties.custom;
   if (model.unsorted) data.properties.unsorted = true; else delete data.properties.unsorted;

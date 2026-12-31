@@ -755,7 +755,7 @@ test("While You Write: a marker moved or deleted while Florilegium takes long to
 
 test("While You Write: Undo pressed while an update writes the numbers: the next look puts them right", async () => {
   let wrong = 0;
-  for (let n = 1; n < 24; n += 1) for (const presses of [2, 4]) {
+  for (let n = 1; n < 24; n += 1) for (const presses of [1, 2, 4]) {
     start("nature");
     word.paragraph([`Numbers ${n} ${presses}: `, cited(A), " one ", cited(B), " two ", cited(C), " three."]).paragraph([{ code: LIST, text: "old" }]);
     await session.refresh();

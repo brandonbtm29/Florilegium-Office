@@ -30,7 +30,7 @@ for everyone who has the add-in**.
   text, so it asks the host for everything that touches the document. `taskpane.*` is the old panel, for manifests from
   before 0.6.0: remove it once nobody has one.
 - `powerpoint/`: `deck.js` (the presentation), `session.js` (what the buttons do), `messages.js` (what is said afterwards).
-- `word/`: `zotero.js` (Zotero's field format), `typed.js` (text markers, `[[flor: Kim 2020 #ID]]`), `richtext.js`, `cite.js` (citeproc), `plan.js` (what a Refresh writes), `entries.js` (what of a reference list), `alone.js` (one citation by itself, for Number as you go),
+- `word/`: `zotero.js` (Zotero's field format), `typed.js` (text markers, `[[flor: Kim 2020 #ID]]`), `richtext.js`, `cite.js` (citeproc), `plan.js` (what a Refresh writes), `noted.js` (what a citation's data says of its text), `entries.js` (what of a reference list), `alone.js` (one citation by itself, for Number as you go),
   `shown.js` (in a sentence, without the year), `unformatted.js` (citations as text and back, papers only in the list), `instant.js`
   (updates while the person writes),
   `document.js` (the only file with Word API calls), `session.js` (what the buttons do). Hand test:
@@ -69,6 +69,10 @@ for everyone who has the add-in**.
   an administrator installs). So an update when saving is a button of its own, Update and Save, and saving comes last in it.
 - A text marker never goes silently: it becomes a citation, stays as text, or Update says that it took it out (`twins` in
   `word/document.js`). When in doubt, both stay.
+- In a style with numbers a citation's code has a "#" for each number and no `plainCitation` (`noted.js`), so another number is one write and not two, and
+  the long one stays away. `cite.js` tells the numbers of papers from other digits: citeproc prints them in code points of their own (`open`). An old number must
+  never stand in the code: Zotero would ask, or leave a wrong number alone. So whatever reads the text a code notes asks `isAsNoted` or
+  `notedRuns`, never `plainCitation` itself. A number typed over by hand can't be seen this way, and Update puts it right.
 - Every write is an Undo step of its own; Office.js can't join them. An Undo can stop anywhere, so each state on the way has to be
   known: a field that is still a Quote (`unfinished`), a marker beside its citation (`twin`), a citation that says "[?]".
 - Nothing the person has typed or cited is ever deleted, also not in what an Undo left: the cursor may be in there. So `clearUnfinished` looks into

@@ -7,7 +7,7 @@
 // citation that comes back is still the same paper for Zotero.
 
 import { ITEM_URI, florilegiumId, listCode, namesOf, parseList } from "./zotero.js?v=0.8.0";
-import { rtfRuns, sameText } from "./richtext.js?v=0.8.0";
+import { isAsNoted, notedRuns } from "./noted.js?v=0.8.0";
 import { citationOf, isHalfDone, readReferences } from "./plan.js?v=0.8.0";
 import { markerFor } from "./typed.js?v=0.8.0";
 import { leavesOutYear } from "./shown.js?v=0.8.0";
@@ -25,7 +25,7 @@ export function planMarkers(citations, known, only = null) {
     const text = why ? null : markerFor(c.items.map(({ item, ref }) => ({ ...item, id: ref.id, itemData: item.itemData || ref.data })),
       { unsorted: Boolean(c.data.properties.unsorted) });
     if (!text) { left.push({ index: c.index, text: c.text, why: why || "a text marker can't say how it is cited" }); continue; }
-    jobs.push({ index: c.index, text, before: rtfRuns(c.data.properties.formattedCitation || "") });
+    jobs.push({ index: c.index, text, before: notedRuns(c.data.properties, c.text) });
     for (const { ref } of c.items) {
       const others = ref.uris.filter((u) => u !== ITEM_URI + ref.id);
       if (others.length) addresses[ref.id] = others;
@@ -38,7 +38,7 @@ function reason(c, known) {
   if (c.problem) return c.problem;
   const p = c.data.properties;
   if (p.dontUpdate || (p.custom && !leavesOutYear(c.data))) return "it keeps your own text";
-  if (p.plainCitation && !sameText(p.plainCitation, c.text) && !isHalfDone(c)) return "its text was changed by hand";
+  if (!isAsNoted(p, c.text) && !isHalfDone(c)) return "its text was changed by hand";
   const missing = c.items.filter(({ ref }) => !known.has(ref.id));
   if (!missing.length) return "";
   const { title } = missing[0].item.itemData || missing[0].ref.data || {};
