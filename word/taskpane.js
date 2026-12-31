@@ -1,11 +1,11 @@
 // The pane in Word. What its buttons do is in session.js; this file shows it.
-import { findFlorilegium } from "../shared/connection.js?v=0.6.5";
-import { connectRibbon, goTo } from "../shared/ribbon.js?v=0.6.5";
-import { ADDIN_VERSION } from "../shared/version.js?v=0.6.5";
-import { library, describe as describeResult } from "../shared/library.js?v=0.6.5";
-import * as doc from "./document.js?v=0.6.5";
-import { LOCATORS } from "./plan.js?v=0.6.5";
-import { createSession, describe, endnoteLine } from "./session.js?v=0.6.5";
+import { findFlorilegium } from "../shared/connection.js?v=0.8.0";
+import { connectRibbon, goTo } from "../shared/ribbon.js?v=0.8.0";
+import { ADDIN_VERSION } from "../shared/version.js?v=0.8.0";
+import { library, describe as describeResult } from "../shared/library.js?v=0.8.0";
+import * as doc from "./document.js?v=0.8.0";
+import { LOCATORS } from "./plan.js?v=0.8.0";
+import { createSession, describe, endnoteLine } from "./session.js?v=0.8.0";
 
 /* global Office */
 
@@ -24,7 +24,7 @@ const answers = new Map();             // what the person decided about citation
 let localeText = null;
 async function usEnglish() {
   if (!localeText) {
-    const r = await fetch(new URL("../vendor/locales-en-US.xml?v=0.6.5", import.meta.url));
+    const r = await fetch(new URL("../vendor/locales-en-US.xml?v=0.8.0", import.meta.url));
     if (!r.ok) throw new Error(`Couldn't load the add-in's language file (HTTP ${r.status}).`);
     localeText = await r.text();
   }
@@ -38,7 +38,7 @@ const ready = new Promise((resolve) => { isReady = resolve; });
 connectRibbon({
   insertCitation: () => { showEditor(null); goTo($("search")); },
   editCitation: () => work(openEditor),
-  refreshCitations: () => work(() => session.refresh({ answers })),
+  refreshCitations: () => work(() => session.refresh({ answers, thorough: true })),
   addReferences: () => work(() => session.addList()),
   chooseStyle: () => goTo($("style")),
 }, ready);
@@ -53,8 +53,8 @@ Office.onReady(() => {
   $("search").addEventListener("input", debounce(runSearch, 250));
   $("use-selection").addEventListener("click", useSelection);
   $("insert").addEventListener("click", () => work(insert));
-  $("refresh").addEventListener("click", () => work(() => session.refresh({ answers })));
-  $("refresh-rest").addEventListener("click", () => work(() => session.refresh({ answers, leaveBroken: true })));
+  $("refresh").addEventListener("click", () => work(() => session.refresh({ answers, thorough: true })));
+  $("refresh-rest").addEventListener("click", () => work(() => session.refresh({ answers, thorough: true, leaveBroken: true })));
   $("add-list").addEventListener("click", () => work(() => session.addList()));
   $("style").addEventListener("change", () => { if ($("style").value) work(() => session.changeStyle($("style").value)); });
   $("edit-open").addEventListener("click", () => work(openEditor));
@@ -247,7 +247,7 @@ async function work(fn) {
     const word = Boolean(err && err.debugInfo);        // one of Word's own, often a single word
     lastError = word ? `${doc.wordError(err)}: ${text}` : "";
     showReport([{ text: word ? `Word stopped with an error (${doc.wordError(err)}). Click Refresh to see whether everything is ` +
-      "in place; Undo in Word takes the last changes back." : text, kind: "problem" }]);
+      "in place; Undo in Word takes the last changes back." : text, kind: "problem" }, ...(err && err.also ? [{ text: err.also, kind: "problem" }] : [])]);
   } finally {
     busy = false;
     document.body.style.cursor = "";
@@ -269,7 +269,7 @@ function showQuestions(questions) {
       b.addEventListener("click", run);
       return b;
     };
-    const answer = (a) => () => { answers.set(q.name, a); work(() => session.refresh({ answers })); };
+    const answer = (a) => () => { answers.set(q.name, a); work(() => session.refresh({ answers, thorough: true })); };
     const [raw, text] = [q.name.slice(0, q.name.length - q.now.length - 1), q.now];
     const show = () => doc.showCitation({ raw, text }).catch((e) => showReport([{ text: e.message, kind: "problem" }]));
     return make("li", {}, make("div", { textContent: `Yours: "${q.now}"` }),

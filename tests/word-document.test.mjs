@@ -58,7 +58,7 @@ test("a first citation: a Zotero field at the cursor, numbered, with Zotero's se
   assert.equal(look(word.fields[0]), "<sup>1</sup>");
   const { code } = word.fields[0];
   assert.ok(code.startsWith(' ADDIN ZOTERO_ITEM CSL_CITATION {"citationID":"') && code.endsWith("} "));
-  assert.equal(data(word.fields[0]).properties.plainCitation, "1");
+  assert.equal(data(word.fields[0]).properties.formattedCitation, "\\super #\\nosupersub{}");      // see noted.js
   assert.deepEqual(data(word.fields[0]).citationItems[0].uris, [ITEM_URI + "RA"]);
   assert.equal(settings().style.id, "http://www.zotero.org/styles/nature");
   assert.equal(settings().prefs.fieldType, "Field");
@@ -116,7 +116,7 @@ test("a list Zotero made, which ends with a paragraph mark: the next heading doe
   useStyle("nature", { bibliographyStyleHasBeenSet: true });
   word.paragraph(["As shown", zotero("AAAA1111", PAPERS.RA, "7"), "."]);
   word.paragraph([{ code: listCode(), text: "7.\tOld entry.\rAnother.\r" }, "Appendix"], "Bibliography");
-  await session.refresh();
+  await session.refresh({ thorough: true });
   assert.equal(word.text(), "As shown1.\r1.\tAdams, A. Paper RA. Test Journal 1, (2020).\rAppendix\r");
 });
 
@@ -141,7 +141,7 @@ test("an entry that starts in italics (a work without an author) stays apart fro
   const note = { id: "RN", type: "report", title: "Understanding rheology", issued: { "date-parts": [[2015]] }, publisher: "TA" };
   word.paragraph([zotero("AAAA1111", PAPERS.RA, "x"), zotero("NNNN1111", note, "y"), zotero("ZZZZ1111", PAPERS.RZEFGH2345, "z")]);
   word.paragraph([{ code: listCode(), text: "old\r" }], "Bibliography");
-  const r = await session.refresh();
+  const r = await session.refresh({ thorough: true });
   assert.match(look(word.fields[3]), /<i>\rUnderstanding rheology<\/i>/);      // the break goes with the entry behind it
   const entries = shown(word.fields[3]).split("\r");
   assert.equal(entries.length, 4);                     // three and the list's own last mark
@@ -166,15 +166,15 @@ test("two entries that Word joined are noticed, and the next Refresh sets them a
 
 test("Word refuses the paragraph style: the list is written all the same, and the pane says so", async () => {
   useStyle("nature");
-  word.paragraph(["A", zotero("AAAA1111", PAPERS.RA, "x"), zotero("BBBB1111", PAPERS.RB, "y"), "."]);
-  word.paragraph([{ code: listCode(), text: "old" }], "Bibliography");
-  word.changeText = (t) => {                           // new paragraphs come in another style
-    if (/Paper R/.test(t)) word.body.nodes.forEach((n) => { if (n.c === "\r") n.style = "Other"; });
+  word.paragraph(["A", zotero("AAAA1111", PAPERS.RA, "x"), zotero("BBBB1111", PAPERS.RB, "y"), zotero("CCCC1111", PAPERS.RC, "z"), "."]);
+  word.paragraph([{ code: listCode(), text: "old\rlist\rhere" }], "Bibliography");
+  word.changeText = (t) => {                           // a new paragraph comes in another style
+    if (/Paper R/.test(t)) word.body.nodes.filter((n) => n.c === "\r")[2].style = "Other";
     return t;
   };
   word.refuseStyle = true;
-  const r = await session.refresh();
-  assert.equal(shown(word.fields[2]), "1.\tAdams, A. Paper RA. Test Journal 1, (2020).\r2.\tBrown, A. Paper RB. Test Journal 1, (2019).");
+  const r = await session.refresh({ thorough: true });
+  assert.match(shown(word.fields[3]), /^1\.\tAdams, A\. Paper RA\. Test Journal 1, \(2020\)\.\r2\.\tBrown, A\. Paper RB\. Test Journal 1, \(2019\)\.\r3\.\tClark/);
   assert.equal(r.unstyled, "InvalidArgument at Paragraph.style");
   assert.match(describe(r).map((l) => l.text).join("\n"), /didn't take the style of its paragraphs.*InvalidArgument at Paragraph\.style/);
 });
@@ -384,8 +384,8 @@ test("a list from EndNote keeps its paragraph style, which gets the layout too; 
   useStyle("nature");
   const { styles } = word;
   styles["EndNote Bibliography"] = {};
-  word.paragraph(["A", zotero("AAAA1111", PAPERS.RA, "1"), " B", zotero("BBBB1111", PAPERS.RB, "2"), "."]);
-  word.paragraph([{ code: listCode(), text: "1.\tOld\r2.\tList" }], "EndNote Bibliography");
+  word.paragraph(["A", zotero("AAAA1111", PAPERS.RA, "1"), " B", zotero("BBBB1111", PAPERS.RB, "2"), " C", zotero("CCCC1111", PAPERS.RC, "3"), "."]);
+  word.paragraph([{ code: listCode(), text: "1.\tOld\r2.\tList\r3.\tHere" }], "EndNote Bibliography");
   await session.changeStyle("apa");
   assert.equal(styles["EndNote Bibliography"].leftIndent, 36);
   assert.equal(styles.Bibliography.leftIndent, 36);
@@ -449,6 +449,45 @@ test("a citation changed by hand: asked about, then kept or replaced", async () 
   word.fields[1].code = code;
   await answer("replace");
   assert.equal(word.text(), "A1 B2.\r");
+});
+
+test("a raised number changed by hand: the style's text comes back raised, whatever the citation says about its old look", async () => {
+  useStyle("nature");
+  const raisedOnes = [zotero("AAAA1111", PAPERS.RA, "1"), zotero("BBBB1111", PAPERS.RB, "2"), zotero("CCCC1111", PAPERS.RC, "3")];
+  word.paragraph(["A", raisedOnes[0], " B", raisedOnes[1], " C", raisedOnes[2], "."]);
+  await session.refresh();
+  assert.deepEqual(word.fields.map(look), ["<sup>1</sup>", "<sup>2</sup>", "<sup>3</sup>"]);
+  // By hand: words typed in place of the number, and words behind it that aren't raised.
+  const inside = (f) => { const { nodes } = word.body; const from = nodes.findIndex((n) => n.t === "sep" && n.f === f); return [from + 1, nodes.findIndex((n) => n.t === "end" && n.f === f)]; };
+  const put = (f, at, count, text) => word.body.nodes.splice(at, count, ...[...text].map((c) => ({ t: "ch", c, fmt: {} })));
+  let [from, to] = inside(word.fields[1]);
+  put(word.fields[1], from, to - from, "see 2");
+  [from, to] = inside(word.fields[2]);
+  put(word.fields[2], to, 0, " and others");
+  const r = await session.refresh();
+  assert.equal(r.questions.length, 2);
+  await session.refresh({ answers: new Map(r.questions.map((q) => [q.name, "replace"])) });
+  assert.deepEqual(word.fields.map(look), ["<sup>1</sup>", "<sup>2</sup>", "<sup>3</sup>"]);
+});
+
+test("from a style in which a part of the citation is in italics to one in which all of it is, and back", async () => {
+  const layout = /<layout vertical-align="sup" delimiter=",">\s*<text variable="citation-number"\/>/;
+  Object.assign(STYLES, {
+    partly: STYLES.nature.replace("/nature<", "/partly<").replace(layout, '<layout prefix="(" suffix=")" delimiter=","><text variable="citation-number" font-style="italic"/>'),
+    wholly: STYLES.nature.replace("/nature<", "/wholly<").replace(layout, '<layout prefix="(" suffix=")" delimiter="," font-style="italic"><text variable="citation-number"/>'),
+  });
+  try {
+    useStyle("partly");
+    word.paragraph(["A", zotero("AAAA1111", PAPERS.RA, "1"), " B", zotero("BBBB1111", PAPERS.RB, "2"), "."]);
+    await session.refresh();
+    const partly = ["(<i>1</i>)", "(<i>2</i>)"];
+    assert.deepEqual(word.fields.map(look), partly);
+    await session.changeStyle("wholly");
+    const wholly = word.fields.map(look);
+    assert.deepEqual(wholly, ["<i>(1)</i>", "<i>(2)</i>"]);
+    await session.changeStyle("partly");
+    assert.deepEqual(word.fields.map(look), partly);
+  } finally { delete STYLES.partly; delete STYLES.wholly; }
 });
 
 test("editing: page, order, a paper less; the text follows", async () => {
@@ -714,8 +753,8 @@ test("a style chosen before the first citation is kept for it", async () => {
 test("citations without a style setting: Florilegium doesn't pick one for the whole document", async () => {
   word.paragraph(["A", zotero("AAAA1111", PAPERS.RA, "(Adams 2020)"), "."]);
   word.cursor("A");
-  await assert.rejects(session.refresh(), /Choose one under This document/);
-  await assert.rejects(session.insert(["RB"]), /Choose one under This document/);
+  await assert.rejects(session.refresh(), /Choose one with Style on the Florilegium tab/);
+  await assert.rejects(session.insert(["RB"]), /Choose one with Style on the Florilegium tab/);
   assert.equal(word.log.writes, 0);
   await session.changeStyle("nature");
   assert.equal(word.text(), "A1.\r");
@@ -760,7 +799,7 @@ test("text markers become citations at Refresh, numbered with the others; what i
   const r = await session.refresh();
   assert.equal(word.text(), "Old 1 and new 2.\rBoth 2,3, f = {@a, @b}, x[[1]], [[note]].\rEnd.\r");
   assert.equal(shown(word.notes.Footnote[0].story.fields()[0]), "2");
-  assert.deepEqual(r.markers, { done: 3, left: [] });
+  assert.deepEqual(r.markers, { done: 3, left: [], undone: [], inList: [] });
   assert.equal(describe(r)[0].text, "Turned 3 text markers into citations.");
   assert.deepEqual(data(word.body.fields()[1]).citationItems[0].uris, [ITEM_URI + "RKMARKER00001"]);
   const again = await session.refresh();
@@ -818,9 +857,9 @@ test("letters of a marker deleted with Track Changes: Word goes on, and the mark
   const r = await session.refresh();
   assert.equal(word.hung, "");
   assert.equal(word.text(), "A [[flor: Kim 2020 #RKMARKER00001]] B 1 C [[flor: #RKMARKER00001]] D 1.\r");
-  assert.deepEqual(r.markers.left.map((m) => m.why), ["there are tracked changes in it. Accept or reject them first"]);
+  assert.deepEqual(r.markers.left.map((m) => m.why), Array(2).fill("it has tracked changes. Accept or reject them first, then update again"));
   word.body.nodes = word.body.nodes.filter((n) => !n.gone);       // accepted
-  assert.deepEqual((await session.refresh()).markers, { done: 1, left: [] });
+  assert.deepEqual((await session.refresh()).markers, { done: 1, left: [], undone: [], inList: [] });
   assert.equal(word.text(), "A 1 B 2 C  D 2.\r");
 });
 
@@ -831,7 +870,7 @@ test("what a marker reaches to: the first ]] behind it in its paragraph, and not
   const r = await session.refresh();
   assert.equal(word.hung, "");
   assert.equal(word.text(), "A [[flor: Kim #RKMARKER00001] and 1 B [[flor: Kim 2 #RKMARKER00001]] C [[flor: Kim #RKMARKER00001\r]] D 1\r");
-  assert.deepEqual([r.markers.done, r.markers.left.map((m) => m.why)], [2, ["there is a citation, a link or another field in it. Move that out of the brackets"]]);
+  assert.deepEqual([r.markers.done, r.markers.left.map((m) => m.why)], [2, ["its ]] is missing", "its ]] is missing", "there is a citation, a link, another field, a note or a picture in it. Move that out of the brackets"]]);
 });
 
 test("a link or a cross-reference in a marker, or near one: Word isn't asked about tracked changes there, and the field stays", async () => {
@@ -843,14 +882,15 @@ test("a link or a cross-reference in a marker, or near one: Word isn't asked abo
   const r = await session.refresh();
   assert.equal(word.hung, "");
   assert.equal(word.text(), "A [[flor: Kim #RKMARKER00001, see Figure 1]] B.\rC [[flor: Lee #RKMARKER00002] as Figure 2 shows.\rD 1 in Figure 3.\r");
-  assert.deepEqual([r.markers.done, r.markers.left.map((m) => m.why)], [1, ["there is a citation, a link or another field in it. Move that out of the brackets"]]);
+  assert.deepEqual([r.markers.done, r.markers.left.map((m) => m.why)], [1, ["its ]] is missing", "there is a citation, a link, another field, a note or a picture in it. Move that out of the brackets"]]);
 });
 
 test("a marker stays when Word doesn't take its citation", async () => {
   word.paragraph("A [[flor: Kim 2020 #RKMARKER00001]].");
   word.changeText = () => "other";
-  await assert.rejects(session.refresh(), /didn't store the citation.* Nothing else changed\.$/);
-  assert.equal(word.text(), "A [[flor: Kim 2020 #RKMARKER00001]].\r");
+  const r = await session.refresh();
+  assert.match(r.markers.left[0].why, /Word can't put a citation there/);
+  assert.deepEqual([r.markers.done, word.text(), word.fields.length], [0, "A [[flor: Kim 2020 #RKMARKER00001]].\r", 0]);
 });
 
 test("a style with footnotes: a marker in the text stays, one in a footnote is converted", async () => {

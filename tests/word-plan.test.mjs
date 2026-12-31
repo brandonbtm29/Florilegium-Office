@@ -6,7 +6,7 @@ import CSL from "../vendor/citeproc.js";
 import { ITEM_URI, citationCode, listCode, newCitation, parseCitation } from "../word/zotero.js";
 import { htmlRuns, plainText, rtfRuns } from "../word/richtext.js";
 import { layout, makeDocumentFormatter } from "../word/cite.js";
-import { applyEdit, citationOf, editModel, idsToFetch, nameOfCitation, planRefresh } from "../word/plan.js";
+import { applyEdit, citationOf, editModel, idsToFetch, nameOfCitation, planRefresh, saysTheSame } from "../word/plan.js";
 import { FakeWord, loadDocumentXml, shown } from "./word-fake.mjs";
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
@@ -45,11 +45,38 @@ test("numbers follow the first use in the document; a second plan has nothing le
   assert.ok(plan.lists[0].runs.some((r) => r.i && r.text === "Test Journal") && plan.lists[0].runs.some((r) => r.b && r.text === "1"));
   for (const w of plan.citations) {
     const { properties } = parseCitation(w.code).data;
-    assert.equal(properties.plainCitation, w.text);
-    assert.equal(properties.formattedCitation, `\\super ${w.text}\\nosupersub{}`);
+    assert.deepEqual([properties.plainCitation, properties.formattedCitation], [undefined, `\\super ${w.text.replace(/\d/g, "#")}\\nosupersub{}`]);     // noted.js
   }
   const again = planRefresh({ citations: after(cs, plan), lists: [list(plan.lists[0].text.replaceAll("\n", "\r"))], formatter: nature });
   assert.deepEqual([again.citations, again.lists, again.questions, again.kept], [[], [], [], []]);
+});
+
+// APA, but its reference list stands in the order of the text, with authors, journal and year only: nothing for a web page that has none of them.
+const bare = makeDocumentFormatter({ id: "http://www.zotero.org/styles/bare", xml: read("./fixtures/apa.csl").replace(/<bibliography[\s\S]*<\/bibliography>/,
+  '<bibliography subsequent-author-substitute="———"><layout><group delimiter=", "><names variable="author"/>' +
+  '<text variable="container-title"/><date variable="issued"><date-part name="year"/></date></group></layout></bibliography>') }, { locales });
+
+test("a paper for which the style prints nothing in the list isn't there, and all others keep their own entry", () => {
+  const [page, site] = [{ id: "RP", type: "webpage", DOI: "10.1000/xyz" }, { id: "RS", type: "webpage", URL: "https://example.org/a" }];
+  const cs = [page, A, { ...A, id: "RD", issued: { "date-parts": [[2022]] } }, B, site, C].map((item) => cited([flor(item)]));
+  const plan = planRefresh({ citations: cs, lists: [list("{Bibliography}")], formatter: bare });
+  assert.deepEqual(plan.lists[0].text.split("\n"), ["A. Adams, Test Journal, 2020", "———, Test Journal, 2022", "A. Brown, Test Journal, 2019", "A. Clark, Test Journal, 2021"]);
+  assert.deepEqual(plan.entries.filter((e) => e.paper).map((e) => e.text), plan.lists[0].text.split("\n"));
+  assert.deepEqual([plan.unlisted.sort(), plan.listProblems], [["https://doi.org/10.1000/xyz", "https://example.org/a"], []]);
+  const again = planRefresh({ citations: after(cs, plan), lists: [list(plan.lists[0].text.replaceAll("\n", "\r"))], formatter: bare, byHand: "tell" });
+  assert.deepEqual([again.citations, again.lists, again.typedOver], [[], [], []]);
+  const none = planRefresh({ citations: cs.slice(0, 1), lists: [list("{Bibliography}")], formatter: bare });
+  assert.deepEqual([none.lists, none.listProblems.length, none.unlisted], [[], 1, ["https://doi.org/10.1000/xyz"]]);
+});
+
+test("what APA cites in the text only isn't taken for a paper without authors and title, and a number with nothing behind it is", () => {
+  const letter = { id: "RL", type: "personal_communication", author: [{ family: "Moss", given: "E." }], issued: { "date-parts": [[2021]] } };
+  const page = { id: "RP", type: "webpage", DOI: "10.1000/xyz" };
+  const inApa = planRefresh({ citations: [letter, A].map((item) => cited([flor(item)])), lists: [list("{Bibliography}")], formatter: apa });
+  assert.deepEqual([inApa.unlisted, inApa.listProblems, inApa.lists[0].text], [[], [], "Adams, A. (2020). Paper RA. Test Journal, 1."]);
+  const numbers = makeDocumentFormatter({ id: "http://www.zotero.org/styles/bare2", xml: read("./fixtures/nature.csl").replace(/<macro name="access">[\s\S]*?<\/macro>/, '<macro name="access"><text value=""/></macro>') }, { locales });
+  const plan = planRefresh({ citations: [A, page, B].map((item) => cited([flor(item)])), lists: [list("{Bibliography}")], formatter: numbers });
+  assert.deepEqual([plan.unlisted, plan.lists[0].text.split("\n").map((l) => l.split("\t")[0])], [["https://doi.org/10.1000/xyz"], ["1.", "2.", "3."]]);
 });
 
 test("a document written by the Python script needs nothing: same texts, same reference list", () => {
@@ -82,7 +109,7 @@ test("a citation changed by hand is asked about, never overwritten, and still co
   const cs = [cited([flor(A)], "1"), cited([flor(B)], "2"), cited([flor(C)], "3")];
   cs[1].text = "2, see also the appendix";
   const plan = planRefresh({ citations: cs, formatter: nature });
-  assert.deepEqual(plan.questions.map((q) => [q.index, q.was, q.now, q.would]), [[1, "2", "2, see also the appendix", "2"]]);
+  assert.deepEqual(plan.questions.map((q) => [q.index, q.now, q.would]), [[1, "2, see also the appendix", "2"]]);
   assert.ok(!plan.citations.some((w) => w.index === 1));
   const { name } = plan.questions[0];
   assert.equal(name, nameOfCitation(cs[1]));
@@ -130,7 +157,8 @@ test("a hand edit that happens to be right needs no question", () => {
   c.text = "1";
   const plan = planRefresh({ citations: [c], formatter: nature });
   assert.equal(plan.questions.length, 0);
-  assert.equal(parseCitation(plan.citations[0].code).data.properties.plainCitation, "1");
+  const { properties } = parseCitation(plan.citations[0].code).data;
+  assert.deepEqual([properties.plainCitation, properties.formattedCitation], [undefined, "\\super #\\nosupersub{}"]);
 });
 
 test("one paper cited by Zotero and by Florilegium is one reference, and both get both addresses", () => {
@@ -213,6 +241,12 @@ test("the list's settings from Zotero: left out, written by hand, added", () => 
   assert.equal(plan.lists[0].text, "2.\tMy own entry");
   assert.equal(plan.lists[0].runs[1].i, true);
   assert.equal(plan.lists[0].code, undefined);
+  // Zotero keeps the number the entry had when it was changed by hand. Only a number written like the style's own is one.
+  for (const [rtf, is] of [["7.\\tab My {\\i{}entry}", "2.\tMy entry"], ["12.\\tab See 12. too", "2.\tSee 12. too"], ["(7) My entry", "(7) My entry"],
+    ["7th entry", "7th entry"], ["My entry, 7.", "My entry, 7."]]) {
+    const old = { ...settings, custom: [[uris(B), rtf]] };
+    assert.equal(planRefresh({ citations: cs, lists: [list("", old)], formatter: nature }).lists[0].text, is);
+  }
 
   const added = { ...settings, omitted: [], custom: [], uncited: [uris(C)] };
   const without = planRefresh({ citations: cs, lists: [list("old", added)], formatter: nature });
@@ -235,6 +269,66 @@ test("locator, prefix, suffix, left-out author, own order", () => {
     cited([flor(B), flor(A)]), cited([flor(B), flor(A)], "[?]", { unsorted: true })];
   assert.deepEqual(planRefresh({ citations: cs, formatter: apa }).citations.map((w) => w.text),
     ["(see Adams, 2020, Table 3 and others)", "(2019)", "(Adams, 2020; Brown, 2019)", "(Brown, 2019; Adams, 2020)"]);
+});
+
+test("papers of one author and year stand as their letters do, whichever was picked first, and Zotero has them in that order too", () => {
+  const [X, Y, Z] = ["Alpha", "Beta", "Gamma"].map((title, i) => paper("RX" + i, "Kim", 2026, { title }));
+  const planned = (items, props, formatter = apa) => {
+    const cs = [cited(items, "[?]", props)];
+    const [w] = planRefresh({ citations: cs, formatter }).citations;
+    const again = planRefresh({ citations: after(cs, { citations: [w] }), formatter });
+    assert.deepEqual([again.citations, again.questions], [[], []], "once is enough");
+    const { data } = parseCitation(w.code);
+    assert.notEqual(data.citationID, parseCitation(cs[0].raw).data.citationID);
+    return [w.text, data.citationItems.map((it) => it.itemData.title).join()];
+  };
+  assert.deepEqual(planned([flor(Y), flor(X)]), ["(Kim, 2026a, 2026b)", "Alpha,Beta"]);
+  assert.deepEqual(planned([flor(Z, { locator: "3", label: "page" }), flor(A), flor(X), flor(Y)]), ["(Adams, 2020; Kim, 2026a, 2026b, 2026c, p. 3)", "Alpha,Paper RA,Beta,Gamma"]);
+  assert.deepEqual(planned([flor(Y, { "suppress-author": true }), flor(X, { "suppress-author": true })]), ["(2026a, 2026b)", "Alpha,Beta"]);
+  assert.deepEqual(planned([flor(X), flor(Z), flor(Y), flor(X, { locator: "7", label: "page" })])[1], "Alpha,Alpha,Beta,Gamma");
+  // Two groups that a first name tells apart, each with an a.
+  const [S, T] = ["Alpha", "Beta"].map((title, i) => paper("RS" + i, "Kim", 2026, { title, author: [{ family: "Kim", given: "S." }] }));
+  assert.deepEqual(planned([flor(T), flor(Y), flor(S), flor(X)]), ["(A. Kim, 2026a, 2026b; S. Kim, 2026a, 2026b)", "Alpha,Alpha,Beta,Beta"]);
+  // As the person has put them, words of theirs beside a paper, and styles that don't sort or have no letters: as they are.
+  const stays = (items, props, formatter = apa) => {
+    const cs = [cited(items, "[?]", props)];
+    const [w] = planRefresh({ citations: cs, formatter }).citations;
+    assert.deepEqual(parseCitation(w.code).data.citationItems.map((it) => it.itemData.title), items.map((it) => it.itemData.title));
+    return w.text;
+  };
+  assert.equal(stays([flor(Y), flor(X)], { unsorted: true }), "(Kim, 2026b, 2026a)");
+  assert.equal(stays([flor(Y, { prefix: "see" }), flor(X)]), "(see Kim, 2026b, 2026a)");
+  assert.equal(stays([flor(Y), flor(X, { suffix: "for a review" })]), "(Kim, 2026b, 2026a for a review)");
+  const given = makeDocumentFormatter({ id: "given", xml: read("./fixtures/apa.csl").replace(/(<citation\b[^>]*>\s*)<sort>[\s\S]*?<\/sort>/, "$1") }, { locales });
+  assert.equal(stays([flor(Y), flor(X)], {}, given), "(Kim, 2026b, 2026a)");
+  assert.equal(stays([flor(Y), flor(X)], {}, nature), "1,2");
+  // One that keeps the person's own text keeps its papers as well; one whose text the person has put right by hand gets the order for Zotero.
+  const own = cited([flor(Y), flor(X)], "(Kim, both papers)", { dontUpdate: true });
+  assert.deepEqual(parseCitation((planRefresh({ citations: [own], formatter: apa }).citations[0] || own).code || own.raw).data.citationItems.map((it) => it.itemData.title), ["Beta", "Alpha"]);
+  const right = cited([flor(Y), flor(X)], "(Kim, 2026b, 2026a)");
+  right.text = "(Kim, 2026a, 2026b)";
+  const { citations: [w], questions } = planRefresh({ citations: [right], formatter: apa });
+  assert.deepEqual([questions, w.runs, parseCitation(w.code).data.citationItems.map((it) => it.itemData.title)], [[], undefined, ["Alpha", "Beta"]]);
+  // Beside one without its year, of other people or of the same.
+  const noYear = { "author-only": false };
+  assert.deepEqual(planned([flor(Y), flor(X), flor(B, noYear)]), ["(Brown; Kim, 2026a, 2026b)", "Alpha,Beta,Paper RB"]);
+  assert.deepEqual(planned([flor(Y), flor(X), flor(Z, noYear)])[1], "Alpha,Beta,Gamma");
+  // Nothing of one with the person's own text is printed, so all isn't printed a second time for it.
+  const both = { citationItems: [{ id: "RX1" }, { id: "RX0" }] };
+  assert.deepEqual([both, { ...both, keepsOrder: true }].map((c) => apa.format([c], { RX0: X, RX1: Y }).orders), [[[1, 0]], [null]]);
+});
+
+test("a text marker that Undo brought back beside its citation, whose papers have changed places since: they say the same", () => {
+  const [X, Y] = ["RAB12CD34E", "RAB12CD35E"].map((id) => paper(id, "Kim", 2026));
+  const says = (marker, items, props) => saysTheSame(`[[flor: ${marker}]]`, cited(items, "(Kim, 2026a, 2026b)", props).raw);
+  const marker = `Kim 2026 #${Y.id}, p. 3; Kim 2026 #${X.id}`;
+  const page = { locator: "3", label: "page" };
+  assert.ok(says(marker, [flor(X), flor(Y, page)]));
+  assert.ok(!says(marker, [flor(X, page), flor(Y)]));
+  assert.ok(!says(`Kim 2026 #${X.id}; Kim 2026 #${X.id}`, [flor(X), flor(Y)]));
+  assert.ok(!says(`in this order: ${marker}`, [flor(X), flor(Y, page)]));
+  assert.ok(!says(marker, [flor(X), flor(Y, page)], { unsorted: true }));
+  assert.ok(says(`in this order: ${marker}`, [flor(Y, page), flor(X)], { unsorted: true }));
 });
 
 test("editing a citation: what the pane shows, and the code it makes", () => {

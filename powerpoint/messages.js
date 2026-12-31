@@ -1,6 +1,6 @@
 // What the pane says after a Refresh, in plain words. No Office here, so it can be tested.
 
-import { shortName } from "../shared/cite.js?v=0.6.5";
+import { shortName } from "../shared/cite.js?v=0.8.0";
 
 const count = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 const list = (names, word) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} ${word} ${names[names.length - 1]}`);
@@ -34,11 +34,11 @@ export function repairLines({ repairs = [], gone = [], cited = [] }, items) {
 export function statusLine(r) {
   const parts = [r.references ? `${count(r.references, "reference")} on ${count(r.slides, "slide")}.` : "No citations yet."];
   if (r.changedMeanwhile.length) {
-    parts.push(`Slide ${r.changedMeanwhile.join(", ")} changed while Refresh was running and was left alone. Click Refresh again.`);
+    parts.push(`Slide ${r.changedMeanwhile.join(", ")} changed meanwhile and was left alone. Click Update Citations and References again.`);
   }
   if (r.missing.length) {
     parts.push(`${count(r.missing.length, "cited reference isn't", "cited references aren't")} stored in this file. ` +
-      "Open Florilegium and Refresh.");
+      "Start Florilegium, then click Update Citations and References.");
   }
   return { text: parts.join(" "), problem: r.changedMeanwhile.length > 0 || r.missing.length > 0 };
 }

@@ -104,6 +104,27 @@ test("slide footers in the short style", () => {
   assert.equal(e.MISSING, undefined);
 });
 
+test("a reference for which the short style prints nothing shows its address, and all others keep their own text", () => {
+  const f = makeFormatter(read("../styles/slide-short.csl"), { locales });
+  const items = { R1: ITEMS.R1, DOI: { type: "webpage", DOI: "10.1000/xyz" }, R2: ITEMS.R2, URL: { type: "webpage", URL: "https://example.org/a_b" }, R3: ITEMS.R3, NONE: { type: "webpage" } };
+  const ids = Object.keys(items);
+  const e = f.entries(ids, items);
+  assert.deepEqual(e, { R1: "Kim et al., Water Res. 2020, 175, 115678", DOI: "https://doi.org/10.1000/xyz", R2: "Smith and Jones, Macromolecules 2022",
+    URL: "https://example.org/a_b", R3: "Enell, Guidelines for PFAS remediation 2026", NONE: "(a reference without authors, title or address)" });
+  assert.deepEqual(f.order(ids, items), ids);
+  assert.deepEqual(Object.values(f.rich(ids, items)).map((pieces) => pieces.map((p) => p.t).join("").trim()), Object.values(e));
+});
+
+test("a letter that APA cites in the text only has a name in the list, and a number with nothing behind it gets what the reference has", () => {
+  const items = { A: { ...ITEMS.R1 }, L: { type: "personal_communication", author: [{ family: "Moss", given: "E." }], issued: { "date-parts": [[2021]] } },
+    K: { type: "personal_communication", title: "Letter about <i>gels</i>", author: ["Kim", "Lee", "Roy"].map((family) => ({ family })), issued: { literal: "2020a" } }, P: { type: "webpage", DOI: "10.1000/xyz" } };
+  const apa = makeFormatter(read("./fixtures/apa.csl"), { locales }).entries(Object.keys(items), items);
+  assert.deepEqual([apa.L, apa.K], ["Moss 2021", "Kim et al. 2020a. Letter about gels"]);
+  const nature = makeFormatter(read("./fixtures/nature.csl").replace(/<macro name="access">[\s\S]*?<\/macro>/, '<macro name="access"><text value=""/></macro>'), { locales });
+  assert.equal(nature.entries(["P"], items).P, "1. https://doi.org/10.1000/xyz");
+  assert.equal(nature.rich(["P"], items).P.map((p) => p.t).join("").trim(), "1. https://doi.org/10.1000/xyz");
+});
+
 test("a numbered style formats in the deck's order, without needing Florilegium", () => {
   const f = makeFormatter(read("./fixtures/american-chemical-society.csl"), { locales });
   const e = f.entries(["R2", "R1"], ITEMS);
