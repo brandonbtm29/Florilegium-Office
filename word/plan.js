@@ -18,7 +18,7 @@ import { FLAGS, htmlRuns, mergeRuns, plainText, rtfRuns, runsRtf, sameRuns, same
 import { isAsNoted, isOpen, note, notedRuns } from "./noted.js?v=0.8.0";
 import { inOrder, inSentence, leaveOutYear, leavesOutYear, yearless } from "./shown.js?v=0.8.0";
 import { citedTheSame, readMarker } from "./typed.js?v=0.8.0";
-import { textLines, typedInto, withTheirs } from "./byhand.js?v=0.8.0";
+import { areNumbered, newEntries, textLines, typedInto, withTheirs, writtenFront } from "./byhand.js?v=0.8.0";
 
 // A citation as the person knows it, to find it again after they answered a question about it.
 export const nameOfCitation = (c) => `${c.raw}\n${c.text}`;
@@ -104,7 +104,8 @@ export function idsToFetch(citations, lists = [], listed = []) {
 // `theirs`: the lines that are no entry and were left in a list before (typedInto); `stays`: those that are left now, [{line, isUnsure}], with "keep".
 // `isOther`: the lists are in a style that isn't known.
 // Returns {citations: [{index, code?, runs?, text}], lists: [...], questions, kept, broken, listProblems, references,
-// onlyListed, twins, unprinted, unlisted: the papers for which the style has nothing to print in the list, without authors and title, layout, reread, typedOver, stays, entries: [{paper, text}] of the lists, for `wrote`, texts: what the lists say then}. An `index` counts in the `citations` or `lists` given here. `reread`: Zotero has
+// onlyListed, twins, unprinted, unlisted: the papers for which the style has nothing to print in the list, without authors and title, layout, reread, typedOver, stays, entries: [{paper, text, front}] of the lists, for `wrote`, `front` being the list's own number as it stands there, texts: what the lists say then,
+// uncopied: the papers that Florilegium put only in the list, but `listed` has no copy of (a Florilegium from before 0.7.0 throws those away)}. An `index` counts in the `citations` or `lists` given here. `reread`: Zotero has
 // to read the whole document again (zotero.js says when).
 export function planRefresh({ citations, lists = [], formatter, library = {}, answers = new Map(), listed = [], ours = createOurs(), byHand = "", before = null, wrote = new Map(), last, theirs = new Map(), isOther = false }) {
   const { good, broken, data, listPlans, uncited, given, papers } = prepare({ citations, lists, library, listed });
@@ -113,7 +114,7 @@ export function planRefresh({ citations, lists = [], formatter, library = {}, an
 
   const out = { citations: [], lists: [], questions: [], kept: [], broken, listProblems: [], unprinted: [], unlisted: [],
     references: new Set(good.flatMap((c) => c.items.map((it) => it.ref.key))).size, onlyListed: uncited.length,
-    twins: twins(good, data), layout: made.list, reread: false, typedOver: [], stays: [], entries: [], texts: [] };
+    twins: twins(good, data), layout: made.list, reread: false, typedOver: [], stays: [], entries: [], texts: [], uncopied: (listPlans[0] || {}).uncopied || [] };
   const usedIds = new Set();
   good.forEach((c, i) => {
     const runs = noYears.get(i) || htmlRuns(made.citations[i]);
@@ -312,7 +313,7 @@ function readList(l, find, library, data, good, listed) {
   if (problem) return { ...l, problem };
   const refOf = (uris) => namesOf({ uris }).map(find).find(Boolean);
   const cited = new Set(good.flatMap((c) => c.items.map((it) => it.ref.key)));
-  const uncited = [];
+  const [uncited, uncopied] = [[], []];
   let absent = 0;
   const isCited = (uris) => { const ref = refOf(uris); return Boolean(ref && cited.has(ref.key)); };
   // Zotero takes papers it doesn't know out of the list; what Florilegium put there comes back.
@@ -322,13 +323,15 @@ function readList(l, find, library, data, good, listed) {
   const listKey = (uris) => "u:" + (florilegiumId(uris) || uris[0]);
   for (const uris of settings.uncited) {
     if (isCited(uris)) continue;
-    const item = library[florilegiumId(uris)] || (listed.find((k) => sharesUri(uris, k.uris)) || {}).itemData;
+    const [own, copy] = [library[florilegiumId(uris)], listed.find((k) => sharesUri(uris, k.uris))];
+    const item = own || (copy || {}).itemData;
     if (!item) { absent += 1; continue; }
+    if (own && !copy && uris.some((u) => String(u).startsWith(ITEM_URI))) uncopied.push({ uris, itemData: own });
     data[listKey(uris)] = oneLine(item);
     uncited.push(listKey(uris));
   }
   const keysOf = (uris) => { const ref = refOf(uris); return ref ? ref.key : listKey(uris); };
-  return { ...l, settings: { ...settings, omitted }, uncited, absent, restored: back.length > 0 || omitted.length < settings.omitted.length,
+  return { ...l, settings: { ...settings, omitted }, uncited, uncopied, absent, restored: back.length > 0 || omitted.length < settings.omitted.length,
     omitted: new Set(omitted.map(keysOf)),
     custom: new Map(settings.custom.map(([uris, rtf]) => [keysOf(uris), rtf])) };
 }
@@ -350,13 +353,14 @@ function planList(l, index, made, out, toList, { byHand, about, was, wrote, last
   if (entries.length && !all.length) { leave("this style prints nothing in it for the papers of this document, so what stands in it may be out of date"); return; }
   const old = was ? entriesOf(was).filter((e) => !isUnprinted(e.runs)) : [];
   // With the entries of the old style: if this stops halfway, the next Update finds them in the list, and the settings say the new style by then.
-  const mine = [...old, ...all].map(({ paper, runs }) => ({ paper, text: plainText(runs) }));
-  const typed = byHand ? typedInto(l.text, was ? old : all, about, { wrote, last, theirs, isOther, isAsked: byHand === "tell" }) : [];
+  const [inOld, inAll] = [[old, was], [all, made]].map(([some, list]) => some.length > 0 && areNumbered(some.map(({ runs }) => plainText(runs)), list.entries.length));
+  const mine = [[old, inOld], [all, inAll]].flatMap(([some, isNumbered]) => some.map(({ paper, runs }) => ({ paper, text: plainText(runs), front: writtenFront(plainText(runs), isNumbered) })));
+  const typed = byHand ? typedInto(l.text, was ? old : all, about, { wrote, last, theirs, isOther, isNumbered: was ? inOld : inAll, isAsked: byHand === "tell" }) : [];
   // What the list says when this session writes it for the first time was typed by nobody either, as far as it knows: an Undo may bring it back.
-  if (!wrote.size) mine.push(...textLines(l.text).filter((line) => line.trim() && !typed.some((x) => x.line === line)).map((text) => ({ paper: null, text })));
+  if (!wrote.size) mine.push(...textLines(l.text).filter((line) => line.trim() && !typed.some((x) => x.line === line)).map((text) => ({ paper: null, text, front: writtenFront(text, true) })));
   out.entries.push(...mine);
   if (byHand === "keep") {
-    typed.filter((x) => x.entry !== null).forEach(({ entry, is }) => { all[entry].runs = withTheirs(all[entry].runs, is); });
+    typed.filter((x) => x.entry !== null).forEach(({ entry, is }) => { all[entry].runs = withTheirs(all[entry].runs, is, inAll); });
     const whole = typed.filter((x) => x.entry === null);                                // lines of their own stay where they are
     out.stays.push(...whole.map(({ line, isUnsure }) => ({ line, isUnsure })));
     all.splice(0, all.length, ...whole.filter((x) => x.after < 0).map(ownLine), ...all.flatMap((e, i) => [e, ...whole.filter((x) => x.after === i).map(ownLine)]));
@@ -369,7 +373,7 @@ function planList(l, index, made, out, toList, { byHand, about, was, wrote, last
   const settings = l.settings.uncited.length + l.settings.omitted.length + l.settings.custom.length;
   const code = l.restored || !/^\s*ADDIN ZOTERO_BIBL\b/.test(l.raw) || (settings && !l.raw.startsWith(" ")) ? listCode(l.settings) : null;
   const write = { index, ...(code ? { code } : {}) };
-  if (!sameText(text, l.text)) Object.assign(write, { text, runs: merged });
+  if (!sameText(text, l.text)) Object.assign(write, { text, runs: merged, fresh: newEntries(l.text, all, wrote) });
   if (write.code || write.runs) out.lists.push(write);
 }
 

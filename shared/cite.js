@@ -4,7 +4,7 @@
 
 import CSL from "../vendor/citeproc.js?v=0.8.0";
 import { bareOf, bibliographyOf, saysNothing } from "./bibliography.js?v=0.8.0";
-import { mark, unmarked, fromMarked } from "./rich.js?v=0.8.0";
+import { mark, plain, unmarked, fromMarked } from "./rich.js?v=0.8.0";
 
 // citeproc's plain text output, with the formatting marked (rich.js reads the marks). Functions, not templates:
 // citeproc fills templates with String.replace, which would trip over a "$" in a title.
@@ -56,7 +56,10 @@ export function makeFormatter(styleXml, { locales = {}, lang = null } = {}) {
     if (!load(ids, data).length) return [];
     engine.setOutputFormat(mode);
     const made = bibliographyOf(engine);
-    return made ? made.entries.map(({ id, text }) => ({ id, text: saysNothing(text) ? `${text.trim()} ${unmarked(bareOf(data[id]))}`.trim() : text })) : [];
+    return made ? made.entries.map(({ id, text }) => {
+      const said = plain(fromMarked(text));
+      return { id, text: saysNothing(said) ? `${text.trim()} ${unmarked(bareOf(data[id], said.trim()))}`.trim() : text };
+    }) : [];
   }
 
   // The formatted entry of each reference that has data, by ID, as plain text.

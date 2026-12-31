@@ -286,12 +286,16 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
     const filled = Boolean(plan.layout && plan.layout.entries.length) && d.lists.length > plan.listProblems.length;
     const listStyle = filled && (restyle ||
       (!(d.prefs && d.prefs.style.bibliographyStyleHasBeenSet) && plan.lists.some((l) => l.runs)));
-    const prefs = await saveSettings(d, chosen, formatter, { restyle, listStyle, reread: plan.reread, listed });
+    const prefs = await saveSettings(d, chosen, formatter, { restyle, listStyle, reread: plan.reread, listed: [...listed, ...plan.uncopied] });
     ours.learn(plan.citations);
     const noteLists = written.plan(d.lists.map((l) => l.text), plan.lists.filter((l) => l.runs), { whole: listStyle, thorough, restyle });
     // Before it is written: where the person types then, this stops, and the next Update has to know what is theirs.
     if (!waits) {
-      plan.entries.forEach((e) => { if (e.paper || !wrote.has(nameOf(e.text))) wrote.set(nameOf(e.text), e); if (e.paper) inLists.add(e.paper); });
+      plan.entries.forEach((e) => {
+        const was = wrote.get(nameOf(e.text));
+        wrote.set(nameOf(e.text), { ...(was && !e.paper ? was : e), fronts: [...new Set([...(was ? was.fronts : []), e.front])] });
+        if (e.paper) inLists.add(e.paper);
+      });
       [...plan.stays, ...plan.typedOver.filter((x) => x.isOwn)].forEach(({ line, isUnsure }) => theirs.set(nameOf(line), theirs.get(nameOf(line)) || !isUnsure));
     }
     const { laidOut, inFront, ...done } = await doc.applyPlan(d, plan, { onProgress, listStyle, meanwhile, isAsked: thorough || restyle, trial: partsOf(plan).some((part) => !proven.has(part)),

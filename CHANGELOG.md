@@ -3,6 +3,21 @@
 All notable changes to the Florilegium add-ins are listed here, newest first. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## Not released yet
+
+### Fixed
+
+- Word: a new paper that Cite puts beside an entry in another paragraph style gets the style of the list right away, also as the last one.
+  Before, it got the style of that entry until the next Update. All other entries stay as you have them until Update.
+- Word: you type words into an entry, choose a style without numbers, and the change stops because you go on typing. The next Update
+  names the words you typed. Before, it named the whole beginning of the entry, with its old number.
+- Word: a number or a word typed in front of an entry's own number stays with Cite, and Update names it. Before, the entry ended up with two numbers, or
+  the wrong one was named.
+- Word: a document that Florilegium 0.6.5 or older has updated lost its own copy of the papers that are *Only in the reference list*, and Zotero's Refresh could then
+  take them out of the list for good. The next update puts the copy back, if Florilegium is running.
+- Word: right after a new version comes out, an old window can't open beside the new add-in anymore, or the other way round.
+- PowerPoint: an article with nothing but a year and a DOI showed only the year at the foot of a slide. Now it shows the DOI too.
+
 ## 0.8.0 - 2026-12-31
 
 A new Florilegium tab in Word, and a panel that lists the citations of the document. Both need the new `manifest/word.xml`: put it in
