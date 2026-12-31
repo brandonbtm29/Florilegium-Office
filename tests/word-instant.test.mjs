@@ -314,7 +314,7 @@ test("what counts as a change", () => {
   const undone = (how) => d([a, b], [], { markers: [{ text: "[[flor: x]]", ...how }] });
   assert.deepEqual(undone({ back: true }), { ...known, markers: ["[[flor: x]]"], back: ["[[flor: x]]"] });
   assert.deepEqual(undone({ isHalfway: true }), { ...known, markers: ["[[flor: x]]"], halfway: ["[[flor: x]]"] });
-  assert.equal(d([a], [], { unfinished: 1 }).halfway.length, 0);   // left by Undo of Insert Citation: an update takes it out
+  assert.equal(d([a], [], { unfinished: 1 }).halfway.length, 0);   // left by an Undo of Cite: it waits for a click, and is in nobody's way
   assert.deepEqual(undone({ twin: "undone" }), { ...known, halfway: ["[[flor: x]]"] });
   assert.deepEqual(d([a, b], [], { markers: [{ text: "[[flor: x]]", twin: "unsure" }] }), { ...known, markers: ["[[flor: x]]"], unsure: ["[[flor: x]]"] });
 });

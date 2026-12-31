@@ -18,7 +18,8 @@ export class FakeWord {
     this.styles = { Bibliography: {} };
     this.selection = null;
     this.saves = [];                                   // [what `save` was given, the text then]
-    this.url = "";                                     // where the file is; a new document has none
+    this.url = "";                                     // where the file is; a new document has none. Office's `document.url` is what it
+                                                       // was at `install`, as in Office.js; `getFilePropertiesAsync` tells how it is now
     this.log = { writes: 0, tracked: 0, syncs: 0, modes: [], stretched: 0 };
     this.beforeSync = null;                            // hook: the person types while the add-in works
     this.changeText = (t) => t;                        // hook: Word alters what is written
@@ -69,6 +70,7 @@ export class FakeWord {
       EventType: { DocumentSelectionChanged: "moved" },
       context: { platform: this.platform, requirements: { isSetSupported: (set, v) => Number(v) <= (this.can[set] || 0) }, document: {
         url: this.url,
+        getFilePropertiesAsync: (done) => done(this.refuseFile ? { status: "failed", error: { code: 5001 } } : { status: "succeeded", value: { url: this.url } }),
         addHandlerAsync: (type, f) => this.listeners.push(f),
         removeHandlerAsync: (type, { handler }) => { this.listeners = this.listeners.filter((f) => f !== handler); },
       } },
@@ -265,13 +267,18 @@ class DocumentP extends P {
   get changeTrackingMode() { return this.loaded("changeTrackingMode"); }
   set changeTrackingMode(v) { this.context.queue.push(() => { this.real.tracking = v; this.real.log.modes.push(v); }); }
   activeWindow = { activate: () => this.context.queue.push(() => this.context.word.onActivate()), setFocus: () => {} };
-  // `cancelsSave`: the person clicks Cancel where Word asks for a name.
+  // `cancelsSave`: the person clicks Cancel where Word asks for a name. `onSave`: called at that moment. Asked to ask, Word saves nothing if there
+  // is a file already (one way to read what Microsoft says of it), and without being asked to it takes a name of its own.
   save(behavior) {
     this.context.queue.push(() => {
       const word = this.real;
       if (word.refuseSave) throw word.refuseSave;
-      word.isSaved = !word.cancelsSave && !(behavior === "Prompt" && globalThis.Office.context.document.url);
-      if (word.isSaved) word.saves.push([behavior, word.body.text()]);
+      if (word.onSave) word.onSave(behavior);
+      const asks = behavior === "Prompt";
+      word.isSaved = asks ? !word.cancelsSave && !word.url : !word.isReadOnly;
+      if (!word.isSaved) return;
+      word.saves.push([behavior, word.body.text()]);
+      word.url = word.url || (asks ? "/Papers/Carbon.docx" : "/Documents/Document1.docx");
     });
   }
   getSelection() { return new RangeP(this.context, () => this.context.word.selection); }

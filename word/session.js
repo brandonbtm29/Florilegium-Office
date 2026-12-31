@@ -285,8 +285,14 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
     const start = Date.now();
     let d = (meanwhile && looked && start - looked.at < FRESH && looked.d) || await open({ typed });
     looked = null;
-    const isRead = Date.now();
     refuse(d);
+    // What an Undo of Cite left goes, before the text markers: one may stand in it. Not while the person goes on writing: maybe in there.
+    let unfinished = { gone: 0, kept: [] };
+    if (typed && !meanwhile && d.unfinished) {
+      unfinished = await doc.clearUnfinished();
+      if (unfinished.gone) d = await open({ typed });
+    }
+    const isRead = Date.now();
     const markers = await readTyped(d, meanwhile);
     const work = markers.ready.length + markers.undone.length > 0;
     // Nothing to do without citations, unless the list has papers of its own.
@@ -298,9 +304,6 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
       await keep(d, { addresses: undefined, before: undefined, ...(before ? { instant: before === AT_EACH_CLICK ? "" : before } : {}) });
     };
     const nothing = (done) => ({ total: 0, lists: d.lists.length, other: d.other, cites: "", unfinished, markers: told(done, markers) });
-    // What an Undo of Cite left goes in any case.
-    const unfinished = typed && !(meanwhile && d.markers.some((m) => m.isHalfway)) ? d.unfinished : 0;
-    if (unfinished && !work) await doc.replaceMarkers([], [], [], { meanwhile });
     if (isEmpty() && !work) {
       await settle(0);
       return nothing(0);
@@ -309,7 +312,7 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
     // With a citation that can't be read nothing is written, so no marker gets a number either.
     if (work && !leaveBroken && await isStuck(d)) {
       const wait = markers.ready.map(({ index }) => ({ text: d.markers[index].text, why: "it waits for the citation that can't be read" }));
-      return { ...(await run(d, chosen, { answers, leaveBroken })), markers: told(0, { ...markers, left: [...markers.left, ...wait] }) };
+      return { ...(await run(d, chosen, { answers, leaveBroken })), unfinished, markers: told(0, { ...markers, left: [...markers.left, ...wait] }) };
     }
     const done = work ? await convertTyped(d, markers, chosen, meanwhile) : 0;
     const isTurned = Date.now();
@@ -686,7 +689,8 @@ export function describe(r) {
     if (r.saved === undefined) return;
     if (r.saveError) say(`Word didn't save the document (${r.saveError}). Save it yourself.`, "problem");
     else if (r.stopped) say("The document wasn't saved.", "problem");
-    else say(r.saved ? "The document is saved." : "Word hasn't saved the document yet.", "ok");
+    else if (r.saved) say("The document is saved.", "ok");
+    else say("The document isn't saved yet. Click Update and Save again, or use Word's own Save.", "problem");
   };
   const say = (text, kind = "") => out.push({ text, kind });
   const quote = (list) => list.slice(0, 3).map((x) => `"${String(x.text || x).slice(0, 80)}"`).join(", ") +
@@ -739,7 +743,12 @@ export function describe(r) {
     say(`${some(inList.length, "text marker")} stood in the reference list, which Florilegium writes anew: ${quote(inList)}. Put ` +
       `${inList.length === 1 ? "it" : "them"} in the text instead.`, "problem");
   }
-  if (r.unfinished) say(`Took out ${some(r.unfinished, "unfinished citation")}, [?]. If a paper is missing there, cite it again.`, "problem");
+  const { gone = 0, kept: halfDone = [] } = r.unfinished || {};
+  if (gone) say(`Took out ${some(gone, "unfinished citation")}, [?]. If a paper is missing there, cite it again.`, "problem");
+  if (halfDone.length) {
+    say(`Left as ${halfDone.length === 1 ? "it is: an unfinished citation, [?]," : "they are: unfinished citations, [?],"} with something of yours in it: ${quote(halfDone)}. ` +
+      "Cut out what you want to keep, paste it beside it, and click Update again.", "problem");
+  }
   for (const m of left.slice(0, 5)) say(`Left as text, ${m.why}: ${m.text.slice(0, 80)}`, "problem");
   if (left.length > 5) say(`Left as text: ${left.length - 5} more markers.`, "problem");
   if (!r.total && r.onlyListed) {
@@ -747,7 +756,7 @@ export function describe(r) {
   } else if (!r.total) {
     say(r.lists ? "No citations yet. The reference list fills in with your first one." : "No citations in this document yet.");
   } else if (r.stopped) {
-    say(`Nothing was changed: ${some(r.broken.length, "citation")} can't be read, so the numbers could come out wrong. ` +
+    say(`Nothing ${gone ? "else " : ""}was changed: ${some(r.broken.length, "citation")} can't be read, so the numbers could come out wrong. ` +
       `${r.broken.slice(0, 3).map((b) => `"${b.text}": ${b.why}.`).join(" ")} Zotero may be able to repair it, or cite it ` +
       "again.", "problem");
     saved();

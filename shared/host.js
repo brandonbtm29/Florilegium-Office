@@ -23,8 +23,8 @@ export function createHost({ windows, messageOf = (err) => (err && err.message) 
   let asked = 0;                                       // how many windows were asked for
   let progress = "";
   let slow = null;                                     // the timer of the window that says it is still working
-  let showsProgress = false;
-  let next = null;                                     // a click that came while another job ran, and must not be left out
+  let hasLeft = false;                                 // the job at work has closed our windows (`handOver`)
+  let next = null;                                     // a click that came while another job ran, and must not be left out: {job, text}
   const known = new Set();                             // what the person was told already
 
   // `keep`: the job opened a window of its own.
@@ -35,48 +35,57 @@ export function createHost({ windows, messageOf = (err) => (err && err.message) 
     else if (!(result && result.keep)) await windows.close();
   }
 
-  const afterwards = async () => {
-    const job = next;
+  async function attempt(job, text) {
+    progress = text;
+    slow = setTimeout(() => { windows.show("progress", { text: progress }).catch(() => {}); }, slowAfter);
+    try { return await job(); } catch (err) { console.error(err); return problem(messageOf(err)); } finally { clearTimeout(slow); }
+  }
+  // The job that waited, right after the one before and before any other click. What the first one had to say is told together with what this
+  // one says: a window for each would close the other.
+  async function thenNext(first) {
+    if (!next) return first;
+    const { job, text } = next;
     next = null;
-    if (job) await job();
-  };
+    const second = await attempt(job, text);
+    const said = ((second && second.lines) || []).map((l) => l.text);
+    const lines = ((first && first.lines) || []).filter((l) => l.kind === "problem" && !said.includes(l.text) && (first.asked || !known.has(l.text)));
+    const both = { ...second, keep: Boolean((first && first.keep) || (second && second.keep)) };
+    return thenNext(lines.length ? { ...both, asked: true, lines: [...lines, ...((second && second.lines) || [])] } : both);
+  }
 
   // Runs a button's job. A second click while it runs is left out: the first one does the same. With `always` it doesn't, and comes after it.
   async function run(job, text = "Working…", { always = false } = {}) {
-    if (busy) {
-      if (always) next = () => run(job, text);
-      return null;
-    }
-    busy = true;
+    if (busy && !always) return null;
     clicked = Date.now();
     clicks += 1;
-    progress = text;
-    showsProgress = false;
-    slow = setTimeout(() => { showsProgress = true; windows.show("progress", { text: progress }).catch(() => {}); }, slowAfter);
-    let result;
-    try { result = await job(); } catch (err) { console.error(err); result = problem(messageOf(err)); }
-    clearTimeout(slow);
+    if (busy) { next = { job, text }; return null; }
+    busy = true;
+    hasLeft = false;
+    const result = await thenNext(await attempt(job, text));
     busy = false;
     await finish(result);
-    await afterwards();
     return result;
   }
 
   // Office opens a window of its own now, such as for the name of a new document. Ours would stand in its way.
   async function handOver() {
     clearTimeout(slow);
-    if (showsProgress) await windows.close();
-    showsProgress = false;
+    hasLeft = true;
+    await windows.makeWay();
   }
 
   // A job a window asked for. What goes wrong is told in that window, which stays, so the person can try again.
   async function runFromWindow(job) {
     if (busy) throw new Error("Florilegium is still working on the last click. Try again in a moment.");
     busy = true;
+    hasLeft = false;
     let result;
-    try { result = await job(); } catch (err) { console.error(err); throw new Error(messageOf(err)); } finally { busy = false; }
+    let failed = "";
+    try { result = await job(); } catch (err) { console.error(err); failed = messageOf(err); }
+    if (failed && !next && !hasLeft) { busy = false; throw new Error(failed); }
+    result = await thenNext(failed ? problem(failed) : result);
+    busy = false;
     await finish(result);
-    await afterwards();
     return null;
   }
 

@@ -202,6 +202,58 @@ test("a job that goes well shows nothing; one with something to say, or slow, do
   assert.equal(done.length, 2);
 });
 
+test("a click that must not be left out: right after the job it waited for, before any other, and both are told in one window", async () => {
+  const office = installOffice();
+  const windows = createWindows({ address: "https://x/", pause: 5, calls: { go: () => host.runFromWindow(async () => { await later(5); throw new Error("The cursor is inside a citation."); }) } });
+  const host = createHost({ windows, slowAfter: 1000 });
+  const texts = () => office.window.data.lines.map((l) => l.text);
+  const done = [];
+  const save = (lines = []) => () => host.run(async () => { done.push("saved"); return { asked: true, lines }; }, "Saving", { always: true });
+
+  // The first one fails: it runs all the same, and once.
+  const first = host.run(async () => { await later(5); throw new Error("Nothing is selected."); });
+  save()();
+  save([{ text: "The document is saved.", kind: "ok" }])();                                  // clicked twice
+  await quietly(() => first);
+  assert.deepEqual([done.splice(0), texts()], [["saved"], ["Nothing is selected.", "The document is saved."]]);
+  await host.run(async () => null);
+  assert.deepEqual([done, office.window], [[], null]);
+
+  // From a window.
+  await host.open("cite", async () => ({}));
+  await quietly(() => Promise.all([office.window.press("go"), save([{ text: "Changed by hand.", kind: "problem" }])()]));
+  assert.deepEqual([done.splice(0), texts()], [["saved"], ["The cursor is inside a citation.", "Changed by hand."]]);
+  await host.run(async () => null);
+  assert.deepEqual([done, office.window], [[], null]);
+
+  // A click while the windows of the first one close or open isn't in its way, and what was told already isn't told again.
+  const notice = { lines: [{ text: "Changed by hand.", kind: "problem" }] };
+  const one = host.run(async () => { await later(5); return notice; });
+  save()();
+  await later(7);
+  const other = host.run(async () => { done.push("other"); });
+  await Promise.all([one, other]);
+  assert.ok(done.includes("saved"));
+  assert.equal(office.window, null);
+});
+
+test("before Office opens a window of its own, ours is closed, and the keyboard is where it belongs", async () => {
+  const office = installOffice();
+  const heard = [];
+  const windows = createWindows({ address: "https://x/", pause: 5, onClosed: async () => { heard.push("closed"); await later(5); heard.push("done"); } });
+  await windows.makeWay();
+  assert.deepEqual(heard, []);                         // there was none
+  await windows.show("report", { lines: [] });
+  await windows.makeWay();
+  assert.deepEqual([office.window, heard.splice(0)], [null, ["closed", "done"]]);
+  await windows.show("report", { lines: [] });
+  office.window.closedByPerson();                      // just before
+  await windows.makeWay();
+  assert.deepEqual(heard, ["closed", "done"]);
+  await later(20);
+  assert.equal(heard.length, 2, "once");
+});
+
 test("while Office shows a window of its own, there is none that says it is still working", async () => {
   const office = installOffice();
   const host = createHost({ windows: createWindows({ address: "https://x/", pause: 1 }), slowAfter: 20 });
@@ -210,6 +262,9 @@ test("while Office shows a window of its own, there is none that says it is stil
     await host.run(async () => { await later(before); seen = office.window && office.window.view; await host.handOver(); await later(40); assert.equal(office.window, null); });
     assert.equal(seen, before ? "progress" : null);
   }
+  await host.open("report", async () => ({ lines: [] }));                                    // the job of a window: that one goes too
+  await quietly(() => host.runFromWindow(async () => { await host.handOver(); assert.equal(office.window, null); throw new Error("It broke."); }));
+  assert.equal(office.window.data.lines[0].text, "It broke.");                               // and an error is told in a new one
 });
 
 test("a window's own job: the window stays with the error, and goes when it worked", async () => {

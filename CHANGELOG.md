@@ -24,7 +24,8 @@ the place of the old one and restart Word. With the old one everything still wor
   citation too. The citations panel says how many citations wait, with a link to update them. It takes the place of *Only when you click Update*,
   which put in text markers. *At each click* stays the usual setting.
 - **More > Update and Save** updates everything and then saves the document. Word doesn't tell add-ins when you save or close a
-  document, so the update can't run by itself then. If the update stops, the document isn't saved, and a window says why.
+  document, so the update can't run by itself then. If the update stops, the document isn't saved, and a window says why. A new document
+  that has no name yet is saved too: Word asks for the name.
 
 ### Changed
 
@@ -55,6 +56,8 @@ the place of the old one and restart Word. With the old one everything still wor
   in Word for Mac. The cause is Word's own search with wildcards, so the add-in now searches for plain text only. It also no longer asks Word
   about tracked changes near a link, a cross-reference or another field, which may freeze Word too.
 - **After Edit Citation, the next word you type goes behind the citation.** With the cursor in a number it went into the citation.
+- **What you type or cite in a leftover "[?]" stays.** Undo right after Cite may stop at a citation that says only "[?]". If you typed on or cited
+  again with the cursor in it, the next Update took that out together with the "[?]". Now only the "[?]" goes.
 - When you chose *Use the style's* for a number you had changed by hand, it came back, but wasn't raised.
 - A text marker without its `]]` at the end, or with a square bracket in it, was skipped without a word. Update now names it and says why.
 - A text marker with a link or a cross-reference between its brackets stays text, and Update says so. The link went with the marker before.

@@ -17,7 +17,7 @@ let word;
 let office;
 let flor;
 let round = 0;
-beforeEach(async () => {
+async function openWord() {
   word = new FakeWord().install();
   office = installOffice();
   flor = installFlorilegium({ papers, styles });
@@ -25,7 +25,8 @@ beforeEach(async () => {
   await import(`../word/host.js?test=${round++}`);      // the page starts anew
   word.paragraph("Carbon sorbs it. Gels do too.").paragraph("");
   word.cursor("sorbs it");
-});
+}
+beforeEach(openWord);
 const problemOf = (w) => w.data.lines.map((l) => l.text).join(" ");
 const typeInto = (field, c = "!") => word.body.nodes.splice(word.body.nodes.findIndex((n) => n.t === "end" && n.f === field), 0, { t: "ch", c, fmt: {} });
 
@@ -205,13 +206,91 @@ test("Update and Save: everything in order, then saved; not when nothing could b
   word.refuseSave = null;
   word.cancelsSave = true;                             // where Word asks for a name
   w = await office.click("updateAndSave");
-  assert.match(problemOf(w), /not in your library.*Word hasn't saved the document yet/s);
+  assert.match(problemOf(w), /not in your library/);
+  assert.deepEqual([word.saves.length, word.saves[1][0]], [2, undefined]);                // it has a file since the first time
+});
+
+test("Update and Save in a document that was new when the add-in started: saved every time, also when it got its name elsewhere", async () => {
+  const cite = async (id, after) => { flor.selected = [id]; word.cursor(after); await office.click("insertSelected"); };
+  await cite(A, "Carbon");
+  word.cancelsSave = true;                             // where Word asks for a name
+  let w = await office.click("updateAndSave");
+  assert.match(problemOf(w), /The document isn't saved yet\. Click Update and Save again/);
   w.closedByPerson();
   word.cancelsSave = false;
-  assert.equal(word.saves.length, 1);
-  Office.context.document.url = "C:\\Papers\\Carbon.docx";      // it has a name now
+  assert.equal(await office.click("updateAndSave"), null);                                 // and so it asks again
+  for (const after of ["sorbs", "it"]) {
+    await cite(B, after);
+    assert.equal(await office.click("updateAndSave"), null);
+    assert.equal(word.saves[word.saves.length - 1][1], word.text());
+  }
+  assert.deepEqual(word.saves.map(([how]) => how), ["Prompt", undefined, undefined]);
+  assert.equal(Office.context.document.url, "");       // as in Office: it doesn't know
+
+  // Named by Word's own Save, before the first Update and Save, or while Word asked.
+  for (const when of ["before", "meanwhile"]) {
+    await openWord();
+    await cite(A, "Carbon");
+    if (when === "before") word.url = "C:\\Papers\\Carbon.docx";
+    else word.onSave = (how) => { if (how) word.url = "C:\\Papers\\Carbon.docx"; };
+    assert.equal(await office.click("updateAndSave"), null, when);
+    assert.deepEqual(word.saves, [[undefined, word.text()]], when);
+  }
+
+  // Word can't tell, or doesn't save it: never without a word.
+  await openWord();
+  word.refuseFile = true;
+  word.url = "/Papers/Carbon.docx";
+  assert.match(problemOf(await office.click("updateAndSave")), /The document isn't saved yet/);
+  office.window.closedByPerson();
+  Office.context.document.url = "/Papers/Carbon.docx";
+  word.isReadOnly = true;
+  assert.match(problemOf(await office.click("updateAndSave")), /The document isn't saved yet/);
+  assert.equal(word.saves.length, 0);
+});
+
+test("Update and Save: no window of ours is open when Word asks for a name", async () => {
+  flor.selected = [A];
+  await office.click("insertSelected");
+  await office.click("citationsPanel");
+  const open = [];
+  word.onSave = () => open.push(office.window && office.window.view);
+  await office.click("insertCitation");
   await office.click("updateAndSave");
-  assert.deepEqual([word.saves.length, word.saves[1][0]], [2, undefined]);
+  word.url = "";
+  word.paragraph(["Bad ", { code: " ADDIN ZOTERO_ITEM CSL_CITATION {broken ", text: "?" }]);
+  Office.context.document = { ...Office.context.document };                                  // another new document
+  const w = await office.click("updateAndSave");
+  assert.match(problemOf(w), /Nothing was changed.*The document wasn't saved/s);
+  await w.press("updateRest");
+  assert.deepEqual(open, [null, null]);
+  await office.click("citationsPanel");
+  await closing();
+});
+
+test("Update and Save clicked while a window's job runs: it comes right after it, and what went wrong is told with it", async () => {
+  flor.selected = [A];
+  await office.click("insertSelected");
+  await office.click("instantOff");
+  word.cursorIn(word.fields[0]);
+  let w = await office.click("insertCitation");
+  await Promise.all([w.press("insert", [B], ""), office.click("updateAndSave")]);
+  assert.equal(word.saves.length, 1);
+  assert.match(problemOf(office.window), /The cursor is inside a citation/);
+  assert.deepEqual([office.window.view, office.window.data.lines.map((l) => l.text).pop()], ["report", "The document is saved."]);
+  office.window.closedByPerson();
+  word.cursor("Gels");
+  flor.selected = [B];
+  await office.click("insertSelected");                // and nothing is left over that comes later
+  assert.equal(word.saves.length, 1);
+
+  // The same after a button of the tab.
+  word.cursorIn(word.fields[0]);
+  await Promise.all([office.click("insertSelected"), office.click("updateAndSave"), office.click("updateCitations")]);
+  w = office.window;
+  assert.match(problemOf(w), /The cursor is inside a citation/);
+  assert.equal(word.saves.length, 2);
+  w.closedByPerson();
 });
 
 test("Update and Save: what the person chooses in its window is saved too", async () => {

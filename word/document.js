@@ -143,6 +143,9 @@ async function collect(context, { typed = false, headings = false, along = () =>
     .filter(({ range: { text } }) => looksLike(text) && !looksRight(text) && !citations.some((c) => c.text.includes(text)))
     .map(({ start, range }) => ({ story, noteIndex, range: start, text: start.text, whole: range })));
   (await inside(context, lists, [...typedIn.flat(), ...strays])).forEach((m) => { m.inList = true; });
+  // Its citation would stand inside that field: it waits until the field is gone (clearUnfinished).
+  const halves = unfinished.map((u) => ({ ...u, text: u.field.result.text }));
+  (await inside(context, halves, typedIn.flat())).forEach((m) => { m.isHalfway = true; });
   const free = typedIn.map((list) => list.filter((m) => !own.has(m)));
   const { markers, placed } = free.flat().length ? await among(context, citations, free) : { markers: [], placed: citations };
   const sections = heads.length ? await sectionsOf(context, placed, heads) : [];
@@ -273,7 +276,7 @@ export const readSettings = () => Word.run(async (context) => {
 // What the document holds: {citations, lists, other, properties, extras}, all plain data. `typed`: also its text `markers` (and `strays`, see collect),
 // [{text, story, noteIndex, before, holds, inList, isTracked, back, twin}], and `markerProblem`: why Word couldn't look for them. An Undo that stopped
 // halfway through replaceMarkers leaves a marker with its citation right behind it (`twin`, see `twins`), or with a field that isn't
-// one yet (`isHalfway`). `unfinished`: how many of those there are.
+// one yet (`isHalfway`, also for a marker typed into such a field). `unfinished`: how many such fields there are.
 // `headings`: also its `sections` (sectionsOf); without them if Word can't tell.
 export async function readDocument({ typed = false, headings = false } = {}) {
   if (headings) try { return await readParts({ typed, headings }); } catch { /* once more without what it may have refused */ }
@@ -874,15 +877,15 @@ const INSIDE = /^(Contains|Equal)$/;
 const TOUCHING = /^(Contains|ContainsStart|ContainsEnd|Equal|Inside|InsideStart|InsideEnd|AdjacentBefore|AdjacentAfter)$/;
 const HOLDING = /^Contains(Start|End)?$/;
 // The citations of the paragraph, and the reference list, with where each is to a range: [{field, where}].
-// `lists`: those from the last time, in the same Word.run.
-async function nearby(context, { sel, note, lists = null }) {
+// `lists`: those from the last time, in the same Word.run. `half`: also what an Undo of Cite left (kind "unfinished").
+async function nearby(context, { sel, note, lists = null, half = false }) {
   const { fields } = sel.paragraphs.getFirst().getRange("Whole");
   fields.load("items/code");
   const inBody = note || lists ? null : context.document.body.fields;          // a list spans paragraphs, so it is looked for by itself
   if (inBody) inBody.load("items/code");
   await context.sync();
   const near = [
-    ...fields.items.filter((f) => fieldKind(f.code) === "citation"),
+    ...fields.items.filter((f) => fieldKind(f.code) === "citation" || (half && fieldKind(f.code) === "unfinished")),
     ...(lists || (inBody ? inBody.items.filter((f) => fieldKind(f.code) === "bibliography") : [])),
   ].map((field) => {
     field.result.load("text");
@@ -1026,12 +1029,23 @@ const WORD_ENDS = new RegExp(`(?:(?![${NO_SPACES}])\\p{L}\\p{M}*|[\\p{N}.,;:!?)\
 // All of it is taken out again if Word doesn't take a citation.
 export async function insertPieces(pieces) {
   mustWrite();
-  await Word.run(async (context) => {
+  if (await insertAtCursor(pieces)) return;
+  await clearUnfinished({ here: true });
+  await insertAtCursor(pieces, { isCleared: true });
+}
+const REFUSED = {
+  citation: "The cursor is inside a citation. Click beside it, or use Edit Citation.",
+  bibliography: "The cursor is inside the reference list. Click in the text where the citation goes.",
+  unfinished: "The cursor is inside an unfinished citation, [?]. Click beside it, then cite again.",
+};
+// Returns false, with nothing written, if the paragraph has a field that an Undo of Cite left and `isCleared` doesn't say that it was seen to:
+// after the Undo the cursor may be in there, and the citation would go in there too.
+function insertAtCursor(pieces, { isCleared = false } = {}) {
+  return Word.run(async (context) => {
     const at = await place(context);
-    const refuse = (hit) => new Error(hit.kind === "citation"
-      ? "The cursor is inside a citation. Click beside it, or use Edit Citation."
-      : "The cursor is inside the reference list. Click in the text where the citation goes.");
-    const near = await nearby(context, at);
+    const refuse = (hit) => new Error(REFUSED[hit.kind]);
+    const near = await nearby(context, { ...at, half: true });
+    if (!isCleared && near.some(({ field }) => fieldKind(field.code) === "unfinished")) return false;
     const hit = found(best(near, INSIDE));
     if (hit) throw refuse(hit);
     const lists = near.map(({ field }) => field).filter((f) => fieldKind(f.code) === "bibliography");
@@ -1070,7 +1084,7 @@ export async function insertPieces(pieces) {
         // At the very edge of a citation only the result tells whether the cursor was in it. The new one doesn't count: with several formats
         // ("(Kim et al., 2020)" with "et al." in italics) the range at hand is only its first piece.
         const isNew = ({ field }) => places.some(({ data }) => sameCode(field.code, citationCode(data)));
-        const around = await nearby(context, { sel: texts[texts.length - 1] || fields[0].result, note: at.note, lists });
+        const around = await nearby(context, { sel: texts[texts.length - 1] || fields[0].result, note: at.note, lists, half: true });
         const holder = found(best(around.filter((n) => !isNew(n)), HOLDING));
         if (holder) throw refuse(holder);
       } catch (err) {
@@ -1082,7 +1096,77 @@ export async function insertPieces(pieces) {
       const last = pieces[pieces.length - 1].text === undefined ? fields[0] : texts[0];
       try { last.select("End"); await context.sync(); } catch { /* the cursor stays where it was */ }
     });
+    return true;
   });
+}
+
+// ------------------------------------------------------------------ what an Undo of Cite may leave
+// A field that says "[?]" and isn't a citation yet (addField). It goes, but nothing that the person has put into it since. Typed words become the
+// document's own text. One with a citation or another field in it stays as it is: what Word does with the inner field when the outer one goes
+// hasn't been seen. So does one with words in a Word that can't make text of a field.
+// `here`: only what the cursor is in or right beside. Returns {gone: how many, kept: [the text of each that stays]}.
+export async function clearUnfinished({ here = false } = {}) {
+  mustWrite();
+  let all = null;
+  for (let turn = 1; ; turn += 1) {
+    const { count, kept, again } = await clearOnce({ here, isLast: turn === 3 });
+    if (all === null) all = count;
+    if (!again) return { gone: Math.max(0, all - kept.length), kept };
+  }
+}
+const LEFT_OVER = /^\[?\??\]?$/;                       // "[?]", or what is left of it
+// `again`: look once more, because one stood in another one, or to see whether Word has done it. `isLast`: what has words in it now stays.
+function clearOnce({ here, isLast }) {
+  return Word.run(async (context) => {
+    const fields = here ? await unfinishedHere(context) : (await collect(context)).unfinished.map(({ field }) => field);
+    if (!fields.length) return { count: 0, kept: [], again: false };
+    const seen = fields.map((field) => {
+      field.result.load("text");
+      const [inner, marks] = [field.result.fields, field.result.search("[?]")];
+      inner.load("items/code");
+      marks.load("items/text");
+      return { field, inner, marks };
+    });
+    await context.sync();
+    const kept = [];
+    let freed = 0;
+    await untracked(context, async () => {
+      for (const { field, inner, marks } of seen.reverse()) {              // the inner one of two first
+        const text = seenText(field.result.text);
+        // Whether Word counts the field itself among those in its text isn't known.
+        const isAlone = inner.items.every((f) => fieldKind(f.code) === "unfinished") && !(inner.items.length && marks.items.length > 1);
+        try {
+          if (LEFT_OVER.test(text) && isAlone) {
+            field.result.load("text");
+            field.delete();
+            await context.sync();
+            const now = seenText(field.result.text);   // the person typed on into it at that moment: the cursor is there
+            if (!LEFT_OVER.test(now)) { context.document.getSelection().insertText(now.replace("[?]", ""), "Start"); await context.sync(); }
+          } else if (isAlone && !isLast && canUnlink()) {
+            marks.items.slice(0, 1).forEach((r) => r.delete());
+            field.unlink();
+            await context.sync();
+            freed += 1;
+          } else kept.push(text);
+        } catch { kept.push(text); }
+      }
+    });
+    return { count: seen.length, kept: kept.reverse(), again: !isLast && (freed > 0 || (kept.length > 0 && kept.length < seen.length)) };
+  });
+}
+// Those the cursor is in, or right beside. As in `touched`, Word may say neither at the edge.
+async function unfinishedHere(context) {
+  const { sel } = await place(context);
+  const { fields } = sel.paragraphs.getFirst().getRange("Whole");
+  fields.load("items/code");
+  await context.sync();
+  const all = fields.items.filter((f) => fieldKind(f.code) === "unfinished").map((field) => {
+    const whole = field.result.expandTo(sel);
+    [field.result, whole].forEach((r) => r.load("text"));
+    return { field, whole, where: field.result.compareLocationWith(sel) };
+  });
+  try { if (all.length) await context.sync(); } catch { return []; }
+  return all.filter(({ field, whole, where }) => TOUCHING.test(where.value) || seenText(whole.text, field.code) === seenText(field.result.text)).map(({ field }) => field);
 }
 
 export async function insertList() {
@@ -1119,11 +1203,10 @@ export async function insertList() {
 export async function replaceMarkers(seen, jobs, gone = [], { onProgress = () => {}, meanwhile = false } = {}) {
   mustWrite();
   return Word.run(async (context) => {
-    const isWork = jobs.length + gone.length > 0;      // without any, only what is unfinished goes: that needs no search
-    const { markers, citations, unfinished } = await collect(context, { typed: isWork });
-    if (isWork && (markers.length !== seen.length || markers.some((m, i) => m.text !== seen[i].text || Boolean(m.inList) !== Boolean(seen[i].inList)))) throw new Error(MOVED);
-    if (gone.length || meanwhile) {
-      await twins(context, markers, citations, unfinished);
+    const { markers, citations } = await collect(context, { typed: true });
+    if (markers.length !== seen.length || markers.some((m, i) => m.text !== seen[i].text || Boolean(m.inList) !== Boolean(seen[i].inList))) throw new Error(MOVED);
+    if (gone.length) {
+      await twins(context, markers, citations);
       if (gone.some((i) => markers[i].twin !== "undone")) throw new Error(MOVED);     // without its citation, a marker is all there is
     }
     const typing = jobs.length ? await justTyped(context, jobs.map(({ index }) => markers[index])) : null;
@@ -1134,7 +1217,6 @@ export async function replaceMarkers(seen, jobs, gone = [], { onProgress = () =>
       // From the end of the document, except the one the person has just typed: that one first.
       const work = [...jobs, ...gone.map((index) => ({ index }))].sort((a, b) => b.index - a.index);
       if (typing) work.unshift(...work.splice(work.findIndex((w) => markers[w.index] === typing), 1));
-      if (!meanwhile || !markers.some((m) => m.isHalfway)) unfinished.forEach(({ field }) => field.delete());
       let near = null;                                 // the marker whose paragraph was asked for with the last round trip
       for (const [n, { index, data, runs }] of work.entries()) {
         const { range, text, before } = markers[index];
@@ -1207,9 +1289,10 @@ export async function peek(paragraphs) {
 
 // ------------------------------------------------------------------ citations made into text (unformatted.js)
 // Word can turn a field into its text since version 2508 (Mac: 16.100).
+const canUnlink = () => Office.context.requirements.isSetSupported("WordApiDesktop", "1.4");
 export function mustUnlink() {
   mustWrite();
-  if (Office.context.requirements.isSetSupported("WordApiDesktop", "1.4")) return;
+  if (canUnlink()) return;
   throw new Error("This Word can't turn citations into text yet. It needs Microsoft 365, version 2508 or later on Windows, 16.100 or later " +
     "on a Mac. Nothing was changed.");
 }
@@ -1317,16 +1400,42 @@ export async function replaceCode(cite, code) {
 
 // Saves the document, and returns whether it is saved now. One without a name gets Word's own window for it, where Word can (since WordApi 1.5),
 // and there the person may click Cancel. That way of saving is for such a document only: for others it "won't take effect", as Microsoft says.
+// And the plain way is for the others only: Word gives a document without a name one of its own, without asking.
 export async function save() {
   mustWrite();
+  const asks = !(await hasName()) && Office.context.requirements.isSetSupported("WordApi", "1.5");
+  let isSaved = await saveAs(asks ? "Prompt" : "");
+  if (!isSaved && asks && await hasName()) isSaved = await saveAs("");
+  if (isSaved) named.add(Office.context.document);
+  return isSaved;
+}
+// Whether the document has a name now. `url` is from the time when the add-in's page started, and stays empty when the document gets one (read in
+// Office.js in December 2026); the file's properties are asked for anew.
+const named = new WeakSet();
+async function hasName() {
+  const { document } = Office.context;
+  if (named.has(document) || NAMED.test(document.url || "")) return true;
+  let late;
+  const url = await new Promise((resolve) => {
+    late = setTimeout(() => resolve(""), 2000);
+    try { document.getFilePropertiesAsync((r) => resolve((r && r.value && r.value.url) || "")); } catch { resolve(""); }
+  });
+  clearTimeout(late);
+  if (NAMED.test(url)) named.add(document);
+  return named.has(document);
+}
+const NAMED = /[\\/]/;
+function saveAs(how) {
   return Word.run(async (context) => {
     const { document } = context;
-    const hasName = /[\\/]/.test(Office.context.document.url || "");
-    if (!hasName && Office.context.requirements.isSetSupported("WordApi", "1.5")) document.save("Prompt"); else document.save();
+    if (how) document.save(how); else document.save();
     await context.sync();
-    document.load("saved");
-    await context.sync();
-    return document.saved;
+    for (let looks = 1; ; looks += 1) {                // Word may say it a moment later
+      document.load("saved");
+      await context.sync();
+      if (document.saved || looks === 3) return document.saved;
+      await new Promise((resolve) => { setTimeout(resolve, 250); });
+    }
   });
 }
 

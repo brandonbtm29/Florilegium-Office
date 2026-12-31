@@ -258,6 +258,144 @@ test("what an Undo of Cite left, [?], goes at the next Update, also when it is a
   assert.match(said(r), /Took out 1 unfinished citation, \[\?\]/);
 });
 
+// Undo until the new citation says "[?]": a field that is no citation yet. The cursor is then in it, at its end or right behind it.
+async function undoneCite(text = "One .", after = "One ") {
+  word.paragraph(text);
+  word.past = [];
+  word.cursor(after);
+  await session.insert([A]);
+  while (!word.fields.some((f) => /QUOTE/.test(f.code))) word.undo();
+  return word.fields.find((f) => /QUOTE/.test(f.code));
+}
+const PLACES = { inside: (f) => word.cursorIn(f), "at its end": (f) => word.cursorIn(f, "end"), behind: (f) => word.cursorBeside(f), "in front": (f) => word.cursorBeside(f, false) };
+const quoted = () => word.fields.filter((f) => /QUOTE/.test(f.code)).length;
+
+test("typed into what an Undo of Cite left, [?]: the words stay as text, and only the [?] goes", async () => {
+  for (const [place, put] of Object.entries(PLACES)) {
+    for (const mode of ["", "off"]) {
+      start("nature");
+      const f = await undoneCite();
+      await session.setInstant(mode);
+      put(f);
+      type(" some words");
+      const before = everything().replace("[?]", "");       // between the brackets, they are the person's words too
+      const r = await session.refresh();
+      assert.deepEqual([everything(), word.fields.length], [before, 0], `${place}, ${mode}`);
+      assert.match(said(r), /Took out 1 unfinished citation/);
+      assert.match(said(await session.refresh()), /^No citations in this document yet/);
+    }
+  }
+  // Letters of "[?]" that are gone, a new paragraph, and a text marker, which becomes a citation all the same.
+  start("nature");
+  let f = await undoneCite();
+  word.cursorIn(f);
+  erase("?]");
+  type("see Adams");
+  assert.equal(everything(), "One [see Adams.\r");
+  await session.refresh();
+  assert.deepEqual([everything(), word.fields.length], ["One [see Adams.\r", 0]);
+  start("nature");
+  f = await undoneCite();
+  word.cursorIn(f, "end");
+  type(` and ${marker(B)}`);
+  await session.refresh();
+  assert.deepEqual([everything(), quoted(), cites().length], ["One  and 1.\r", 0, 1]);
+});
+
+test("cited again with the cursor in what an Undo of Cite left: the citation goes in its place, and stays", async () => {
+  for (const [place, put] of Object.entries(PLACES)) {
+    for (const mode of ["", "off", "text"]) {
+      start("nature");
+      const f = await undoneCite("One . Two .");
+      await session.setInstant(mode);
+      put(f);
+      await session.insert([B]);
+      const text = mode === "text" ? "[[flor: Brown 2019 #" + B + "]]" : "1";
+      assert.deepEqual([everything(), quoted()], [`One ${text}. Two .\r`, 0], `${place}, ${mode}`);
+      await session.refresh();
+      assert.deepEqual([everything(), cites().length], ["One 1. Two .\r", 1], `${place}, ${mode}`);
+    }
+  }
+  start("nature");                                             // with words in it, which stay
+  const f = await undoneCite();
+  word.cursorIn(f, "end");
+  type(" as shown by ");
+  await session.insert([B]);
+  assert.deepEqual([everything(), quoted()], ["One  as shown by 1.\r", 0]);
+});
+
+test("a citation in what an Undo of Cite left, as from a paste, or words in a Word that can't make text of a field: it stays, and Update says so", async () => {
+  start("nature");
+  const f = await undoneCite("One . Two .");
+  const { nodes } = word.body;
+  const g = { code: cited(B).code, story: word.body };
+  nodes.splice(nodes.findIndex((n) => n.t === "end" && n.f === f), 0, { t: "begin", f: g }, { t: "sep", f: g }, ...[..."(?)"].map((c) => ({ t: "ch", c, fmt: {} })), { t: "end", f: g });
+  let r = await session.refresh({ answers: new Map() });
+  assert.deepEqual([cites().length, quoted()], [1, 1]);
+  assert.match(said(r), /Left as it is: an unfinished citation, \[\?\], with something of yours in it: "\[\?\]\(.*Cut out what you want/);
+  assert.doesNotMatch(said(r), /Took out/);
+  word.cursorIn(f);                                    // and no other citation goes in there
+  await assert.rejects(session.insert([C]), /inside an unfinished citation, \[\?\]\. Click beside it/);
+  assert.deepEqual([cites().length, quoted()], [1, 1]);
+  word.cursorIn(f, "end");
+  await assert.rejects(session.insert([C]), /inside an unfinished citation/);
+  assert.deepEqual([cites().length, quoted()], [1, 1]);
+
+  for (const how of ["old", "GeneralException", "quietly"]) {
+    start("nature");
+    if (how === "old") word.can.WordApiDesktop = 1.3; else word.refuseUnlink = how;
+    word.cursorIn(await undoneCite(), "end");
+    type(" my words");
+    r = await session.refresh();
+    assert.match(everything(), /^One (\[\?\])? my words\.\r$/, how);
+    assert.match(said(r), /Left as it is: an unfinished citation/, how);
+    assert.doesNotMatch(said(r), /Took out/, how);
+  }
+});
+
+test("one [?] in another one: both go, and what was typed stays", async () => {
+  start("nature");
+  const f = await undoneCite();
+  const { nodes } = word.body;
+  const g = { code: f.code, story: word.body };
+  nodes.splice(nodes.findIndex((n) => n.t === "end" && n.f === f), 0, { t: "begin", f: g }, { t: "sep", f: g }, ...[..."[?]"].map((c) => ({ t: "ch", c, fmt: {} })), { t: "end", f: g },
+    { t: "ch", c: "x", fmt: {} });
+  assert.equal(everything(), "One [?][?]x.\r");
+  assert.match(said(await session.refresh()), /Took out 2 unfinished citations/);
+  assert.deepEqual([everything(), word.fields.length], ["One x.\r", 0]);
+});
+
+test("typed into [?] while Update takes it out: no letter is lost, whenever it happens", async () => {
+  for (const words of ["", " more"]) {
+    for (let n = 1; n < 16; n += 1) {
+      start("nature");
+      const f = await undoneCite();
+      word.cursorIn(f, "end");
+      if (words) type(words);
+      let typed = "";
+      during(n, () => { typed = "XYZ"; type(typed); });
+      await session.refresh();
+      word.beforeSync = null;
+      await session.refresh();
+      assert.deepEqual([everything(), word.fields.length], [`One ${words}${typed}.\r`, 0], `${n}`);
+    }
+  }
+});
+
+test("While you write leaves [?] alone: the person may be typing in it. A text marker in there waits for a click on Update", async () => {
+  start("nature");
+  await instant.set(true);
+  const f = await undoneCite();
+  await instant.pause();
+  assert.equal(everything(), "One [?].\r");
+  word.cursorIn(f, "end");
+  type(` as in ${marker(B)}`);
+  for (let i = 0; i < 3; i += 1) await instant.pause();
+  assert.deepEqual([everything(), cites().length], [`One [?] as in ${marker(B)}.\r`, 0]);
+  await session.refresh();
+  assert.deepEqual([everything(), word.fields.length], ["One  as in 1.\r", 1]);
+});
+
 test("a page typed into a marker while Update works: it stays as text, and Update says so", async () => {
   for (let n = 1; n < 12; n += 1) {
     start();

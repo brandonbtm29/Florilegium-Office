@@ -2,7 +2,7 @@
 // (window.js); everything that touches the document happens here, because Office lets a dialog do no more than send text.
 //
 //   windows.show("cite", data)   opens a window with that view, or changes the view of the one that is open
-//   windows.close()
+//   windows.close()             and windows.makeWay(), before Office opens a window of its own
 // `calls`: name -> function(...args) the window may ask for; what it returns (or its error) goes back to the window.
 // `onClosed(heard)`: a window has closed, and none takes its place; `heard`: when the person did something in it last, or 0.
 //
@@ -50,7 +50,7 @@ export function createWindows({ address, calls = {}, sizes = SIZES, pause = 150,
   function gone() {
     clearTimeout(news);
     const which = opened;
-    news = setTimeout(() => inTurn(() => { if (!dialog && which === opened) onClosed(heard); }), pause);
+    news = setTimeout(() => { news = null; inTurn(() => { if (!dialog && which === opened) onClosed(heard); }); }, pause);
   }
   function finish() {
     const wasOpen = Boolean(dialog);
@@ -124,6 +124,15 @@ export function createWindows({ address, calls = {}, sizes = SIZES, pause = 150,
       await open();
     }),
     close: () => inTurn(finish),
+    // Closes it and comes back when `onClosed` is done too: Office opens a window of its own next, and that has to stay in front.
+    makeWay: () => inTurn(async () => {
+      if (!dialog && !news) return;
+      clearTimeout(news);
+      news = null;
+      shut();
+      await wait(pause);
+      await onClosed(heard);
+    }),
     tell: (text) => send({ type: "progress", text }),
   };
 }
