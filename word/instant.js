@@ -111,7 +111,8 @@ export function createInstant({ look, update, peek = async () => null, quiet = 2
       zotero = now.zotero;
       waited = 0;
       const news = known ? without(now.markers, known.markers) : [];
-      const typed = without(news, [...now.back, ...now.unsure]);
+      // One that an Undo brought back before says nothing of the same words typed now.
+      const typed = without(news, [...(known ? without(now.back, known.markers) : now.back), ...now.unsure]);
       // One Update has seen, and left there, is in the way no longer.
       const halves = [...now.halfway, ...(known ? without(now.unsure, known.markers) : [])];
       const at = JSON.stringify([now.markers, now.halfway]);

@@ -381,6 +381,40 @@ test("Number as you go: only in the reference list, for a paper that is cited: w
   assert.match(said(await session.insert([D], "list")), /so it is in the reference list: "/);
 });
 
+test("only in the reference list, for a cited paper that Zotero's Edit Bibliography took out of it: it comes back", async () => {
+  for (const mode of ["", "off"]) {
+    await longDocument();
+    await session.setInstant(mode);
+    list().code = ` ADDIN ZOTERO_BIBL ${JSON.stringify({ uncited: [], omitted: [[ITEM_URI + B]], custom: [] })} CSL_BIBLIOGRAPHY `;
+    await session.refresh();
+    assert.doesNotMatch(shown(list()), /Brown/);
+    const r = await session.insert([B], "list");
+    assert.deepEqual([r.alreadyCited, parseList(list().code).data.omitted], [[], []]);
+    if (mode) assert.match(said(r), /The reference list follows with the next Update/);
+    await session.refresh();
+    assert.match(shown(list()), /Brown/);
+  }
+});
+
+test("Number as you go: only in the reference list, for a paper that is there already: nothing follows", async () => {
+  await longDocument();
+  assert.match(said(await session.insert([D], "list")), /The reference list follows with the next Update/);
+  await session.refresh();
+  const r = await session.insert([D], "list");
+  assert.deepEqual([r.quiet, r.alreadyCited, said(r)], [true, [], ""]);
+});
+
+test("Number as you go: the panel says what waits also when Florilegium was closed and a text marker is in the text", async () => {
+  await longDocument();
+  word.cursor("Zero"); await session.insert([D]);
+  const { waiting } = await session.overview();
+  assert.deepEqual(waiting, { citations: 4, list: true });
+  word.paragraph("Five [[flor: Evans #RE3333EEEE]].");
+  const { items } = library;
+  library.items = async () => { throw new Error("Florilegium doesn't answer"); };
+  try { assert.deepEqual((await session.overview()).waiting, waiting); } finally { library.items = items; }
+});
+
 test("Number as you go: a click writes the same in a document of any length", async () => {
   const writes = [];
   for (const n of [3, 60]) {

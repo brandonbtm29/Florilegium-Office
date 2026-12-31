@@ -61,9 +61,14 @@ for everyone who has the add-in**.
   citations (Science, Harvard) the second piece was refused because of the first.
 - `document.save("Prompt")` only for a document that has no file yet, and plain `save()` only for one that has: Microsoft says that "Prompt" has no effect
   for the others, and Word names a new document itself without it. `Office.context.document.url` is the address from when the page started, so
-  a new document that has got a name is known by `getFilePropertiesAsync` (`hasName`). Not saved is always said in a window.
+  a new document that has got a name is known by `getFilePropertiesAsync` (`isNamed`). Not saved is always said in a window, but not for a new
+  document that Word has just asked the name of: Word for Mac answers while its own window is still open, and ours stood in front of it. So what an
+  update has to say comes before Word asks. And `saved` is loaded in the same round trip as the saving: a letter typed later makes it false.
 - A click that comes while another job runs and must not be left out (`always` in `shared/host.js`) runs right after it, whatever became of the first
-  job, and one window tells what both have to say. Before Word opens a window of its own, `handOver` closes ours, whichever it is.
+  job, and one window tells what both have to say. A second one of its kind while it runs (a double click) is left out. Before Word opens a window
+  of its own, `handOver` closes ours, whichever it is. If the person has closed the window a job came from, what went wrong is said in another one.
+- What the person chooses about a citation changed by hand counts for one update (`answers` in `word/host.js`): the same words later are asked about again.
+- Raised and lowered are one thing in Word: `font.subscript = false` on raised text makes it plain. So `writeRuns` never sets the one when the other is on.
 - No lookbehind in a regular expression (`(?<=`, `(?<!`): Word for Mac uses the Mac's Safari, which has it since 16.4 only. `tests/version.test.mjs` checks.
 - Word has no event for saving or closing that an add-in on a person's computer could use (looked up on 2026-12-31: `onDocumentOpened` alone, and only for add-ins
   an administrator installs). So an update when saving is a button of its own, Update and Save, and saving comes last in it.
@@ -75,8 +80,9 @@ for everyone who has the add-in**.
   `notedRuns`, never `plainCitation` itself. A number typed over by hand can't be seen this way, and Update puts it right.
 - Every write is an Undo step of its own; Office.js can't join them. An Undo can stop anywhere, so each state on the way has to be
   known: a field that is still a Quote (`unfinished`), a marker beside its citation (`twin`), a citation that says "[?]".
-- Nothing the person has typed or cited is ever deleted, also not in what an Undo left: the cursor may be in there. So `clearUnfinished` looks into
-  the field before it goes, makes text of it if there are words in it, and leaves it alone with another field in it. While You Write doesn't touch it.
+- Nothing the person has typed or cited is ever deleted, also not in what an Undo left: the cursor may be in there. So `clearUnfinished` takes
+  the letters "[?]" out one by one, makes text of whatever else is in the field, and leaves it alone with another field in it, or when "[?]" stands there
+  twice. A field like that can hold several paragraphs, so it is looked for in the whole body or note. While You Write doesn't touch it.
 - Undo steps can leave text and code of a citation that don't fit: `createOurs` in `word/plan.js` knows what Florilegium wrote for each
   citation, so that isn't taken for a change by hand. A marker that Undo has brought back (`back`) waits for Update.
 - The add-in never starts with a document (`setStartupBehavior`): Word writes the add-in's name and version into the file then, and says "This

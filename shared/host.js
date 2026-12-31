@@ -25,6 +25,7 @@ export function createHost({ windows, messageOf = (err) => (err && err.message) 
   let slow = null;                                     // the timer of the window that says it is still working
   let hasLeft = false;                                 // the job at work has closed our windows (`handOver`)
   let next = null;                                     // a click that came while another job ran, and must not be left out: {job, text}
+  let isLast = false;                                  // the job at work is such a click itself: another one like it would do the same again
   const known = new Set();                             // what the person was told already
 
   // `keep`: the job opened a window of its own.
@@ -35,9 +36,10 @@ export function createHost({ windows, messageOf = (err) => (err && err.message) 
     else if (!(result && result.keep)) await windows.close();
   }
 
-  async function attempt(job, text) {
+  // `behind`: it leaves whatever window is open alone, also when it takes long.
+  async function attempt(job, text, behind = false) {
     progress = text;
-    slow = setTimeout(() => { windows.show("progress", { text: progress }).catch(() => {}); }, slowAfter);
+    if (!behind) slow = setTimeout(() => { windows.show("progress", { text: progress }).catch(() => {}); }, slowAfter);
     try { return await job(); } catch (err) { console.error(err); return problem(messageOf(err)); } finally { clearTimeout(slow); }
   }
   // The job that waited, right after the one before and before any other click. What the first one had to say is told together with what this
@@ -46,22 +48,27 @@ export function createHost({ windows, messageOf = (err) => (err && err.message) 
     if (!next) return first;
     const { job, text } = next;
     next = null;
+    isLast = true;
     const second = await attempt(job, text);
-    const said = ((second && second.lines) || []).map((l) => l.text);
-    const lines = ((first && first.lines) || []).filter((l) => l.kind === "problem" && !said.includes(l.text) && (first.asked || !known.has(l.text)));
+    const now = (second && second.lines) || [];
+    // Whether the document is saved is said once: what the first one says of it is over.
+    const isOver = (l) => now.some((x) => x.text === l.text || (x.isOfSaving && l.isOfSaving));
+    const lines = ((first && first.lines) || []).filter((l) => l.kind === "problem" && !isOver(l) && (first.asked || !known.has(l.text)));
     const both = { ...second, keep: Boolean((first && first.keep) || (second && second.keep)) };
-    return thenNext(lines.length ? { ...both, asked: true, lines: [...lines, ...((second && second.lines) || [])] } : both);
+    return thenNext(lines.length ? { ...both, asked: true, lines: [...lines, ...now] } : both);
   }
 
-  // Runs a button's job. A second click while it runs is left out: the first one does the same. With `always` it doesn't, and comes after it.
-  async function run(job, text = "Working…", { always = false } = {}) {
-    if (busy && !always) return null;
+  // Runs a button's job. A second click while it runs is left out: the first one does the same. With `always` it doesn't, and comes after it,
+  // unless that one is an `always` job itself.
+  async function run(job, text = "Working…", { always = false, behind = false } = {}) {
+    if (busy && (!always || isLast)) return null;
     clicked = Date.now();
     clicks += 1;
     if (busy) { next = { job, text }; return null; }
     busy = true;
+    isLast = always;
     hasLeft = false;
-    const result = await thenNext(await attempt(job, text));
+    const result = await thenNext(await attempt(job, text, behind));
     busy = false;
     await finish(result);
     return result;
@@ -74,15 +81,17 @@ export function createHost({ windows, messageOf = (err) => (err && err.message) 
     await windows.makeWay();
   }
 
-  // A job a window asked for. What goes wrong is told in that window, which stays, so the person can try again.
+  // A job a window asked for. What goes wrong is told in that window, which stays, so the person can try again. If they have closed it meanwhile,
+  // another one says it.
   async function runFromWindow(job) {
     if (busy) throw new Error("Florilegium is still working on the last click. Try again in a moment.");
     busy = true;
+    isLast = false;
     hasLeft = false;
     let result;
     let failed = "";
     try { result = await job(); } catch (err) { console.error(err); failed = messageOf(err); }
-    if (failed && !next && !hasLeft) { busy = false; throw new Error(failed); }
+    if (failed && !next && !hasLeft && windows.isOpen()) { busy = false; throw new Error(failed); }
     result = await thenNext(failed ? problem(failed) : result);
     busy = false;
     await finish(result);

@@ -7,7 +7,7 @@ import {
 import { makeDocumentFormatter } from "./cite.js?v=0.8.0";
 import { applyEdit, citationOf, createOurs, editModel, idsToFetch, inWords, isHalfDone, planRefresh, readReferences, sentenceOf, unreadable } from "./plan.js?v=0.8.0";
 import { HOLDS, markerFor, readMarker } from "./typed.js?v=0.8.0";
-import { addToList, fromMarker, onlyInList, planMarkers, takeFromList } from "./unformatted.js?v=0.8.0";
+import { addToList, backInList, fromMarker, onlyInList, planMarkers, takeFromList } from "./unformatted.js?v=0.8.0";
 import { leaveOutYear } from "./shown.js?v=0.8.0";
 import { citesOf, signatureOf } from "./instant.js?v=0.8.0";
 import { markedIds, overviewOf } from "./overview.js?v=0.8.0";
@@ -58,6 +58,7 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
   let took = "";                                       // how long the parts of the last update took, for Details
   const history = [];                                  // the last ones that wrote something, in short: does Word get slower?
   const untold = [];                                   // the markers taken out that nobody was told of yet: something failed after that
+  let cleared = 0;                                     // the same for unfinished citations, [?], that were taken out
 
   // ---------------------------------------------------------------- reading
   // `what`: {typed: with its text markers, headings: with its headings}.
@@ -291,11 +292,14 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
     looked = null;
     refuse(d);
     // What an Undo of Cite left goes, before the text markers: one may stand in it. Not while the person goes on writing: maybe in there.
-    let unfinished = { gone: 0, kept: [] };
+    let kept = [];
     if (typed && !meanwhile && d.unfinished) {
-      unfinished = await doc.clearUnfinished();
-      if (unfinished.gone) d = await open({ typed });
+      const done = await doc.clearUnfinished();
+      kept = done.kept;
+      cleared += done.gone;
+      if (done.gone) d = await open({ typed });
     }
+    const unfinished = () => { const gone = meanwhile ? 0 : cleared; cleared -= gone; return { gone, kept }; };
     const isRead = Date.now();
     const markers = await readTyped(d, meanwhile);
     const work = markers.ready.length + markers.undone.length > 0;
@@ -303,11 +307,11 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
     const isEmpty = () => !d.citations.length && !(d.lists.length && (d.extras.listed || []).length);
     // Once no text marker is left, the document needs nothing more for the way back.
     const settle = async (done) => {
-      const { before, addresses: kept } = d.extras;
-      if (!typed || markers.problem || markers.left.length || !(done || before || kept)) return;
+      const { before, addresses: noted } = d.extras;
+      if (!typed || markers.problem || markers.left.length || !(done || before || noted)) return;
       await keep(d, { addresses: undefined, before: undefined, ...(before ? { instant: before === AT_EACH_CLICK ? "" : before } : {}) });
     };
-    const nothing = (done) => ({ total: 0, lists: d.lists.length, other: d.other, cites: "", unfinished, markers: told(done, markers) });
+    const nothing = (done) => ({ total: 0, lists: d.lists.length, other: d.other, cites: "", unfinished: unfinished(), markers: told(done, markers) });
     if (isEmpty() && !work) {
       await settle(0);
       return nothing(0);
@@ -316,7 +320,7 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
     // With a citation that can't be read nothing is written, so no marker gets a number either.
     if (work && !leaveBroken && await isStuck(d)) {
       const wait = markers.ready.map(({ index }) => ({ text: d.markers[index].text, why: "it waits for the citation that can't be read" }));
-      return { ...(await run(d, chosen, { answers, leaveBroken })), unfinished, markers: told(0, { ...markers, left: [...markers.left, ...wait] }) };
+      return { ...(await run(d, chosen, { answers, leaveBroken })), unfinished: unfinished(), markers: told(0, { ...markers, left: [...markers.left, ...wait] }) };
     }
     const done = work ? await convertTyped(d, markers, chosen, meanwhile) : 0;
     const isTurned = Date.now();
@@ -331,7 +335,7 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
       history.push(`${new Date(start).toTimeString().slice(0, 5)} ${done} + ${report.written || 0} in ${(all / 1000).toFixed(1)} s`);
       if (history.length > 10) history.shift();
     }
-    return { ...report, unfinished, markers: told(done, markers) };
+    return { ...report, unfinished: unfinished(), markers: told(done, markers) };
   }
   // The papers of citations that don't carry them, as those of an old Zotero, if Florilegium knows them: by ID.
   async function notCarried(d) {
@@ -356,10 +360,11 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
     const inList = [...seen, ...strays].filter((m) => m.inList).map((m) => m.text);
     const isBack = seen.map((m) => meanwhile && (m.back || m.isHalfway || m.twin === "undone"));
     const undone = seen.flatMap((m, index) => (m.twin === "undone" && !isBack[index] ? [{ index, text: m.text }] : []));
-    const markers = seen.map((m, i) => (isBack[i] || m.holds || m.inList || m.isTracked ? null : readMarker(m.text)));
+    const markers = seen.map((m, i) => (isBack[i] || m.isHalfway || m.holds || m.inList || m.isTracked ? null : readMarker(m.text)));
     markers.forEach((m, i) => {
       if (seen[i].inList) return;
       if (isBack[i]) left.push({ text: seen[i].text, why: "Undo has brought it back" });
+      else if (seen[i].isHalfway) left.push({ text: seen[i].text, why: "it stands in an unfinished citation, [?]" });
       // Its citation would take the place of the other one too.
       else if (seen[i].holds) left.push({ text: seen[i].text, why: HOLDS });
       else if (seen[i].isTracked) left.push({ text: seen[i].text, why: "it has tracked changes. Accept or reject them first, then update again" });
@@ -523,11 +528,14 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
         "then try again.");
     }
     const only = onlyInList(d.lists[0].raw, addToList([], papers, d.citations), d.citations);
-    const cited = papers.filter((p) => !only.some((x) => x.id === p.id));
-    const later = cited.length > 0 && waits(d) && (await waitingIn(d) || { list: true }).list;        // the list may lack them yet
-    await keep(d, { listed: addToList(d.extras.listed, papers.filter((p) => !cited.includes(p)), d.citations) });
-    const alreadyCited = cited.map((p) => p.title || p.id);
-    return { ...(cited.length === papers.length && waits(d) ? { quiet: true } : await listAfter(d)), alreadyCited, later };
+    const isCited = (p) => !only.some((x) => x.id === p.id);
+    const { code, back } = backInList(d.lists[0].raw, papers.filter(isCited), d.citations);
+    const cited = papers.filter((p) => isCited(p) && !back.includes(p));
+    await keep(d, { listed: addToList(d.extras.listed, papers.filter((p) => !isCited(p)), d.citations) });
+    if (code) await doc.replaceListCode(d.lists[0], code);
+    const isBehind = waits(d) && (code || (await waitingIn(d) || { list: true }).list);               // the list lacks something yet
+    return { ...(waits(d) && !isBehind ? { quiet: true } : cited.length === papers.length && waits(d) ? { quiet: true } : await listAfter(d)),
+      alreadyCited: cited.map((p) => p.title || p.id), later: Boolean(isBehind) };
   }
 
   async function changeStyle(name) {
@@ -678,7 +686,7 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
     try {
       const formatter = await formatterFor(await styleOf(d));
       const { items = {} } = asked.known || {};
-      const { whole } = withTyped(d, await readTyped(d, false, asked.known && items), formatter);
+      const { whole } = withTyped(d, await readTyped(d, false, items), formatter);
       const { citations, lists } = planRefresh({ citations: whole, lists: d.lists, formatter, library: items, listed: d.extras.listed, ours });
       return { citations: citations.filter((w) => w.runs).length, list: lists.some((l) => l.runs) };
     } catch { return null; }
@@ -695,14 +703,16 @@ export const endnoteLine = (n) => `${some(n, "EndNote citation")} left alone. To
 // ------------------------------------------------------------------ what happened, in words: [{text, kind}]
 export function describe(r) {
   const out = [];
+  const isOfSaving = { isOfSaving: true };
   const saved = () => {
     if (r.saved === undefined) return;
-    if (r.saveError) say(`Word didn't save the document (${r.saveError}). Save it yourself.`, "problem");
-    else if (r.stopped) say("The document wasn't saved.", "problem");
-    else if (r.saved) say("The document is saved.", "ok");
-    else say("The document isn't saved yet. Click Update and Save again, or use Word's own Save.", "problem");
+    if (r.saveError) say(`Word didn't save the document (${r.saveError}). Save it yourself.`, "problem", isOfSaving);
+    else if (r.stopped) say("The document wasn't saved.", "problem", isOfSaving);
+    else if (r.saved) say("The document is saved.", "ok", isOfSaving);
+    else if (r.isNew) say("The document isn't saved yet: it has no name. Click Update and Save again, and Word asks for one.", "problem", isOfSaving);
+    else say("Word says that the document isn't saved yet, or that something in it has changed since. Click Update and Save again, or use Word's own Save.", "problem", isOfSaving);
   };
-  const say = (text, kind = "") => out.push({ text, kind });
+  const say = (text, kind = "", more = {}) => out.push({ text, kind, ...more });
   const quote = (list) => list.slice(0, 3).map((x) => `"${String(x.text || x).slice(0, 80)}"`).join(", ") +
     (list.length > 3 ? ` and ${list.length - 3} more` : "");
   const already = () => {
@@ -754,7 +764,7 @@ export function describe(r) {
       `${inList.length === 1 ? "it" : "them"} in the text instead.`, "problem");
   }
   const { gone = 0, kept: halfDone = [] } = r.unfinished || {};
-  if (gone) say(`Took out ${some(gone, "unfinished citation")}, [?]. If a paper is missing there, cite it again.`, "problem");
+  if (gone) say(`Took out ${some(gone, "unfinished citation")}, [?]. If a paper is missing there, cite it again. If it is the reference list, insert it again.`, "problem");
   if (halfDone.length) {
     say(`Left as ${halfDone.length === 1 ? "it is: an unfinished citation, [?]," : "they are: unfinished citations, [?],"} with something of yours in it: ${quote(halfDone)}. ` +
       "Cut out what you want to keep, paste it beside it, and click Update again.", "problem");

@@ -237,6 +237,45 @@ test("a click that must not be left out: right after the job it waited for, befo
   assert.equal(office.window, null);
 });
 
+test("the same such button clicked twice does its job once, and whether the document is saved is said once", async () => {
+  const office = installOffice();
+  const windows = createWindows({ address: "https://x/", pause: 5, calls: { go: () => host.runFromWindow(async () => { await later(5); return first; }) } });
+  const host = createHost({ windows, slowAfter: 1000 });
+  const [not, is] = [{ text: "The document isn't saved yet.", kind: "problem", isOfSaving: true }, { text: "The document is saved.", kind: "ok", isOfSaving: true }];
+  const first = { asked: true, lines: [{ text: "Changed by hand.", kind: "problem" }, not] };
+  let count = 0;
+  const save = (r) => host.run(async () => { count += 1; await later(5); return r; }, "Saving", { always: true });
+  await Promise.all([save({ asked: true, lines: [not] }), save({ asked: true, lines: [is] })]);
+  assert.deepEqual([count, office.window.data.lines], [1, [not]]);
+  await Promise.all([host.run(async () => { await later(5); return null; }), save({ asked: true, lines: [is] }), save({ asked: true, lines: [is] })]);
+  assert.equal(count, 2);
+  await host.open("cite", async () => ({}));
+  await Promise.all([office.window.press("go"), save({ asked: true, lines: [is] })]);
+  assert.deepEqual([count, office.window.data.lines.map((l) => l.text)], [3, ["Changed by hand.", "The document is saved."]]);
+});
+
+test("a window closed while its job runs: what goes wrong is said in another one", async () => {
+  const office = installOffice();
+  const windows = createWindows({ address: "https://x/", pause: 5, calls: { go: () => host.runFromWindow(async () => { await later(30); throw new Error("Word stopped."); }) } });
+  const host = createHost({ windows, slowAfter: 1000 });
+  await host.open("cite", async () => ({}));
+  const w = office.window;
+  const job = quietly(() => w.press("go"));
+  await later(5);
+  w.closedByPerson();
+  await job;
+  await later(50);
+  assert.deepEqual([office.window && office.window.view, office.window.data.lines.map((l) => l.text)], ["report", ["Word stopped."]]);
+});
+
+test("a job that leaves windows alone shows none that says it is still working", async () => {
+  const office = installOffice();
+  const host = createHost({ windows: createWindows({ address: "https://x/", pause: 1 }), slowAfter: 10 });
+  await host.open("edit", async () => ({}));
+  await host.run(async () => { await later(40); return { keep: true }; }, "", { behind: true });
+  assert.deepEqual([office.window.view, office.window.got.filter((m) => m.type === "show").length], ["edit", 1]);
+});
+
 test("before Office opens a window of its own, ours is closed, and the keyboard is where it belongs", async () => {
   const office = installOffice();
   const heard = [];

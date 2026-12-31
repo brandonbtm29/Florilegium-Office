@@ -124,6 +124,7 @@ export function createWindows({ address, calls = {}, sizes = SIZES, pause = 150,
       await open();
     }),
     close: () => inTurn(finish),
+    isOpen: () => Boolean(dialog),
     // Closes it and comes back when `onClosed` is done too: Office opens a window of its own next, and that has to stay in front.
     makeWay: () => inTurn(async () => {
       if (!dialog && !news) return;

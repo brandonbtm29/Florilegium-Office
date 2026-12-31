@@ -26,7 +26,7 @@ the place of the old one and restart Word. With the old one everything still wor
   each click* stays the usual setting.
 - **More > Update and Save** updates everything and then saves the document. Word doesn't tell add-ins when you save or close a
   document, so the update can't run by itself then. If the update stops, the document isn't saved, and a window says why. A new document
-  that has no name yet is saved too: Word asks for the name.
+  that has no name yet is saved too: Word asks for the name. If the update has something to tell you, that comes first.
 
 ### Changed
 
@@ -65,8 +65,13 @@ the place of the old one and restart Word. With the old one everything still wor
   about tracked changes near a link, a cross-reference or another field, which may freeze Word too.
 - **After Edit Citation, the next word you type goes behind the citation.** With the cursor in a number it went into the citation.
 - **What you type or cite in a leftover "[?]" stays.** Undo right after Cite may stop at a citation that says only "[?]". If you typed on or cited
-  again with the cursor in it, the next Update took that out together with the "[?]". Now only the "[?]" goes.
+  again with the cursor in it, the next Update took that out together with the "[?]". Now only the "[?]" goes, also when you typed several
+  paragraphs there.
 - When you chose *Use the style's* for a number you had changed by hand, it came back, but wasn't raised.
+- What you choose about a citation you changed by hand counts for that update only. If you changed it the same way again later, it was written over
+  without a question.
+- When a button's job failed after you had closed its window, nothing said so.
+- *Only in the reference list* for a cited paper that Zotero's Edit Bibliography had taken out of the list puts it back.
 - A text marker without its `]]` at the end, or with a square bracket in it, was skipped without a word. Update now names it and says why.
 - A text marker with a link or a cross-reference between its brackets stays text, and Update says so. The link went with the marker before.
 - *In a sentence* right behind a word puts a space first.

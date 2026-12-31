@@ -81,6 +81,16 @@ export function onlyInList(raw, listed, citations = []) {
     itemData: ((listed || []).find((k) => share(k.uris, uris)) || {}).itemData || null }));
 }
 
+// The papers in `items` that somebody took out of the list with Zotero's Edit Bibliography, although they are cited: back in. Returns {code: the
+// list's new code, or null, back: these papers}.
+export function backInList(raw, items, citations) {
+  const { data, problem } = parseList(raw);
+  if (problem) throw new Error(`The reference list can't be changed: ${problem}.`);
+  const own = items.map((item) => ({ item, uris: citationOf([item], citations).citationItems[0].uris }))
+    .filter(({ uris }) => data.omitted.some((gone) => share(gone, uris)));
+  return { code: own.length ? listCode({ ...data, omitted: data.omitted.filter((gone) => !own.some(({ uris }) => share(gone, uris))) }) : null, back: own.map(({ item }) => item) };
+}
+
 // Takes papers out again (`gone`: the addresses of each): {code: the list's new code, or null if it stays, listed}.
 export function takeFromList(raw, listed, gone) {
   const { data, problem } = parseList(raw);

@@ -140,7 +140,23 @@ test("a citation changed by hand: the update asks in a window, and does what is 
   assert.deepEqual([w.view, w.data.questions.map((q) => [q.now, q.would])], ["report", [["1!", "1"]]]);
   await w.press("answer", w.data.questions[0].name, "replace");
   assert.equal(shown(word.fields[0]), "1");
+  assert.ok(word.body.nodes.some((n) => n.c === "1" && n.fmt.superscript), "raised, as the style has it");
   assert.equal(office.window, null);
+});
+
+test("what the person decided about a citation counts once: the same words later, or back by an Undo, are asked about again", async () => {
+  flor.selected = [A];
+  await office.click("insertSelected");
+  const add = () => typeInto(word.fields[0], "!");
+  add();
+  let w = await office.click("updateCitations");
+  await w.press("answer", w.data.questions[0].name, "replace");
+  add();
+  w = await office.click("updateCitations");
+  assert.deepEqual([shown(word.fields[0]), w && w.data.questions.length], ["1!", 1]);
+  await w.press("answer", w.data.questions[0].name, "keep");
+  assert.equal(await office.click("updateCitations"), null);
+  assert.equal(shown(word.fields[0]), "1!");
 });
 
 test("Update with nothing to update says so; Preferences and Help", async () => {
@@ -214,9 +230,7 @@ test("Update and Save in a document that was new when the add-in started: saved 
   const cite = async (id, after) => { flor.selected = [id]; word.cursor(after); await office.click("insertSelected"); };
   await cite(A, "Carbon");
   word.cancelsSave = true;                             // where Word asks for a name
-  let w = await office.click("updateAndSave");
-  assert.match(problemOf(w), /The document isn't saved yet\. Click Update and Save again/);
-  w.closedByPerson();
+  assert.equal(await office.click("updateAndSave"), null);
   word.cancelsSave = false;
   assert.equal(await office.click("updateAndSave"), null);                                 // and so it asks again
   for (const after of ["sorbs", "it"]) {
@@ -241,12 +255,50 @@ test("Update and Save in a document that was new when the add-in started: saved 
   await openWord();
   word.refuseFile = true;
   word.url = "/Papers/Carbon.docx";
-  assert.match(problemOf(await office.click("updateAndSave")), /The document isn't saved yet/);
+  assert.match(problemOf(await office.click("updateAndSave")), /the document isn't saved yet/);
   office.window.closedByPerson();
   Office.context.document.url = "/Papers/Carbon.docx";
   word.isReadOnly = true;
-  assert.match(problemOf(await office.click("updateAndSave")), /The document isn't saved yet/);
+  assert.match(problemOf(await office.click("updateAndSave")), /the document isn't saved yet/);
   assert.equal(word.saves.length, 0);
+});
+
+test("Update and Save in a new document: Word's window for the name is still open when Word answers, and none of ours stands in front of it", async () => {
+  flor.selected = [A];
+  await office.click("insertSelected");
+  let asked = 0;
+  word.savesLate = true;
+  word.onSave = (how) => { asked += how === "Prompt"; };
+  assert.equal(await office.click("updateAndSave"), null);
+  assert.deepEqual([asked, word.saves.length], [1, 0]);
+  const w = await office.click("preferences");
+  assert.match(w.data.details.join("\n"), /Update and Save, last time: not saved after \d+ ms, asked for a name; it had a file: no/);
+  w.closedByPerson();
+  // With something to say, that comes first, and Word asks for the name when it is dealt with.
+  typeInto(word.fields[0], "!");
+  const r = await office.click("updateAndSave");
+  assert.match(problemOf(r), /The document isn't saved yet: it has no name\. Click Update and Save again, and Word asks for one\./);
+  assert.equal(asked, 1);
+  await r.press("answer", r.data.questions[0].name, "replace");
+  assert.deepEqual([asked, office.window, shown(word.fields[0])], [2, null, "1"]);
+  word.paragraph("[[flor: Nobody 2020 #RNBODY2222]]");
+  assert.match(problemOf(await office.click("updateAndSave")), /not in your library.*it has no name/s);
+  office.window.closedByPerson();
+  assert.deepEqual([await office.click("updateAndSave"), asked], [null, 3]);              // the same again: it has been said
+  word.url = "/Papers/Carbon.docx";                    // the person has given it a name
+  word.savesLate = false;
+  await office.click("updateAndSave");
+  assert.deepEqual(word.saves, [[undefined, word.text()]]);
+});
+
+test("Update and Save while the person types on: Word has saved, so no window says that it hasn't", async () => {
+  word.url = "/Papers/Carbon.docx";
+  flor.selected = [A];
+  await office.click("insertSelected");
+  const from = word.saves.length;
+  word.beforeSync = () => { if (word.saves.length > from) word.isSaved = false; };       // a letter typed since
+  assert.equal(await office.click("updateAndSave"), null);
+  assert.equal(word.saves.length, from + 1);
 });
 
 test("Update and Save: no window of ours is open when Word asks for a name", async () => {
@@ -299,6 +351,7 @@ test("Update and Save: what the person chooses in its window is saved too", asyn
   word.cursor("Carbon"); flor.selected = [B];
   await office.click("insertSelected");
   typeInto(word.fields[1]);
+  word.url = "/Papers/Carbon.docx";
   let w = await office.click("updateAndSave");
   assert.deepEqual([w.data.questions.length, word.saves.length], [1, 1]);
   assert.match(problemOf(w), /The document is saved/);

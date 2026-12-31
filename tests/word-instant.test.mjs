@@ -54,6 +54,15 @@ test("a typed marker becomes a citation once it is quiet", async () => {
   assert.equal(s.timers.length, 0);                    // and then it is still
 });
 
+test("a marker that an Undo has brought back waits; the same words typed elsewhere don't", async () => {
+  const s = setup();
+  await s.instant.set(true);
+  s.back = ["[[C]]"]; s.doc = "A [[C]] B"; s.instant.touched(); await s.wait(2000);
+  assert.equal(s.told(), "look look");
+  s.doc = "A [[C]] B [[C]]"; s.instant.touched(); await s.wait(2000);
+  assert.equal(s.told(), "look update");
+});
+
 test("words that change are no reason to update, citations that move are", async () => {
   const s = setup();
   await s.instant.set(true); s.told();

@@ -73,7 +73,7 @@ const CHOICES = [
 const AS_TEXT = { value: "text", text: "As text until you click Update", about: "Your citations are text now, [[flor: …]], so Cite puts in such text too. Update " +
   "makes citations of it, and goes back to the setting you had." };
 const instant = createInstant({ look: () => session.look(), peek: doc.peek, later, forget,
-  update: async () => { await connect(); await startOnlyByClick(); return session.refresh({ answers, meanwhile: true }); } });
+  update: async () => { await connect(); await startOnlyByClick(); return session.refresh({ meanwhile: true }); } });
 let unwatch = null;
 let watchProblem = "";
 // Watches the document while Instant Formatting is on or the citations panel is open. The add-in starts with the first click on the tab
@@ -100,7 +100,7 @@ async function changeInstant(value) {
   const isBehind = await session.setInstant(value);
   let done = null;
   try {
-    if (isBehind) { await connect(); done = await session.refresh({ answers }); }
+    if (isBehind) { await connect(); done = await refresh(); }
   } finally { await follow(value); }                   // onInstant follows a change too; this one is waited for
   if (value === "on" && !unwatch) {
     throw new Error(`Word doesn't say when the text changes (${watchProblem}). What you type or move waits for Update.`);
@@ -115,7 +115,7 @@ const alone = (job, say = told, saves = false) => async () => {
   thenSave = saves;
   try { return say(await instant.during(async () => { const done = await job(); await startOnlyByClick(); return done; })); } finally { if (panel) panel.reread(); }
 };
-const setInstant = (value) => alone(() => changeInstant(value), (r) => (r ? { ...asked(r), always: false } : undefined));
+const setInstant = (value) => alone(() => changeInstant(value), (r) => (r ? { ...asked(r), always: false } : null));
 
 const FORMS = [
   { value: "", text: "The style's way: (Kim et al., 2020) or a number" },
@@ -151,28 +151,47 @@ async function preferences() {
         .filter(Boolean).join("; ")}`] : []), ...(watchProblem ? [`Watching the text: ${watchProblem}`] : []),
       ...(session.times() ? [`The last update: ${session.times()}`] : []),
       ...(session.earlier() ? [`Updates so far, text markers + citations: ${session.earlier()}`] : []),
+      ...(doc.howSaved() ? [`Update and Save, last time: ${doc.howSaved()}`] : []),
       ...(doc.lastLook() ? [`At the cursor, last time: ${doc.lastLook()}`] : [])],
   };
 }
 
-const asked = (r) => ({ ...told(r), asked: true });
+// What the person decided counts once: with an Undo afterwards they may want their own words back. Only an update that was stopped leaves it for
+// the next one.
+async function refresh(options = {}) {
+  const done = await session.refresh({ answers, ...options });
+  if (!done.stopped) answers.clear();
+  return done;
+}
+const asked = (r) => (r ? { ...told(r), asked: true } : null);
+const problemsOf = ({ lines, questions }) => [...lines.filter((l) => l.kind === "problem").map((l) => l.text), ...questions.map((q) => q.name)];
+let saidFirst = "";                                    // what was said before Word asks for a name
 const WORKING = "Working out the citations…";
-const update = (options = {}) => alone(async () => { await connect(); return session.refresh({ answers, thorough: true, ...options }); }, asked);
+const update = (options = {}) => alone(async () => { await connect(); return refresh({ thorough: true, ...options }); }, asked);
 const updateAndSave = (options = {}) => alone(async () => {
   let done;
   try {
     await connect();
-    done = await session.refresh({ answers, thorough: true, ...options });
+    done = await refresh({ thorough: true, ...options });
     if (done.stopped) return { ...done, saved: false };
     await startOnlyByClick();                          // it may write something too, so saving comes last
+    // Word asks for the name of a new document in a window of its own, and may answer before that is closed. Ours must not stand in front of it,
+    // so what there is to say comes first, once. What the person chooses there, or the next click, goes on.
+    const problems = JSON.stringify(problemsOf(told(done)));
+    const isSaid = problems === "[]" || options.isChosen || problems === saidFirst;
+    saidFirst = "";
+    if (!isSaid && await doc.asksForName()) { saidFirst = problems; return { ...done, saved: false, isNew: true }; }
   } catch (err) { throw new Error(`${messageOf(err)} The document wasn't saved.`); }
   await host.handOver();                               // Word may ask for a name
-  try { return { ...done, saved: await doc.save() }; } catch (err) {
+  try {
+    const saved = await doc.save();
+    return saved === null ? null : { ...done, saved };
+  } catch (err) {
     lastError = doc.wordError(err);
     return { ...done, saved: false, saveError: lastError };
   }
 }, asked, true);
-const updateAgain = (options) => (thenSave ? updateAndSave(options) : update(options));
+const updateAgain = (options) => (thenSave ? updateAndSave({ ...options, isChosen: true }) : update(options));
 const changeStyle = (id) => alone(async () => {
   await connect();
   if (!connection.base) throw new Error("Start Florilegium to choose another style: it has the styles.");
@@ -257,7 +276,7 @@ async function panelIs(isOpen) {
         await leave();
         return { view: "edit", model: editModel(raw, text), locators: LOCATORS };
       }),
-      openPaper: (id) => host.run(async () => { await connect(); await show(id); return { keep: true }; }),        // an open window stays
+      openPaper: (id) => host.run(async () => { await connect(); await show(id); return { keep: true }; }, "", { behind: true }),        // an open window stays
       cite: (id) => host.run(insert([id]), "Inserting the citation…"),
       update: () => host.run(update(), WORKING),
       updateAndSave: () => host.run(updateAndSave(), WORKING, { always: true }),

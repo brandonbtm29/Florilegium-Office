@@ -6,6 +6,7 @@
 
 const FONT_ITSELF = { name: "Times New Roman", size: 12 };
 const FORMATS = ["italic", "bold", "superscript", "subscript", "smallCaps", "underline"];
+const RAISED = ["superscript", "subscript"];           // one thing in Word's file: whichever of them is set, the other one is off then
 
 export class FakeWord {
   constructor({ platform = "Mac", wordApi = 1.9, desktop = 1.4 } = {}) {
@@ -271,7 +272,7 @@ class DocumentP extends P {
   get changeTrackingMode() { return this.loaded("changeTrackingMode"); }
   set changeTrackingMode(v) { this.context.queue.push(() => { this.real.tracking = v; this.real.log.modes.push(v); }); }
   activeWindow = { activate: () => this.context.queue.push(() => this.context.word.onActivate()), setFocus: () => {} };
-  // `cancelsSave`: the person clicks Cancel where Word asks for a name. `onSave`: called at that moment. Asked to ask, Word saves nothing if there
+  // `cancelsSave`: the person clicks Cancel where Word asks for a name. `savesLate`: that window is still open when Word answers. `onSave`: called at that moment. Asked to ask, Word saves nothing if there
   // is a file already (one way to read what Microsoft says of it), and without being asked to it takes a name of its own.
   save(behavior) {
     this.context.queue.push(() => {
@@ -279,7 +280,7 @@ class DocumentP extends P {
       if (word.refuseSave) throw word.refuseSave;
       if (word.onSave) word.onSave(behavior);
       const asks = behavior === "Prompt";
-      word.isSaved = asks ? !word.cancelsSave && !word.url : !word.isReadOnly;
+      word.isSaved = asks ? !word.cancelsSave && !word.savesLate && !word.url : !word.isReadOnly;
       if (!word.isSaved) return;
       word.saves.push([behavior, word.body.text()]);
       word.url = word.url || (asks ? "/Papers/Carbon.docx" : "/Documents/Document1.docx");
@@ -493,7 +494,7 @@ class RangeP extends P {
     });
     this.fontP = new Proxy({}, { get: (_t, name) => (name === "load" ? load : this.loaded(`font.${name}`)), set: (_t, name, v) => {
       if (!FORMATS.includes(name)) throw new Error(`no font property ${name}`);
-      this.context.change(() => { const r = this.real; r.story.nodes.slice(r.story.at(r.a), r.story.at(r.b)).forEach((n) => { if (n.t === "ch") n.fmt = { ...n.fmt, [name]: v }; }); });
+      this.context.change(() => { const r = this.real; r.story.nodes.slice(r.story.at(r.a), r.story.at(r.b)).forEach((n) => { if (n.t === "ch") n.fmt = { ...n.fmt, ...(RAISED.includes(name) ? { superscript: false, subscript: false } : {}), [name]: v }; }); });
       return true;
     } });
     return this.fontP;
