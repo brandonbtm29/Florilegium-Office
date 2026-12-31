@@ -105,14 +105,21 @@ export function createDeckSession({ deck, library, fetchText, links = () => true
     if (!data.style) await takeUsual(data, await citesAtFoot(data) ? null : (await library.styles(base)).default);
     await deck.writeDeckData(data);
     if (slideStyleOf(data)) {
-      const repairs = [];
-      for (let n = 0, on = null; n < 3; n++) {         // again, if the person was just typing in the box
-        const done = await refresh(data, ids, on);
-        repairs.push(...done.repairs);
-        if (!done.missed) return { ...done, repairs };
-        on = done.missed;
+      const repairs = [];                              // of all tries, and told whatever becomes of the last
+      const tell = (lines = []) => repairs.push(...lines.filter((l) => !repairs.some((o) => o.text === l.text)));
+      try {
+        for (let n = 0, on = null; n < 3; n++) {       // again, if the person was just typing in the box
+          const done = await refresh(data, ids, on);
+          tell(done.repairs);
+          if (!done.missed) return { ...done, repairs };
+          on = done.missed;
+        }
+        tell((await refresh(data)).repairs);           // the lists without the paper
+        throw new Error("The slide changed while the paper went in, so it isn't cited. Insert it again.");
+      } catch (err) {
+        tell(err.lines);
+        throw Object.assign(err, { lines: repairs });
       }
-      throw new Error("The slide changed while the paper went in, so it isn't cited. Insert it again.");
     }
     const place = await deck.insertCitation(ids, { items: data.items, links: links() });
     const done = await refresh(data);

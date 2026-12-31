@@ -19,9 +19,10 @@ when there is something you need to know.
    Florilegium's list right away.
 3. After moving, copying or deleting slides or text, click **Update Citations and References**. It numbers the citations again
    and repairs markers that were changed by hand.
-4. **Add References Slide** adds a full list at the end. A list that is too long for one slide goes on to the next. A presentation can hold several
-   talks, each with its own list: go to the last slide of a talk and click the button again. A list has the papers since the list before it,
-   and the numbers start at 1 in each talk. As long as there is only one list, it has all papers, wherever it stands.
+4. **Add References Slide** adds a full list at the end. A list that is too long for one slide goes on to the next, unless you
+   have made it fit with closer lines or two columns. A presentation can hold several talks, each with its own list: go to the last slide of
+   a talk and click the button again. A list has the papers since the list before it, and the numbers start at 1 in each talk. As long as
+   there is only one list, it has all papers, wherever it stands.
 5. **Citation Style** sets how everything looks. With a style such as APA, *Citations in the Text* chooses between
    "(Kim et al., 2020)" and numbers.
 6. **Go to Florilegium** brings it to the front.

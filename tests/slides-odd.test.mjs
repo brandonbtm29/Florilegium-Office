@@ -469,3 +469,383 @@ test("the web never answers when a slide should be opened: the older way does it
   assert.ok(Date.now() - t < 2000, "not waited for again");
   assert.equal(entries(4).length, 4);
 });
+
+// ------------------------------------------------------------------ the box's place, and lists made to fit by hand
+test("Enter pressed in the box at the foot, or a line deleted without its break: the box is where it was, and high enough", async () => {
+  for (const grows of [false, true]) for (const web of [false, true]) for (const papers of [[], ["P7"]]) {
+    for (const how of ["end", "middle", "twice", "gone"]) {
+      setup({ grows, web });
+      await titles([0, ["P1", "P2"]]);
+      const [f] = feet(0);
+      const { text } = f;
+      const low = f.top + f.height;
+      const [first] = f.string.split("\n");
+      if (how === "end") text.replace(text.chars.length, 0, "\r\r\r");
+      if (how === "middle") text.replace(first.length, 0, "\r\r");
+      if (how === "twice") text.replace(text.chars.length, 0, `\r${first}`);
+      if (how === "gone") text.replace(0, first.length, "");
+      f.fit();
+      if (papers.length) await session.insert(papers); else await session.refresh();
+      const what = `${how}, ${grows ? "fits its text" : "stays as high"}, ${papers.length} more`;
+      const need = 7.2 + f.string.split("\n").length * 12 * 1.2;
+      assert.ok(f.height >= need - 0.5 && f.height < need + 24, `${what}: ${f.height} for ${need}`);
+      assert.ok(Math.abs(f.top + f.height - low) < 2 || (how === "gone" && !papers.length), `${what}: ends at ${f.top + f.height}, not ${low}`);
+      assert.ok(f.top + f.height <= 540, what);
+      await quiet();
+    }
+  }
+});
+
+test("a long list that the person has made fit on its slide stays there; one that grows past it goes on", async () => {
+  const squeeze = async (n, how) => {
+    setup({ grows: true });
+    await mark(0, range(1, n));
+    await session.addReferences();
+    const [first, ...rest] = lists();
+    Object.assign(listBox(first), how);
+    listBox(first).fit();
+    for (const i of rest.reverse()) {                        // as 0.8.0 left it: all on one slide
+      listBox(first).text.replace(listBox(first).text.chars.length, 0, `\r${listBox(i).text.toString().split("\r").slice(1).join("\r")}`);
+      doc.slides.splice(i, 1);
+    }
+    listBox(first).fit();
+    await quiet();
+    return lists().map((i) => entries(i).length);
+  };
+  assert.deepEqual(await squeeze(36, { dense: 1.25 }), [36], "closer lines");
+  assert.deepEqual(await squeeze(50, { dense: 2 }), [50], "two columns");
+  assert.deepEqual(await squeeze(50, { auto: "AutoSizeTextToFitShape", height: 480 }), [50], "smaller letters by PowerPoint");
+  assert.equal((await squeeze(36, {})).length, 2, "as it comes");
+  await squeeze(36, { dense: 1.25 });
+  await mark(1, range(40, 60));
+  assert.equal(lists().length, 2);
+  await quiet();
+  setup({ grows: true });                                    // the same in the slide style
+  await titles([0, range(1, 9)]);
+  await session.addReferences();
+  Object.assign(listBox(4), { dense: 2 }).fit();
+  await titles([1, range(10, 14)]);
+  assert.deepEqual([lists().length, entries(4).length], [1, 14]);
+  await quiet();
+});
+
+test("slides like none of the usual ones, and PowerPoint can't say how large they are: no list is cut to fit", async () => {
+  setup({ version: 9 });
+  doc.size = [540, 780];
+  doc.master = [new Shape(doc, {}, "Title", { left: 27, width: 486, top: 30, height: 100 }), new Shape(doc, {}, "1", { left: 27, width: 120, top: 723, height: 41 })];
+  await mark(0, range(1, 34));
+  await session.addReferences();
+  assert.equal(lists().length, 1);
+});
+
+test("PowerPoint stops before a list's letters have their sizes: the next Update sees to it", async () => {
+  for (const web of [false, true]) for (const k of web ? [31, 33, 35, 54] : [25, 27, 41, 48]) {
+    setup({ web });
+    await titles([0, range(1, 9)]);
+    await session.addReferences();
+    open(1);
+    doc.failAt = doc.syncs + k;
+    await session.insert(range(10, 12)).catch(() => {});
+    doc.failAt = 0;
+    await session.refresh();
+    const i = lists()[0];
+    assert.equal(listBox(i).text.look("size", listBox(i).text.toString().indexOf("doi.org"), 5), 12, `${web ? "web" : "desktop"}, round trip ${k}`);
+    await quiet();
+  }
+});
+
+// ------------------------------------------------------------------ whose line is it?
+both("a line copied into another slide's box, whose first slide is then deleted, is still a citation", async () => {
+  await titles([0, ["P1", "P2"]], [1, ["P3"]]);
+  const [, second] = feet(0)[0].string.split("\n");
+  const [f] = feet(1);
+  f.text.replace(f.text.chars.length, 0, `\r${second}`);
+  doc.slides.splice(0, 1);
+  open(0);
+  await session.refresh();
+  assert.deepEqual(cited(), ["P2", "P3"]);
+  await quiet();
+});
+
+test("the web loses the tag of a box that also holds the person's own words: its papers stay cited", async () => {
+  const hands = [
+    [["P1", "P2"], (b) => b.text.replace(b.text.chars.length, 0, "\rOwn photo")],
+    [["P1"], (b) => b.text.replace(b.text.chars.length, 0, "\rOwn photo")],
+    [["P1"], (b) => b.text.replace(0, 0, "Figure from: ")],
+    [["P1", "P2"], (b) => b.edit("Sorption", "Sorption (see text)")],
+  ];
+  for (const [ids, change] of hands) for (const twice of [false, true]) {
+    setup({ web: true });
+    await titles([0, ids], ...(twice ? [[3, ids]] : []));
+    const [box] = feet(0);
+    change(box);
+    const pasted = box.copy(doc.slides[1]);
+    pasted.tags.clear();
+    doc.slides[0].shapes.splice(1, 1);
+    await session.refresh();
+    if (twice && ids.length === 1) continue;                 // the line stands in another box too: it can be a caption
+    if (!twice) assert.deepEqual([feet(1).length, cited()], [1, ids]);
+    await quiet();
+  }
+});
+
+test("the web loses the tag of a box with two lines joined by hand, and a copy of it stands on another slide: both stay cited", async () => {
+  setup({ web: true });
+  await titles([0, ["P1", "P2"]]);
+  const [box] = feet(0);
+  box.text.replace(box.string.indexOf("\n"), 1, "; ");
+  box.copy(doc.slides[3]);
+  const pasted = box.copy(doc.slides[1]);
+  pasted.tags.clear();
+  doc.slides[0].shapes.splice(1, 1);
+  await session.refresh();
+  assert.deepEqual([1, 3].map((i) => feet(i).length), [1, 1]);
+  await quiet();
+});
+
+both("a caption that quotes a line, a list of key papers, and a label or title with the words of a web page's line are the person's", async () => {
+  LIBRARY.W1 = { id: "W1", type: "webpage", title: "What is adsorption?", URL: "https://example.org/a" };
+  LIBRARY.W2 = { id: "W2", type: "webpage", title: "How does activated carbon take all those dyes out of water?", URL: "https://example.org/b" };
+  await titles([0, ["P1", "P2"]], [1, ["W1", "W2"]]);
+  const [one, two] = feet(0)[0].string.split("\n");
+  const add = (i, text, type = "TextBox") => { const s = new Shape(doc, doc.slides[i], text, { top: 300, width: 700, height: 60, type }); doc.slides[i].shapes.push(s); return s; };
+  const theirs = [add(2, `Figure from: ${one}`), add(2, `Key papers\r${one}\r${two}`), add(3, "What is adsorption?"), add(3, "What is adsorption? An introduction", "Placeholder"),
+    add(3, "How does activated carbon take all those dyes out of water?", "Placeholder")];
+  const had = theirs.map((s) => s.string);
+  await session.refresh();
+  open(2);
+  await session.insert(["P5"]);
+  open(3);
+  await session.insert(["P6"]);
+  assert.deepEqual(theirs.map((s) => s.string), had);
+  assert.deepEqual(theirs.map((s) => s.tags.size), [0, 0, 0, 0, 0]);
+  assert.deepEqual([2, 3].map((i) => feet(i).map((f) => f.string.split("\n").length)), [[1], [1]]);
+  await quiet();
+});
+
+test("a line moved to another slide while the person types there: left alone, and still cited at the next Update", async () => {
+  const had = LIBRARY.P2;
+  LIBRARY.P2 = { ...had, title: `${had.title}, and a good deal more about dyes, carbon and what a pore can hold of them in the end` };
+  try {
+    for (const web of [false, true]) for (const own of [false, true]) for (let k = 6; k < 21; k++) {
+      setup({ web });
+      await titles([0, ["P1", "P2"]], ...(own ? [[2, ["P3"]]] : []));
+      if (own) feet(2)[0].width = 600;
+      await session.refresh();
+      const text = feet(0)[0].string.split("\n")[1];
+      feet(0)[0].edit(`\r${text}`, "");
+      const box = own ? feet(2)[0] : new Shape(doc, doc.slides[2], "", { top: 480, width: 700 });
+      if (!own) doc.slides[2].shapes.push(box);
+      box.text.replace(box.text.chars.length, 0, `${own ? "\r" : ""}${text}`);
+      const at = doc.syncs + k;
+      doc.onSync = (n) => { if (n === at) box.text.replace(box.text.chars.length, 0, " (adapted)"); };
+      await session.refresh();
+      doc.onSync = null;
+      await session.refresh();
+      assert.match(box.tags.get("FLOR_SOURCES") || "", /P2/, `${web ? "web" : "desktop"}, ${own ? "in a box that was there" : "a box of its own"}, round trip ${k}`);
+    }
+  } finally { LIBRARY.P2 = had; }
+});
+
+test("the texts can't be read once, right when a box has lost its tag: the next Update knows it", async () => {
+  for (let k = 1; k < 12; k++) {
+    setup({ web: true });
+    await titles([0, ["P1", "P2"]], [1, ["P3"]]);
+    feet(0)[0].copy(doc.slides[2]).tags.clear();
+    doc.slides[0].shapes.splice(1, 1);
+    doc.failAt = doc.syncs + k;
+    await session.refresh().catch(() => {});
+    doc.failAt = 0;
+    await session.refresh();
+    assert.deepEqual(cited(), ["P1", "P2", "P3"], `round trip ${k}`);
+  }
+});
+
+// ------------------------------------------------------------------ what is told, and what a stop leaves
+test("an Update that stops tells what it had overwritten and taken out by then, or the next one does", async () => {
+  for (const web of [false, true]) for (let k = 1; k < 34; k++) {
+    setup({ web });
+    await titles([0, ["P1"]], [1, ["P2"]]);
+    feet(0)[0].edit("Sorption", "Sorption (Fig. 3 is wrong!)");
+    feet(1)[0].text.replace(0, feet(1)[0].string.length, "Own photo");
+    doc.failAt = doc.syncs + k;
+    const first = await session.refresh().then(say, (e) => (e.lines || []).map((l) => l.text).join("\n"));
+    doc.failAt = 0;
+    const all = `${first}\n${say(await session.refresh())}`;
+    assert.match(all, /Fig\. 3 is wrong/, `${web ? "web" : "desktop"}, round trip ${k}`);
+    assert.match(all, /Carra and Lee 2002/, `${web ? "web" : "desktop"}, round trip ${k}`);
+  }
+});
+
+both("a paper that doesn't go in after three tries: what was found on other slides is told, once, and the lists don't have it", async () => {
+  await titles([0, ["P1"]], [1, ["P2", "P3"]]);
+  await session.addReferences();
+  const [f] = feet(1);
+  const at = f.text.toString().indexOf("\r");
+  f.text.replace(at, f.text.chars.length - at, "");
+  const { text } = feet(0)[0];
+  open(0);
+  doc.onSync = () => text.replace(text.chars.length, 0, "x");
+  await assert.rejects(session.insert(["P9"]), (err) => {
+    assert.match(err.message, /isn't cited\. Insert it again/);
+    assert.equal(err.lines.filter((l) => /the line of Dolea and Lee 2003 isn't at the foot any more/.test(l.text)).length, 1);
+    return true;
+  });
+  doc.onSync = null;
+  assert.equal(entries(4).length, 2);
+});
+
+test("a marker that stays because its paper isn't in the file is told once, however often the paper to insert is tried", async () => {
+  for (let k = 1; k < 25; k++) {
+    setup({});
+    await mark(0, ["P1"]);
+    await mark(1, ["P2"]);
+    forget("P2");
+    session.connect(null);
+    await session.changeStyle("slide-titles");
+    doc.tags.set("FLOR_ITEMS", JSON.stringify({ ...items(), P9: LIBRARY.P9 }));
+    open(0);
+    const { text } = feet(0)[0];
+    const at = doc.syncs + k;
+    doc.onSync = (n) => { if (n === at) text.replace(text.chars.length, 0, "x"); };
+    const { repairs } = await session.insert(["P9"]);
+    doc.onSync = null;
+    assert.equal(repairs.filter((l) => /\[2\] stays in the text/.test(l.text)).length, 1, `round trip ${k}`);
+  }
+});
+
+both("words typed into a marker that has to wait for its paper: told when it goes in the end", async () => {
+  await mark(0, ["P1"]);
+  await mark(1, ["P2"]);
+  doc.slides[0].shapes[0].edit("[1]", "[1, but see Fig. 3]");
+  doc.slides[1].shapes[0].edit("[2]", "typed over it");
+  forget("P1", "P2");
+  session.connect(null);
+  const first = say(await session.changeStyle("slide-titles"));
+  assert.match(first, /\[1, but see Fig\. 3\] and \[\?\] stay in the text/);
+  await session.refresh();                                   // the tag still knows what the marker said
+  session.connect("http://127.0.0.1");
+  const r = await session.refresh();
+  assert.equal(doc.slides[0].shapes[0].string, "Slide 0 says this.");
+  assert.match(say(r), /“\[1, but see Fig\. 3\]” went out of the text together with its citation/);
+});
+
+test("a PowerPoint without links, and an Update that stops: a marker's new text and what is noted of it go in together", async () => {
+  for (const version of [9, 10]) for (let k = 1; k < 30; k++) {
+    setup({ version });
+    await mark(0, ["P1"]);
+    await mark(1, ["P2"]);
+    doc.failAt = doc.syncs + k;
+    await session.changeStyle("apa").catch(() => {});
+    doc.failAt = 0;
+    await session.changeStyle("apa");
+    assert.deepEqual(cited(), ["P1", "P2"], `1.${version}, round trip ${k}`);
+  }
+});
+
+test("a long citation with names in a box that lost its tags isn't written a second time", async () => {
+  setup({ web: true });
+  await mark(0, range(11, 18));
+  await session.changeStyle("apa");
+  const box = doc.slides[0].shapes[0];
+  const had = box.string;
+  assert.ok(had.length > 150);
+  const pasted = box.copy(doc.slides[1]);
+  pasted.tags.clear();
+  doc.slides[0].shapes.splice(0, 1);
+  const r = await session.refresh();
+  assert.equal(pasted.string, had);
+  assert.deepEqual(r.repairs, []);
+});
+
+// ------------------------------------------------------------------ lists of several talks
+both("a talk that was copied, and then a slide put between the pages of its list: still one list", async () => {
+  await mark(0, range(1, 34));
+  await mark(1, ["P60", "P1"]);
+  await session.addReferences();
+  assert.equal(lists().length, 2);
+  doc.slides.forEach((s, i) => { s.id = `${700 + i}#${i}`; });          // in another file: new IDs, the same tags
+  open(0);
+  await session.refresh();
+  const [s] = doc.slides.splice(1, 1);
+  doc.slides.splice(4, 0, s);
+  const r = await session.refresh();
+  assert.equal(s.shapes[0].string, "Slide 1 says this [1, 35].");
+  assert.equal(r.status.text, "35 references on 2 slides.");
+  await quiet();
+});
+
+test("a PowerPoint that can't move slides: the last list doesn't go on behind slides whose papers have no list yet", async () => {
+  setup({ version: 7 }, 2);
+  await mark(0, ["P1"]);
+  await session.addReferences();
+  ["A", "B"].forEach((x) => doc.addSlide(`Slide ${x} says this.`));
+  await mark(3, range(10, 30));
+  open(4);
+  await session.addReferences();
+  const c = doc.addSlide("Slide C says this.");
+  await mark(6, range(50, 80));
+  const had = c.shapes[0].string;
+  await mark(4, range(31, 48));
+  assert.equal(c.shapes[0].string, had);
+  assert.equal(lists().length, 2);
+  await quiet();
+});
+
+test("two talks from before each had a list of its own: said once, also when a paper is inserted", async () => {
+  const two = async (isNext) => {
+    setup({});
+    await mark(0, ["P1", "P2"]);
+    await mark(2, ["P3"]);
+    await session.addReferences();
+    const [list] = doc.slides.splice(4, 1);                  // as 0.8.0 left two decks in one: the whole list on both slides
+    doc.slides.splice(isNext ? 3 : 1, 0, list);
+    doc.duplicate(isNext ? 3 : 1);
+    if (!isNext) doc.slides.push(...doc.slides.splice(2, 1));
+    doc.tags.delete("FLOR_TALKS");
+    return doc.slides.length;
+  };
+  await two(false);
+  let r = await session.refresh();
+  assert.match(r.status.text, /Each References slide has only the papers of its own talk now, and the numbers start at 1 in each\./);
+  assert.ok(r.status.problem);
+  assert.deepEqual(lists().map((i) => entries(i).length), [2, 1]);
+  assert.equal((await quiet()).status.problem, false);
+  await two(true);
+  r = await mark(0, ["P5"]);
+  assert.equal(r.repairs.filter((l) => l.problem && /Slide 5: nothing is left for the References list there.*You can delete that list, or the slide if nothing else is on it/.test(l.text)).length, 1);
+  assert.deepEqual((await session.refresh()).repairs, []);
+  setup({});                                                 // two talks that cite the same papers, made now: nothing to say
+  await mark(0, ["P1"]);
+  await mark(1, ["P2"]);
+  await session.addReferences();
+  ["A", "B"].forEach((x) => doc.addSlide(`Slide ${x} says this.`));
+  await mark(5, ["P1"]);
+  await mark(6, ["P2"]);
+  await session.addReferences();
+  assert.equal(listBox(4).string, listBox(7).string);
+  doc.slides[6].shapes[0].edit(" [2]", "");
+  r = await session.refresh();
+  assert.deepEqual(lists().map((i) => entries(i).length), [2, 1]);
+  assert.doesNotMatch(r.status.text, /its own talk now/);
+});
+
+test("the web, with several slides selected: an Update comes back to the open one, and the cursor stands behind a new citation", async () => {
+  setup({ web: true });
+  await mark(0, ["P1"]);
+  await mark(2, ["P2"]);
+  await session.addReferences();
+  open(1);
+  doc.at(doc.slides[1].shapes[0], "this");
+  doc.selection = [doc.slides[0].id, doc.slides[1].id];
+  doc.selected = null;
+  await session.insert(["P3"]);
+  assert.equal(doc.open, doc.slides[1].id);
+  assert.equal(doc.selected && doc.selected.start, "Slide 1 says this [2]".length);
+  doc.selection = [doc.slides[0].id, doc.slides[1].id];
+  LIBRARY.P1.title += "!";
+  doc.slides[2].shapes[0].edit("[3]", "");
+  await session.refresh();
+  assert.equal(doc.open, doc.slides[1].id);
+  LIBRARY.P1.title = LIBRARY.P1.title.slice(0, -1);
+});

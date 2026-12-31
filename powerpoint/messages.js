@@ -5,6 +5,10 @@ import { shortName } from "../shared/cite.js?v=0.8.0";
 const count = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 const list = (names, word) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} ${word} ${names[names.length - 1]}`);
 
+// For a list, or `n` of them, that nothing is left for.
+const noneLeft = (n) => "nothing is left for the References list there, because the one before it has all papers of the talk. You can delete " +
+  `${n === 1 ? "that list, or the slide if nothing else is on it" : "those lists, or the slides if nothing else is on them"}.`;
+
 const slides = (numbers) => `${numbers.length === 1 ? "Slide" : "Slides"} ${list(numbers.map(String), "and")}`;
 
 // One line per thing Refresh found changed by hand. `problem`: the person has something to check.
@@ -13,6 +17,7 @@ export function repairLines({ repairs = [], gone = [], cited = [] }, items) {
   const names = (ids, word = "and") => list([...new Set(ids.map(name))], word);
   const lines = repairs.filter((r) => !["moved", "stays"].includes(r.kind)).map((r) => {
     const say = (text, problem = false) => ({ text: `Slide ${r.slide}: ${text}`, problem });
+    if (r.kind === "empty") return say(noneLeft(1), true);
     if (r.kind === "dropped" && r.foot) {
       return r.ids.every((id) => cited.includes(id)) ? say(`the line of ${names(r.ids)} isn't at the foot any more. It's still cited elsewhere in the presentation.`)
         : say(`the line of ${names(r.ids)} isn't at the foot any more, so that citation was taken out. To put it back, insert it again.`, true);
@@ -57,10 +62,7 @@ export function newsLines({ unlisted = null, strange = [], empty = [], removed =
     lines.push(`${where} after the last References slide, so ${n === 1 ? "the reference" : `the ${n} references`} there ${n === 1 ? "is" : "are"} in no list. ` +
       `To give ${n === 1 ? "it" : "them"} a list, click the last slide of that talk, then Add References Slide.`);
   }
-  if (empty.length) {
-    lines.push(`${slides(empty)}: nothing is left for the References list there, because the one before it has all papers of the talk. You can delete ` +
-      `${empty.length === 1 ? "that slide" : "those slides"}.`);
-  }
+  if (empty.length) lines.push(`${slides(empty)}: ${noneLeft(empty.length)}`);
   if (removed) {
     lines.push(`A reference list is shorter now, so ${removed === 1 ? "a slide that only had the end of it was" : `${removed} slides that only had the end of it were`} deleted.`);
   }
@@ -81,9 +83,12 @@ export function statusLine(r) {
   if (r.isFull) {
     parts.push("A reference list is too long for its slide, and PowerPoint didn't open a new one for the rest. Click Update Citations and References again.");
   }
+  if (r.isSplit) {
+    parts.push(`Each References slide has only the papers of its own talk now${r.numbered ? ", and the numbers start at 1 in each" : ""}.`);
+  }
   if (r.missing.length) {
     parts.push(`${count(r.missing.length, "cited reference isn't", "cited references aren't")} stored in this file. ` +
       "Start Florilegium, then click Update Citations and References.");
   }
-  return { text: parts.join(" "), problem: r.changedMeanwhile.length > 0 || r.isFull || r.missing.length > 0 };
+  return { text: parts.join(" "), problem: r.changedMeanwhile.length > 0 || r.isFull || Boolean(r.isSplit) || r.missing.length > 0 };
 }

@@ -232,6 +232,9 @@ export function readFoot(text, lines = [], elsewhere = []) {
 // The papers a box cites, in the order of its lines.
 export const footIds = ({ rows }) => [...new Set(rows.flatMap((r) => r.parts.filter((p) => p.id).map((p) => p.id)))];
 
+// Its lines, as they were before anybody changed them.
+export const footLines = ({ rows }) => rows.flatMap((r) => r.parts.filter((p) => p.id).map(({ id, text }) => ({ id, text })));
+
 // What Refresh writes in a box. `read`: from readFoot; `add`: papers to cite as well; `entry(id, own)`: the pieces of
 // (rich.js) a paper's line, null where its data is missing (its line stays as it is then), `own`: the person's words that
 // share the line, or null where it shares it with other papers, so there is no use in making it fit. `said(id)`: what stands

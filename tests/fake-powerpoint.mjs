@@ -7,6 +7,8 @@
 //
 // `doc` is the presentation itself, for the tests to look at and to edit "by hand".
 
+import { lineCount } from "../shared/fit.js";
+
 const LOOK = ["italic", "bold", "subscript", "superscript"];
 
 export class Text {
@@ -64,14 +66,18 @@ export class Shape {
     this.text = text === null ? null : new Text(text, doc.newline);
     this.fit();
   }
-  // "Resize shape to fit text", for a document made with `grows`: the box keeps its top and is as high as its lines (each
-  // paragraph counts as one).
+  // "Resize shape to fit text", for a document made with `grows`: the box keeps its top and is as high as its lines. For one
+  // box: `auto`: another setting than the others have, `dense`: closer lines, or columns.
   fit() {
-    if (!this.doc.grows || !this.text) return;
-    let high = 7.2;
-    let line = 0;
-    for (const c of this.text.chars) { line = Math.max(line, (c.size || 18) * 1.2); if (/[\r\n\v]/.test(c.c)) { high += line; line = 0; } }
-    this.height = high + line;
+    if (!this.doc.grows || !this.text || this.auto) return;
+    const { chars } = this.text;
+    const paragraphs = [[]];
+    for (const c of chars) { paragraphs[paragraphs.length - 1].push(c); if (/[\r\n\v]/.test(c.c)) paragraphs.push([]); }
+    const high = paragraphs.reduce((sum, p) => {
+      const size = Math.max(...(p.length ? p : chars.slice(-1)).map((c) => c.size || 18), chars.length ? 0 : 18);
+      return sum + lineCount(p.map((c) => c.c).join("").replace(/[\r\n\v]/, ""), this.width - 14.4, { size, font: this.doc.font }) * size * 1.2;
+    }, 7.2);
+    this.height = high / (this.dense || 1);
   }
   get string() { return this.text.toString().replace(/\r\n|[\r\v]/g, "\n"); }
   copy(slide) {                                             // as copy and paste, or Duplicate, does
@@ -161,7 +167,7 @@ export class Doc {
           getSelectedDataAsync: (_type, cb) => done(cb, ""),
           goToByIdAsync: (n, _type, cb) => {
             if (doc.stuck) { cb({ status: "failed", error: new Error("not there") }); return; }
-            doc.opened.push(doc.slides[n - 1].id); doc.open = doc.slides[n - 1].id; done(cb);
+            doc.opened.push(doc.slides[n - 1].id); doc.open = doc.slides[n - 1].id; doc.selection = null; done(cb);
           },
           setSelectedDataAsync: (text, _options, cb) => {
             doc.cursor.shape.text.replace(doc.cursor.pos, 0, text);
@@ -331,7 +337,7 @@ class Range extends Proxy_ {
 class Frame extends Proxy_ {
   constructor(context, shape, exists = null) {
     super(context, { hasText: () => Boolean(shape().text.toString()),
-      autoSizeSetting: () => (context.doc.grows ? "AutoSizeShapeToFitText" : "AutoSizeNone") }, exists);
+      autoSizeSetting: () => shape().auto || (context.doc.grows ? "AutoSizeShapeToFitText" : "AutoSizeNone") }, exists);
     this.shape = shape;
     this.textRange = new Range(context, () => {
       const s = shape();
@@ -351,6 +357,7 @@ class ShapeProxy extends Proxy_ {
     this.textFrame = new Frame(context, shape);
   }
   write(name, value) {
+    if (name === "height" && value < 0) throw new Error("InvalidArgument: a height below 0");         // as Microsoft's page on Shape says
     this.shape()[name] = value;
     if (name !== "name") this.context.doc.changed(this.shape(), "place");
   }

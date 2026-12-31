@@ -17,10 +17,10 @@ import { TAGS, parseClusters, markerText, referenceLines, linkFor, sameText } fr
 import { NEW_MARKER, matchBox, planDeck, boxWork, placeForNew, parseTexts } from "../shared/markers.js?v=0.8.0";
 import { itemForDocument, itemsForDocument } from "../shared/private.js?v=0.8.0";
 import { flatten, placeRuns, signature } from "../shared/rich.js?v=0.8.0";
-import { SOURCES, LINES, footTag, parseFoot, readFoot, writeFoot, footIds } from "../shared/foot.js?v=0.8.0";
+import { SOURCES, LINES, footTag, parseFoot, readFoot, writeFoot, footIds, footLines } from "../shared/foot.js?v=0.8.0";
 import { talksOf, talkAt, numbersOf } from "../shared/talks.js?v=0.8.0";
 import { lineCount } from "../shared/fit.js?v=0.8.0";
-import { GONE, LINE, footEntries, footPlace, listPapers, listPages, listText, roomIn } from "./slide-styles.js?v=0.8.0";
+import { GONE, LINE, footEntries, footPlace, listHeight, listPapers, listPages, listText, roomIn } from "./slide-styles.js?v=0.8.0";
 
 /* global Office, PowerPoint */
 
@@ -136,7 +136,7 @@ export async function insertCitation(ids, { items = {}, links = false } = {}) {
   return PowerPoint.run(async (context) => {
     const { shape, all } = await selectedBox(context);
     shape.tags.load("items/key,items/value");
-    const slide = await openSlideId(context);
+    const slide = await openSlideId(context, true);
     const box = { ...stored(shape), text: all.text, links: null };
     if (has("1.10")) {
       try { [box.links] = await readLinks(context, [{ range: all, tagged: true }]); } catch { box.links = null; }
@@ -209,7 +209,7 @@ async function slideSize(context) {
     if (ps.slideWidth > 0 && ps.slideHeight > 0) return { width: ps.slideWidth, height: ps.slideHeight };
   } catch { /* older PowerPoint */ }
   // The usual size that is nearest to what stands on the slide master: its margins are the same left and right, and the date
-  // and the slide's number end 2% above the lower edge.
+  // and the slide's number end 2% above the lower edge. `isGuess`: it is like none of them, so no list is cut to fit the slide.
   const [usual, ...others] = [[960, 540], [720, 540], [720, 405], [720, 450]].map(([width, height]) => ({ width, height }));
   try {
     const { shapes } = context.presentation.slideMasters.getItemAt(0);
@@ -220,7 +220,8 @@ async function slideSize(context) {
     const across = Math.min(...all.map((s) => s.left)) + Math.max(...all.map((s) => s.left + s.width));
     const down = Math.max(...all.map((s) => s.top + s.height)) / 0.98;
     const off = (s) => Math.abs(s.width - across) + Math.abs(s.height - down);
-    return others.reduce((best, s) => (off(s) < off(best) ? s : best), usual);
+    const near = others.reduce((best, s) => (off(s) < off(best) ? s : best), usual);
+    return { ...near, isGuess: off(near) > 40 };
   } catch { return usual; }
 }
 
@@ -330,6 +331,7 @@ async function collect(context, atFoot = false) {
       texts.forEach((r) => { r.range = r.frame.textRange; r.range.load("text"); if (atFoot) r.font = fontOf(r.range); });
       await read(recs.filter((r) => r.range && !r.foot && !r.list && !r.sources));
     } catch {
+      recs.unread = true;
       other.forEach((r) => { delete r.range; });
       try { await read(recs.filter((r) => r.tagged)); } catch { recs.forEach((r) => { delete r.links; }); }
     }
@@ -396,7 +398,8 @@ async function applyLooks(context, jobs) {
         font.size = z.size;
       });
       await context.sync();
-    } catch { /* all lines in one size, then */ }
+      j.sized = "s";
+    } catch { if (j.again) j.sized = "s"; }                  // all lines in one size, then; the next Refresh tries it once more
   }
   try {
     const wrong = await wrongLooks(context, jobs);
@@ -404,9 +407,9 @@ async function applyLooks(context, jobs) {
     [false, true].forEach((on) => wrong.filter((w) => w.on === on).forEach((w) => { w.font[w.look] = on; }));
     if (wrong.length) await context.sync();
     const still = wrong.length ? new Set((await wrongLooks(context, jobs)).map((w) => w.job)) : new Set();
-    // "?" marks a try that reads back wrong. After two of those the box is left alone until its text changes, so a
-    // PowerPoint that can't do it, or can't tell, isn't asked on every Refresh.
-    jobs.forEach((j) => j.shape.tags.add(TAGS.FORMAT, signature(j.runs) + (still.has(j) ? (j.tried ? "??" : "?") : "")));
+    // "s": the sizes are done. "?" marks a try that reads back wrong. After two of those the box is left alone until its text
+    // changes, so a PowerPoint that can't do it, or can't tell, isn't asked on every Refresh.
+    jobs.forEach((j) => j.shape.tags.add(TAGS.FORMAT, signature(j.runs) + (j.sized || "") + (still.has(j) ? (j.tried ? "??" : "?") : "")));
   } catch { /* the words are right; only their look isn't */ }
 }
 
@@ -423,12 +426,14 @@ function onTheWeb() {
 }
 
 // null: none, or several are selected and nobody can tell which one is open: the first by Microsoft's description, but the
-// last on the web (office-js #3618).
-async function openSlideId(context) {
+// last on the web (office-js #3618). `likely`: the last one will do there, because nothing is written on the strength of it.
+async function openSlideId(context, likely = false) {
   const sel = context.presentation.getSelectedSlides();
   sel.load("items/id");
   await context.sync();
-  return sel.items.length === 1 || (sel.items.length && !onTheWeb()) ? sel.items[0].id : null;
+  const ids = sel.items.map((s) => s.id);
+  if (ids.length > 1 && onTheWeb()) return likely ? ids[ids.length - 1] : null;
+  return ids.length ? ids[0] : null;
 }
 
 // In a run of its own, and not waited for longer than `timing.answer`: in some builds of PowerPoint for the web (December 2026,
@@ -474,9 +479,12 @@ async function openSlide(context, id) {
 //                  its citations; `add`: IDs to cite on the slide with the ID `on`, or on the open one
 export async function refresh({ items, footerEntries, listEntries, numeric, links = true, authorYear = null, fill = null,
   slideStyle = null, add = [], on = null }) {
+  const repairs = [];                                        // goes with an error too: what was changed by then has to be told
   return PowerPoint.run(async (context) => {
     const cited = context.presentation.tags.getItemOrNullObject(TAGS.CITED);
     cited.load("value");
+    const parted = context.presentation.tags.getItemOrNullObject(TAGS.TALKS);
+    parted.load("value");
     const carried = context.presentation.tags.getItemOrNullObject(TAGS.ITEMS);
     carried.load("value");
     let deck = await collect(context, Boolean(slideStyle));
@@ -519,7 +527,7 @@ export async function refresh({ items, footerEntries, listEntries, numeric, link
     const short = lists.filter((l) => l.lacks);
     let isFull = false;                                      // a list goes on, and PowerPoint gave it no slide
     if (short.length) {
-      if (web) start = await openSlideId(context);
+      if (web) start = await openSlideId(context, true);
       try {
         for (const l of short.reverse()) {                   // the last talk first, so the others keep their places
           for (let n = 0; n < l.lacks; n++) {
@@ -559,8 +567,12 @@ export async function refresh({ items, footerEntries, listEntries, numeric, link
       if (repairs.length) need(b.slide).repairs.push(...repairs);
     });
     const looksToCheck = [];
-    const check = (rec, runs) => {
-      const [was, now] = [rec.raw[TAGS.FORMAT], signature(runs)];
+    const check = (rec, runs, sizes = []) => {
+      const [was, now] = [rec.raw[TAGS.FORMAT], signature(runs) + (sizes.length ? "s" : "")];
+      if (sizes.length && ![now, now + "?", now + "??"].includes(was)) {       // PowerPoint stopped before the sizes were set
+        need(rec.slide).looks.push({ shape: rec.shape, range: rec.range, runs, sizes, again: (was || "").startsWith(signature(runs)) });
+        return;
+      }
       if (was === now + "??") return;
       looksToCheck.push({ slide: rec.slide, shape: rec.shape, range: rec.range, runs, only: was === now, tried: was === now + "?" });
     };
@@ -583,6 +595,11 @@ export async function refresh({ items, footerEntries, listEntries, numeric, link
       const goes = (ids) => ids.every((id) => items[id]);
       boxes.forEach((b, i) => {
         const w = boxWork(b, found[i], (ids) => (goes(ids) ? "" : null), null);
+        // One that stays keeps what the tag says of it, or nobody could tell later that the person has typed into it.
+        w.after.forEach((c, n) => {
+          const m = found[i].marks[n];
+          if (m.state === "edited" && m.k !== null && !goes(m.ids)) c.text = b.texts[m.k] || c.text;
+        });
         const texts = w.texts.map((e) => (/[ \u00A0]/.test(b.text[e.index - 1] || "") ? { ...e, index: e.index - 1, length: e.length + 1 }
           : !e.index && b.text[e.length] === " " && !w.texts.some((o) => o.index === e.length + 1) ? { ...e, length: e.length + 1 } : e));
         const [gone, stays] = [true, false].map((yes) => found[i].marks.filter((m) => goes(m.ids) === yes));
@@ -595,7 +612,7 @@ export async function refresh({ items, footerEntries, listEntries, numeric, link
         // What the person had typed into a marker goes with it: they have to know.
         const typed = w.repairs.filter((r) => r.kind === "restored" && !r.now && /\p{L}/u.test(r.was)).map((r) => ({ ...r, kind: "went" }));
         need(b.slide).repairs.push(...foundIn(b, found[i], w, [...(ids.length ? [{ kind: "moved", ids }] : []), ...typed,
-          ...stays.map((m) => ({ kind: "stays", ids: m.ids, was: b.text.substr(m.index, m.length) }))]));
+          ...stays.map((m) => ({ kind: "stays", ids: m.ids, was: b.text.substr(m.index, m.length) || NEW_MARKER }))]));
         put(b.slide, ids);
       });
       const firsts = new Map();
@@ -637,9 +654,19 @@ export async function refresh({ items, footerEntries, listEntries, numeric, link
       Object.assign(need(i), { oldFooters: old, footer: { ...footer, count: entries.length } });
     });
     const empty = [];                                        // slides with a second list, for which nothing is left
+    let isSplit = false;                                     // from before 0.9.0, when every References slide had all papers
     for (const l of lists) {
       l.boxes.forEach(({ rec: x, page, sizes: had, body }) => {
-        if (!page.length && x.slide !== l.first.slide) empty.push(x.slide);
+        const entries = x.range.text.trim().split(/[\r\n\v]+/).length - 1;
+        if (!page.length && x.slide !== l.first.slide) {
+          if (entries) need(x.slide).repairs.push({ kind: "empty", slide: x.slide + 1, ids: [] }); else empty.push(x.slide);
+        }
+        if (parted.isNullObject && !slideStyle && page.length < entries && lists.some((o) => o !== l && o.boxes.some((b) => sameText(b.rec.range.text, x.range.text)))) {
+          isSplit = true;
+        }
+        // A talk that was copied: its list's further slides belong to the first one also when something comes in between.
+        const key = deck.keys[l.first.slide];
+        if (deck.more.includes(x.slide) && deck.keys[x.slide] !== key) slides.items[x.slide].tags.add(TAGS.REFSLIDE, `2:${key}`);
         const t = listText(page, { size: body, gap: look.gap }, options);
         const [move, text] = [HEADING.length + 1, t.text ? `${HEADING}\n${t.text}` : HEADING];
         const runs = t.runs.map((r) => ({ ...r, start: r.start + move }));       // the heading has its own look, once
@@ -647,7 +674,7 @@ export async function refresh({ items, footerEntries, listEntries, numeric, link
         const heading = headingLook(x.raw[TAGS.REFLIST], had);
         if (!sameText(x.range.text, text)) need(x.slide).lists.push({ ...x, text, runs, sizes: small, heading, size: had });
         else if (heading) need(x.slide).looks.push({ shape: x.shape, range: x.range, runs, sizes: small, heading });
-        else check(x, runs);
+        else check(x, runs, small);
       });
     }
     try {
@@ -657,17 +684,14 @@ export async function refresh({ items, footerEntries, listEntries, numeric, link
     // One slide at a time; the open one first, so often no other has to be opened. A slide that only has something to
     // report isn't opened.
     const writes = (i) => { const w = work.get(i); return w.boxes.length || w.feet.length || w.footer || w.lists.length || w.looks.length || w.plain.length; };
-    if (web && !start && [...work.keys()].some(writes)) start = await openSlideId(context);
+    if (web && !start && [...work.keys()].some(writes)) start = await openSlideId(context, true);
     const isStart = (i) => (slides.items[i].id === start ? 0 : 1);
     let linked = 0;
     const changedMeanwhile = [];
-    const repairs = [];
     for (const i of [...work.keys()].sort((x, y) => isStart(x) - isStart(y) || x - y)) {
       const w = work.get(i);
       if (!writes(i)) { repairs.push(...w.repairs); continue; }
-      if (web) {
-        try { await openSlide(context, slides.items[i].id); } catch (err) { throw Object.assign(err, { repairs }); }
-      }
+      if (web) await openSlide(context, slides.items[i].id);
       const same = [...w.boxes.map((b) => [b.range, b.text]), ...w.looks.map((x) => [x.range, x.range.text]),
         ...w.feet.filter((f) => !f.fresh).map((f) => [f.range, f.was])];
       same.forEach(([range]) => range.load("text"));
@@ -675,6 +699,7 @@ export async function refresh({ items, footerEntries, listEntries, numeric, link
       await context.sync();
       if (same.some(([range, text]) => range.text !== text)) { changedMeanwhile.push(i + 1); continue; }
 
+      repairs.push(...w.repairs);
       // The lines at the foot come first: if PowerPoint stops in between, a paper stands there twice, and the next Refresh sees to it.
       const looks = w.looks.slice();
       looks.push(...await writeFeet(context, w.feet, slides.items[i], { slideStyle, items, options, size, said, lines }));
@@ -694,7 +719,6 @@ export async function refresh({ items, footerEntries, listEntries, numeric, link
       looks.forEach((x) => x.range.load("text"));
       await context.sync();
       await applyLooks(context, looks);
-      repairs.push(...w.repairs);
     }
     // Slides that a shorter list leaves behind, if nothing has come onto them in the meantime.
     const kept = [];
@@ -717,19 +741,21 @@ export async function refresh({ items, footerEntries, listEntries, numeric, link
     const gone = before.filter((id) => !order.includes(id) && !named.has(id));
     if (cited.isNullObject || before.length !== order.length || before.some((id) => !order.includes(id))) context.presentation.tags.add(TAGS.CITED, JSON.stringify(order));
     if (slideStyle) {
-      const all = new Map([...lines, ...changedMeanwhile.flatMap((n) => feet.filter((f) => f.slide === n - 1).flatMap((f) => f.lines))]
-        .map((l) => [JSON.stringify([l.id, l.text]), l]));
+      // Of a slide left alone what its boxes show and what their tags say; and what was there, if not every text box could be read.
+      const leftAlone = feet.filter((f) => changedMeanwhile.includes(f.slide + 1)).flatMap((f) => [...f.lines, ...footLines(f.read)]);
+      const all = new Map([...lines, ...leftAlone, ...(recs.unread ? deck.before : [])].map((l) => [JSON.stringify([l.id, l.text]), l]));
       const goal = footTag([...all.keys()].sort().map((k) => all.get(k)), "-");
       if (goal !== footTag(deck.before, "-")) context.presentation.tags.add(LINES, goal);
     }
+    if (lists.length > 1 && parted.isNullObject) context.presentation.tags.add(TAGS.TALKS, "1");
     await context.sync();
     return { references: order.length, slides: Object.keys(perSlide).length, missing: order.filter((id) => !items[id]),
       cited: order, linked, changedMeanwhile: changedMeanwhile.map(nowAt), hasList: lists.length > 0, lists: lists.length, numbered: !authorYear,
-      unlisted: lists.length > 1 ? unlisted(talks[talks.length - 1], perSlide, nowAt) : null, already, missed, gone, isFull,
+      unlisted: lists.length > 1 ? unlisted(talks[talks.length - 1], perSlide, nowAt) : null, already, missed, gone, isFull, isSplit,
       strange: [...new Set(deck.strange.filter((r) => r.ids.some((id) => !(perSlide[r.slide] || []).includes(id))).map((r) => nowAt(r.slide + 1)))],
       empty: [...empty, ...kept].sort((x, y) => x - y).map((i) => nowAt(i + 1)), removed: spare.length,
       repairs: repairs.map((r) => ({ ...r, slide: nowAt(r.slide) })).sort((x, y) => x.slide - y.slide) };
-  });
+  }).catch((err) => { throw Object.assign(err, { repairs }); });
 }
 
 // What is cited behind the last of several lists: {references, from, to} (slides from 1), or null.
@@ -778,22 +804,34 @@ function planCitations({ recs, boxes, feet, before }, cite) {
   const { add = [], at = -1 } = cite;
   const perSlide = {};
   // A line pasted where there was no box makes a text box without our tag, and PowerPoint for the web can lose the tag of a box
-  // that is cut and pasted (office-js #3784): known by its text, if it has nothing else in it. `before`: the line it was cut
-  // from may be gone.
+  // that is cut and pasted (office-js #3784): known by its text. `before`: the line it was cut from may be gone.
   const known = [...feet.flatMap((f) => f.lines), ...before];
   const words = (s) => s.replace(/\s+/g, " ").trim();
   const texts = [...new Set(known.map((l) => words(l.text)))];
-  recs.filter((r) => r.range && !r.sources && !r.list && !r.foot && !r.tagged).forEach((r) => {
+  const held = new Set(feet.flatMap((f) => f.lines).map((l) => words(l.text)));
+  const orphans = before.filter((l) => !held.has(words(l.text)));       // of boxes that are gone, tag and all
+  const shown = feet.filter((f) => !f.isNew).map((f) => words(f.range.text));
+  const isOwn = (part) => !part.id && /[\p{L}\p{N}]/u.test(part.own);
+  // Such a box can also be the person's own: a caption that quotes a line ("Figure from: …"), or a label with the same few words
+  // as a web page's line. It counts as one at the foot if a line in it is an orphan. With nothing but lines in it, it counts too;
+  // with words beside them, or very short, only if one of the lines isn't in the box it came from any more.
+  const isFoot = (text, { rows }) => {
+    const some = rows.flatMap((row) => row.parts.filter((p) => p.id));
+    if (!some.length || some.some((p) => orphans.some((l) => words(l.text) === words(p.text)))) return some.length > 0;
+    if (rows.some((row) => row.parts.some(isOwn) && !row.parts.some((p) => p.id))) return false;
+    const isPlain = !rows.some((row) => row.parts.some(isOwn)) && text.split(" ").length >= 8;
+    return isPlain || some.some((p) => !shown.some((t) => t.includes(words(p.was))));
+  };
+  recs.filter((r) => r.range && r.shape.type !== "Placeholder" && !r.sources && !r.list && !r.foot && !r.tagged).forEach((r) => {
     const own = words(r.range.text);
-    if (!texts.some((t) => own.includes(t))) return;
-    const { rows } = readFoot(r.range.text, [], known);
-    if (!rows.every((row) => row.parts.some((p) => p.id) || !row.parts.some((p) => p.own.trim())) || !footIds({ rows }).length) return;
-    Object.assign(r, { sources: true, isNew: true, lines: [] });
+    if (!texts.some((t) => own.includes(t)) || !isFoot(own, readFoot(r.range.text, [], known))) return;
+    Object.assign(r, { sources: true, isNew: true, lines: footLines(readFoot(r.range.text, orphans, known)) });
     feet.push(r);
   });
   const put = (slide, ids) => { if (ids.length) perSlide[slide] = [...new Set([...(perSlide[slide] || []), ...ids])]; };
   feet.forEach((f) => {
-    f.read = readFoot(f.range.text, f.lines, [...feet.filter((o) => o !== f).flatMap((o) => o.lines), ...(f.isNew ? before : [])]);
+    // `before` here too: a line can come from a box whose slide has gone since.
+    f.read = readFoot(f.range.text, f.lines, [...feet.filter((o) => o !== f).flatMap((o) => o.lines), ...before]);
     put(f.slide, footIds(f.read));
   });
   Object.keys(marked).forEach((s) => put(Number(s), marked[s]));       // markers from before the style was chosen
@@ -840,32 +878,47 @@ async function planLists(context, { slides, lists }, talks, { papersOf, look, si
     const inSize = new Map();                                // a slide's letters can be larger than those of the others
     const papersIn = (points) => { if (!inSize.has(points)) inSize.set(points, papersOf(t.ids, points)); return inSize.get(points); };
     const pages = [];
-    // A list that just fits on its one slide stays there.
-    const isOne = papersIn(body).length && listPages(papersIn(body), room(first, 6), look).length === 1;
+    // A list that just fits on its one slide stays there. So does one that the person has made fit there: closer lines, or columns,
+    // show only in how high its box is (`dense`: how many times as high it is by the reckoning here).
+    const head = looks(first).head * LINE;
+    const dense = () => {
+      if (had.shrinks) return Infinity;
+      const sizeOf = (t) => (!look.gap || /\S\s+\S/.test(t) ? body : t.trim() ? Math.round((look.small * body) / look.size) : look.gap);
+      const lines = first.range.text.split(/\r\n|[\r\n\v]/).slice(1).map((t) => ({ pieces: [{ t }], size: sizeOf(t) }));
+      return had.grows && lines.length ? (listHeight([{ lines }], { width: first.shape.width, font: had.font }, {}) + head) / first.shape.height : 1;
+    };
+    const { height: free, ...line } = room(first, 6);
+    const fitsIn = (times) => listPages(papersIn(body), { ...line, height: (free + head) * times - head }, look).length === 1;
+    const isOne = papersIn(body).length > 0 && (fitsIn(1) || (recs.length === 1 && fitsIn(Math.max(1, dense()))));
     for (let k = 0, done = 0; k < recs.length || done < t.ids.length; k++) {
       const [rec] = recs[k] || [];
       const rest = papersIn(rec ? looks(rec).body : body).slice(done);
       pages.push(isOne || !rest.length ? rest : listPages(rest, rec ? room(rec) : after, look)[0]);
       done += pages[k].length;
     }
-    // Without moveTo a slide can only be added at the end, where it goes on with the last list of the file. A box put low on its
-    // slide, or beside it, isn't one to go on from.
-    const can = (has("1.8") || last === Math.max(...lists.map((x) => x.slide))) && room(first).height >= 5 * body * LINE;
+    // Without moveTo a slide can only be added at the end, where it goes on with the last list of the file; not with papers cited in
+    // between, which have no list yet: they would come into this one. A box put low on its slide, or beside it, isn't one to go on from.
+    const isEnd = () => last === Math.max(...lists.map((x) => x.slide)) && (talks.length < 2 || talks[talks.length - 1].lists.length > 0);
+    const can = !size.isGuess && (has("1.8") || isEnd()) && room(first).height >= 5 * body * LINE;
     const lacks = can ? pages.length - recs.length : 0;
     if (pages.length > recs.length) pages.splice(recs.length - 1, Infinity, pages.slice(recs.length - 1).flat());
     return { first, last, lacks, boxes: recs.flatMap((xs, k) => xs.map((rec) => ({ rec, page: pages[k], sizes: looks(rec).had, body: looks(rec).body }))) };
   });
 }
 
-// What Refresh does to a slide style's box: see writeFoot. `was`: its text now; `more`: how many lines it gains.
+// What Refresh does to a slide style's box: see writeFoot. `was`: its text now. In points: `more`: how much higher the text gets,
+// `tall`: how high the box has to be then, `extra`: by how much the person's changes had made it higher or lower (below 0) before.
 function footWork(f, { slideStyle, items, add = [], options, said }) {
   const { style, foot } = slideStyle;
   const was = f.range.text;
   const look = { width: f.shape.width, size: f.font.size || style.foot.size, font: f.font.name || "" };
   const ids = [...new Set([...footIds(f.read), ...add])];
   const w = writeFoot(was, f.read, { add, entry: footEntries(ids, items, foot, look), scripts: options.scripts, said });
-  const high = (t) => (t ? t.split(/\r\n|[\r\n\v]/).reduce((n, l) => n + lineCount(l, roomIn(look.width), look), 0) : 0);
-  return { ...w, was, more: (high(w.text) - high(was)) * look.size * LINE };
+  const high = (t) => (t ? t.split(/\r\n|[\r\n\v]/).reduce((n, l) => n + lineCount(l, roomIn(look.width), look), 0) : 0) * look.size * LINE;
+  const twice = new Set();                                   // without empty rows, and the same line a second time
+  const rows = f.read.rows.map((r) => r.parts.map((p) => (p.id ? p.text : p.own)).join("")).filter((t) => t.trim() && !twice.has(t) && twice.add(t));
+  const left = high([...rows, ...f.read.dropped.map((d) => d.text)].join("\n"));
+  return { ...w, was, more: high(w.text) - high(was), tall: high(w.text) + 7.2, extra: was.trim() ? high(was) - left : 0 };
 }
 
 // How much of the smaller of two boxes lies on the other, 0 to 1.
@@ -915,11 +968,19 @@ async function writeFeet(context, feet, slide, { slideStyle, items, options, siz
     if (!w.was) w.range.font.size = w.font.size || slideStyle.style.foot.size;
     if (w.goal !== w.raw[SOURCES]) w.shape.tags.add(SOURCES, w.goal);
     await context.sync();
-    if (Math.abs(w.more) > 1) {                              // the lower edge stays, whether PowerPoint has fitted the box or not
+    // The lower edge stays, whether PowerPoint has fitted the box or not. In a box that fits its text, what the person typed (an
+    // Enter at the end) has moved it down: then it goes back, and never below the slide.
+    const edge = size.isGuess || top >= size.height ? Infinity : size.height;
+    const isTight = (points) => w.tall > points * 1.07 + 2;
+    if (Math.abs(w.more) > 1 || w.extra > 1 || isTight(height) || top + height > edge) {
+      const { textFrame } = w.shape;
       w.shape.load("top,height");
+      textFrame.load("autoSizeSetting");
       await context.sync();
-      const now = Math.abs(w.shape.height - height) < 1 ? height + w.more : w.shape.height;
-      const want = Math.max(0, top + height - now);
+      const isFitted = Math.abs(w.shape.height - height) >= 1;
+      const now = isFitted ? w.shape.height : isTight(height + w.more) ? w.tall : height + w.more;
+      const typed = isFitted || textFrame.autoSizeSetting === "AutoSizeShapeToFitText" ? Math.max(0, w.extra) : 0;
+      const want = Math.max(0, Math.min(top + height - typed, edge) - now);
       const isLow = Math.abs(w.shape.height - now) >= 1;
       if (Math.abs(w.shape.top - want) >= 1) { w.shape.top = want; await context.sync(); }       // one at a time: see office-js #6183
       if (isLow) { w.shape.height = now; await context.sync(); }
@@ -957,7 +1018,8 @@ async function listSizes(context, lists) {
   try {
     await context.sync();
     return parts.map(({ head, body, frame }) => ({ head: head && head.size, body: body && body.size, bold: Boolean(head && head.bold),
-      font: ((body || head) && (body || head).name) || "", grows: frame.autoSizeSetting === "AutoSizeShapeToFitText" }));
+      font: ((body || head) && (body || head).name) || "", grows: frame.autoSizeSetting === "AutoSizeShapeToFitText",
+      shrinks: frame.autoSizeSetting === "AutoSizeTextToFitShape" }));
   } catch { return lists.map(() => ({ head: null, body: null, bold: false })); }
 }
 
@@ -1008,7 +1070,16 @@ async function writeBoxes(context, boxes) {
       await context.sync();
     } catch { /* they stay linked */ }
   }
+  const writeTags = (b) => {                                 // what isn't there yet
+    const tags = tagValues(b.after, b.others);
+    for (const key of Object.keys(tags)) {
+      if ((b.raw[key] ?? null) === tags[key]) continue;
+      if (tags[key] === null) b.shape.tags.delete(key); else b.shape.tags.add(key, tags[key]);
+      b.raw[key] = tags[key] ?? undefined;
+    }
+  };
   for (const b of boxes) for (const e of b.texts) b.range.getSubstring(e.index, e.length).text = e.text;
+  boxes.forEach(writeTags);                                  // together with the texts, so no stop comes in between
   await context.sync();
 
   // Links: a click on a marker opens its paper. If one can't be set, numbering works anyway.
@@ -1022,14 +1093,8 @@ async function writeBoxes(context, boxes) {
     }
   } catch { /* no links there */ }
 
-  for (const b of boxes) {
-    const tags = tagValues(b.after, b.others);
-    for (const key of Object.keys(tags)) {
-      if ((b.raw[key] ?? null) === tags[key]) continue;
-      if (tags[key] === null) b.shape.tags.delete(key); else b.shape.tags.add(key, tags[key]);
-    }
-  }
-  return linked;                                             // the tags go with the next sync
+  boxes.forEach(writeTags);                                  // the addresses, with the next sync
+  return linked;
 }
 
 function addFooter(slide, footer, size) {

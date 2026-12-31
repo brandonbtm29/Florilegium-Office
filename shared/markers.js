@@ -30,10 +30,11 @@ export function sameAddress(a, b) {
   return cut(a) === cut(b);
 }
 
-// Is this what someone made of the marker `want`, such as "(Kim et al., 2020, p. 5)", or words of their own?
-function looksEdited(t, want) {
+// Is this what someone made of the marker `want`, such as "(Kim et al., 2020, p. 5)", or words of their own? `n`: how many papers
+// it cites, for a marker that nobody knows the text of.
+function looksEdited(t, want, n = 1) {
   if (/[\r\n\v]/.test(t)) return false;
-  if (!want) return bracketed(t) && t.length <= 120;
+  if (!want) return bracketed(t) && t.length <= 60 + 60 * n;
   if (t.length > want.length + 40) return false;
   if (bracketed(t)) return true;
   const mine = wordsIn(want);
@@ -183,7 +184,7 @@ export function matchBox({ text: raw, clusters = [], texts = [], others = [], ad
     if (want && l.text.includes(want)) Object.assign(m, { index: l.start + l.text.indexOf(want), length: want.length });
     else if (numbers.length) {
       Object.assign(m, { index: l.start + numbers[0].index, length: numbers[0].length, state: want ? "edited" : "ok" });
-    } else if (looksEdited(body, want)) Object.assign(m, { index: bodyAt, length: body.length, state: want ? "edited" : "ok" });
+    } else if (looksEdited(body, want, l.ids.length)) Object.assign(m, { index: bodyAt, length: body.length, state: want ? "edited" : "ok" });
     else {
       const end = bodyAt + body.length;
       const next = want ? [end, end + 1].find((i) => text.startsWith(want, i) && (i === end || /\s/.test(text[end]))) : undefined;
