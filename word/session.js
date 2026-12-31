@@ -3,10 +3,10 @@
 
 import {
   itemForDocument, newPrefs, parsePrefs, prefsProperties, randomId, styleAddress, styleName, unescapeXml,
-} from "./zotero.js?v=0.6.4";
-import { makeDocumentFormatter } from "./cite.js?v=0.6.4";
-import { applyEdit, citationOf, editModel, idsToFetch, planRefresh } from "./plan.js?v=0.6.4";
-import { parseMarker } from "./typed.js?v=0.6.4";
+} from "./zotero.js?v=0.6.5";
+import { makeDocumentFormatter } from "./cite.js?v=0.6.5";
+import { applyEdit, citationOf, editModel, idsToFetch, planRefresh } from "./plan.js?v=0.6.5";
+import { parseMarker } from "./typed.js?v=0.6.5";
 
 const US = "en-US";
 const some = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
@@ -215,8 +215,8 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {} }
     let seen;
     try { seen = await doc.readMarkers(); } catch (err) { return { seen: [], ready: [], left: [], items: {}, problem: doc.wordError(err) }; }
     const left = [];
-    const papers = seen.map((m) => parseMarker(m.text));
-    papers.forEach((p, i) => { if (!p) left.push({ text: seen[i].text, why: "a paper in it has no ID" }); });
+    const papers = seen.map((m) => (m.why ? null : parseMarker(m.text)));
+    papers.forEach((p, i) => { if (!p) left.push({ text: seen[i].text, why: seen[i].why || "a paper in it has no ID" }); });
     let items = {};
     if (papers.some(Boolean) && base) ({ items } = await fetchItems([...new Set(papers.flatMap((p) => (p || []).map((x) => x.id)))]));
     const ready = [];

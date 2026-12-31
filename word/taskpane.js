@@ -1,11 +1,11 @@
 // The pane in Word. What its buttons do is in session.js; this file shows it.
-import { findFlorilegium } from "../shared/connection.js?v=0.6.4";
-import { connectRibbon, goTo } from "../shared/ribbon.js?v=0.6.4";
-import { ADDIN_VERSION } from "../shared/version.js?v=0.6.4";
-import { library, describe as describeResult } from "../shared/library.js?v=0.6.4";
-import * as doc from "./document.js?v=0.6.4";
-import { LOCATORS } from "./plan.js?v=0.6.4";
-import { createSession, describe, endnoteLine } from "./session.js?v=0.6.4";
+import { findFlorilegium } from "../shared/connection.js?v=0.6.5";
+import { connectRibbon, goTo } from "../shared/ribbon.js?v=0.6.5";
+import { ADDIN_VERSION } from "../shared/version.js?v=0.6.5";
+import { library, describe as describeResult } from "../shared/library.js?v=0.6.5";
+import * as doc from "./document.js?v=0.6.5";
+import { LOCATORS } from "./plan.js?v=0.6.5";
+import { createSession, describe, endnoteLine } from "./session.js?v=0.6.5";
 
 /* global Office */
 
@@ -24,7 +24,7 @@ const answers = new Map();             // what the person decided about citation
 let localeText = null;
 async function usEnglish() {
   if (!localeText) {
-    const r = await fetch(new URL("../vendor/locales-en-US.xml?v=0.6.4", import.meta.url));
+    const r = await fetch(new URL("../vendor/locales-en-US.xml?v=0.6.5", import.meta.url));
     if (!r.ok) throw new Error(`Couldn't load the add-in's language file (HTTP ${r.status}).`);
     localeText = await r.text();
   }

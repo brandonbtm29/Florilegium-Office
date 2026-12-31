@@ -801,6 +801,51 @@ test("markers that can't be converted stay as text, with the reason", async () =
   assert.equal(word.text(), "A [[flor: Kim 2020 #RKMARKER00001]].\r");
 });
 
+// The letters of `part`, which stands in `text`, deleted with Track Changes (`gone`), or typed with it on (`came`).
+const track = (text, part, how) => {
+  const { nodes } = word.body;
+  const end = word.body.find(text) - (text.length - text.indexOf(part) - part.length);
+  nodes.slice(end - part.length + 1, end + 1).forEach((n) => { n[how] = true; });
+};
+
+test("letters of a marker deleted with Track Changes: Word goes on, and the marker waits until they are accepted", async () => {
+  useStyle("nature");
+  const text = "A [[flor: Kim 2020 #RKMARKER00001]] B [[flor: Lee 2021 #RKMARKER00002]] C [[flor: #RKMARKER00001]] D [[flor: Lee #RKMARKER00002]].";
+  word.paragraph(text);
+  track("[[flor: Kim 2020 #RKMARKER00001]]", "im", "gone");
+  track("[[flor: Lee 2021 #RKMARKER00002]]", "2021", "came");
+  track("[[flor: #RKMARKER00001]]", "[[flor: #RKMARKER00001]]", "gone");
+  const r = await session.refresh();
+  assert.equal(word.hung, "");
+  assert.equal(word.text(), "A [[flor: Kim 2020 #RKMARKER00001]] B 1 C [[flor: #RKMARKER00001]] D 1.\r");
+  assert.deepEqual(r.markers.left.map((m) => m.why), ["there are tracked changes in it. Accept or reject them first"]);
+  word.body.nodes = word.body.nodes.filter((n) => !n.gone);       // accepted
+  assert.deepEqual((await session.refresh()).markers, { done: 1, left: [] });
+  assert.equal(word.text(), "A 1 B 2 C  D 2.\r");
+});
+
+test("what a marker reaches to: the first ]] behind it in its paragraph, and nothing with a citation in it", async () => {
+  useStyle("nature");
+  word.paragraph(["A [[flor: Kim #RKMARKER00001] and [[flor: Lee #RKMARKER00002]] B [[flor: Kim ", zotero("ABCD2345", PAPERS.RA, "1"), " #RKMARKER00001]] C [[flor: Kim #RKMARKER00001"]);
+  word.paragraph("]] D [[FLOR: Lee #RKMARKER00002]]");
+  const r = await session.refresh();
+  assert.equal(word.hung, "");
+  assert.equal(word.text(), "A [[flor: Kim #RKMARKER00001] and 1 B [[flor: Kim 2 #RKMARKER00001]] C [[flor: Kim #RKMARKER00001\r]] D 1\r");
+  assert.deepEqual([r.markers.done, r.markers.left.map((m) => m.why)], [2, ["there is a citation, a link or another field in it. Move that out of the brackets"]]);
+});
+
+test("a link or a cross-reference in a marker, or near one: Word isn't asked about tracked changes there, and the field stays", async () => {
+  useStyle("nature");
+  const field = (n) => ({ code: ` REF _Ref${n} \\h `, text: `Figure ${n}` });
+  word.paragraph(["A [[flor: Kim #RKMARKER00001, see ", field(1), "]] B."]);
+  word.paragraph(["C [[flor: Lee #RKMARKER00002] as ", field(2), " shows."]);
+  word.paragraph(["D [[flor: Lee #RKMARKER00002]] in ", field(3), "."]);
+  const r = await session.refresh();
+  assert.equal(word.hung, "");
+  assert.equal(word.text(), "A [[flor: Kim #RKMARKER00001, see Figure 1]] B.\rC [[flor: Lee #RKMARKER00002] as Figure 2 shows.\rD 1 in Figure 3.\r");
+  assert.deepEqual([r.markers.done, r.markers.left.map((m) => m.why)], [1, ["there is a citation, a link or another field in it. Move that out of the brackets"]]);
+});
+
 test("a marker stays when Word doesn't take its citation", async () => {
   word.paragraph("A [[flor: Kim 2020 #RKMARKER00001]].");
   word.changeText = () => "other";

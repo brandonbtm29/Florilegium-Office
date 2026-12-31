@@ -1,7 +1,8 @@
 // Citations as plain text: what counts as one, and what it says.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { WILDCARDS, parseMarker } from "../word/typed.js";
+import { readFileSync } from "node:fs";
+import { parseMarker } from "../word/typed.js";
 
 const A = "RAB12CD34E";
 const B = "RK4QG6M7SERLG";
@@ -19,6 +20,8 @@ test("everything else is the person's own text", () => {
     `\\[ x = {${A}} \\]`, `[[flora: Kim #${A}]]`, `[[flor: Kim #${A}`, `[flor: Kim #${A}]`, "[[flor: ]]", ""]) assert.equal(parseMarker(text), null, text);
 });
 
-test("Word is asked for the same thing", () => {
-  assert.equal(WILDCARDS, String.raw`\[\[flor:[!\]]@\]\]`);
+test("Word never searches with wildcards: it can hang for good on them (Word for Mac 16.121)", () => {
+  for (const file of ["document", "session", "host", "taskpane"]) {
+    assert.doesNotMatch(readFileSync(new URL(`../word/${file}.js`, import.meta.url), "utf8"), /matchWildcards/i, file);
+  }
 });
