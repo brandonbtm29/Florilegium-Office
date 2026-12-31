@@ -50,6 +50,9 @@ the place of the old one and restart Word. With the old one everything still wor
   took in Word for Windows, and more in a document that Word has become slow with. It also halves the steps to undo. One thing works in
   another way now, in styles with numbers: if you type over just the number, the next update puts the right one back without asking.
   Any other change by hand is still asked about. Zotero 10 and 11 cope with such documents.
+- **When much of the reference list changes, it is written in one piece**: about half a second for 138 entries in Word for Windows, and one
+  step to undo, not one for each number. Florilegium looks at the list afterwards. If Word did anything else with it, it takes that back and
+  writes entry by entry as before. That is also what it does for a list with something of yours in it, such as a comment or a tracked change.
 - The list is no longer emptied before it is written, so saving in the middle of an update no longer stores half a list. With a new style,
   which may put the papers in another order, one may be missing or stand there twice until the update is done.
 - While it works, the bar in the window shows how far it is.

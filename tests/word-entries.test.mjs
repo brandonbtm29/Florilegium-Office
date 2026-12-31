@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as doc from "../word/document.js";
 import { changesOf, linesOf } from "../word/entries.js";
+import { onePiece } from "../word/onepiece.js";
 import { plainText } from "../word/richtext.js";
 import { createSession } from "../word/session.js";
 import { newPrefs, parsePrefs, prefsProperties } from "../word/zotero.js";
@@ -128,7 +129,9 @@ const newSession = () => { session = createSession({ doc: { ...counted, applyPla
   if (done.ways.length) ways = done.ways.map(({ index, ...how }) => how);
   return done;
 } }, library, usEnglish, onProgress: (text) => tell(text) }); session.connect("https://127.0.0.1:23121"); };
-const beforeEachTime = () => { word = new FakeWord().install(); newSession(); };
+let givesXml = false;                                  // most tests here are about the ways without it; those at the end are about it
+const newWord = () => { word = new FakeWord().install(); word.refuseXml = !givesXml; };
+const beforeEachTime = () => { newWord(); newSession(); };
 beforeEach(beforeEachTime);
 // A document with a sentence for each paper, and the list at its end with a paragraph behind it.
 async function documentWith(ids, style = "nature") {
@@ -145,12 +148,13 @@ const list = () => word.fields.find((f) => f.code.includes("ZOTERO_BIBL"));
 const place = (id) => word.body.find(`Sentence [[flor: ${id} #${id}]].`);
 // What a list looks like that is written in one go.
 async function whole(ids, style) {
-  const [mine, my] = [word, session];
-  word = new FakeWord().install();
-  newSession();
+  const [mine, my, xml, how] = [word, session, givesXml, ways];
+  givesXml = false;                                    // as the other tests have it
+  beforeEachTime();
+  givesXml = xml;
   await documentWith(ids, style);
   const out = [look(list()), word.text(), list().story.nodes.filter((n) => n.t === "ch" && n.c === "\r").map((n) => n.style)];
-  [word, session] = [mine.install(), my];
+  [word, session, ways] = [mine.install(), my, how];
   return out;
 }
 const now = () => [look(list()), word.text(), list().story.nodes.filter((n) => n.t === "ch" && n.c === "\r").map((n) => n.style)];
@@ -555,7 +559,7 @@ test("words of the person's right behind the list, or in front of it: they stay,
     word.beforeSync = () => { least = Math.min(least, shown(list()).split("\r").length); };
     assert.deepEqual((await session.refresh()).odd, []);
     word.beforeSync = null;
-    assert.deepEqual([ways, least], [[{ way: "few", few: "" }], cited.length - 1]);
+    assert.deepEqual([ways[0].way, ways[0].few, least], ["few", "", cited.length - 1]);
     assert.equal(look(list()), (await whole(cited))[0]);
     assert.match(word.text(), /\rReferences: 1\.\t[^]*\)\. Typed behind the last entry\.\r/);
   }
@@ -580,4 +584,135 @@ test("while the person writes, the look before counts: the document isn't read a
   await session.look();
   const { markers } = await session.refresh({ meanwhile: true });
   assert.deepEqual([markers.done, markers.left], [2, []]);
+});
+
+// ------------------------------------------------------------------ in one piece (word/onepiece.js)
+const inXml = (name, work) => test(`in one piece: ${name}`, async () => {
+  givesXml = true;
+  try { beforeEachTime(); await work(); } finally { givesXml = false; }
+});
+
+for (const style of ["nature", "apa"]) {
+  inXml(`${style}: whatever comes, goes or moves, the list is the same as one written step by step`, async () => {
+    const next = numbers(style.length + 1);
+    const cited = ids(26);
+    await documentWith(cited, style);
+    assert.deepEqual([now(), ways[0].way], [await whole(cited, style), "one"]);       // a new list
+    let unused = ids(14, 26);
+    const seen = [];
+    for (let round = 0; round < (style === "apa" ? 5 : 12); round += 1) {
+      const at = [0, cited.length, 1][round] ?? next(cited.length);
+      const count = 1 + next(3);
+      if (round % 3 < 2) {
+        for (const id of unused.splice(0, count)) { addSentence(id, at); cited.splice(at, 0, id); }
+      } else for (let k = 0; k < count; k += 1) { deleteSentence(0); cited.shift(); }
+      if (round % 4 === 3) newSession();                // Word was closed in between, say
+      const r = await session.refresh({ thorough: round % 2 > 0 });
+      assert.deepEqual(r.odd, []);
+      assert.deepEqual(now(), await whole(cited, style), `round ${round}`);
+      seen.push(ways[0].way);
+    }
+    assert.ok(seen.filter((way) => way === "one").length >= (style === "apa" ? 1 : 3), seen.join());
+  });
+}
+
+inXml("a new number for each entry is one write and one step for Undo", async () => {
+  await documentWith(ids(40));
+  const old = shown(list());
+  deleteSentence(0);
+  word.past = [];
+  const { pieces } = word;
+  await session.refresh();
+  assert.deepEqual([word.pieces - pieces, ways], [1, [{ one: "", way: "one" }]]);
+  // Each of the 39 citations has one step for its number, and the list has one.
+  assert.equal(word.past.length, 40);
+  word.undo();
+  assert.equal(shown(list()), old);
+  const r = await session.refresh();
+  assert.deepEqual([r.odd, r.questions, now()], [[], [], await whole(ids(39, 1))]);
+});
+
+inXml("a new style, and what the person changed in entries that stay", async () => {
+  await documentWith(ids(30));
+  list().story.nodes.filter((n) => n.c === "J").forEach((n) => { n.fmt = { ...n.fmt, bold: true }; });
+  newSession();
+  addSentence(idOf(35), 0);
+  await session.refresh();                             // the others only get another number
+  assert.deepEqual([ways[0].way, (look(list()).match(/<b>J<\/b>|<i><b>J|<b>J/g) || []).length > 25], ["one", true]);
+  await session.changeStyle("apa");
+  assert.equal(ways[0].way, "one");
+  assert.deepEqual(now(), await whole([idOf(35), ...ids(30)], "apa"));
+});
+
+for (const [what, reason] of [["line", /empty line|entries|paragraphs/], ["lost", /gone/], ["text", /another text/], ["look", /Indent/], ["error", /GeneralException/]]) {
+  inXml(`Word does it wrong ("${what}"): it is taken back, and the list written as before; after two times it isn't tried`, async () => {
+    await documentWith(ids(40));
+    word.past = [];
+    newSession();
+    word.badXml = what;
+    const cited = ids(40);
+    for (let round = 0; round < 3; round += 1) {
+      deleteSentence(0);
+      cited.shift();
+      const { pieces } = word;
+      const r = await session.refresh();
+      assert.deepEqual(r.odd, []);
+      assert.deepEqual(now(), await whole(cited), `round ${round}`);
+      assert.deepEqual([word.pieces - pieces, ways[0].way], [round < 2 && what !== "error" ? 1 : 0, "few"], `round ${round}`);
+      if (round < 2) assert.match(ways[0].one, reason); else assert.equal(ways[0].one, undefined);
+    }
+  });
+}
+
+inXml("the list is gone and Word doesn't bring it back: it says so", async () => {
+  await documentWith(ids(40));
+  newSession();
+  Object.assign(word, { badXml: "lost", past: [], undo() {} });
+  deleteSentence(0);
+  await assert.rejects(session.refresh(), /lost the reference list.*Undo in Word/);
+});
+
+inXml("not in a Word that can't undo for an add-in, and not on the web", async () => {
+  await documentWith(ids(40));
+  const { pieces } = word;
+  word.can.WordApiDesktop = 1.3;
+  deleteSentence(0);
+  await session.refresh();
+  assert.deepEqual([word.pieces, ways[0].way, ways[0].one], [pieces, "few", undefined]);
+});
+
+inXml("a list with more in it than text is written step by step", async () => {
+  const cited = ids(40);
+  await documentWith(cited);
+  const { nodes } = word.body;
+  const at = nodes.findIndex((n) => n.t === "sep" && n.f === list()) + 600;
+  nodes.splice(at, 0, { t: "note", note: { kind: "Footnote", story: word.body } });
+  deleteSentence(0);
+  await session.refresh();
+  assert.deepEqual([ways[0].way, ways[0].one], ["few", "there is w:footnoteReference in the list"]);
+  assert.ok(word.body.nodes.some((n) => n.t === "note"), "it is still there");
+});
+
+test("the XML: only what is known, each property in its place, and everything else as it was", () => {
+  const p = (inner, props = "<w:pStyle w:val=\"Bibliography\"/>") => `<w:p w:rsidR="1"><w:pPr>${props}</w:pPr>${inner}</w:p>`;
+  const r = (text, props = "") => `<w:r>${props && `<w:rPr>${props}</w:rPr>`}<w:t>${text}</w:t></w:r>`;
+  const xml = (...all) => `<pkg:package><w:body>${all.join("")}<w:sectPr/></w:body></pkg:package>`;
+  const own = '<w:rFonts w:ascii="Arial"/><w:i/><w:noProof/><w:sz w:val="20"/><w:lang w:val="de-DE"/>';
+  const doc3 = xml(p(r("1", own) + "<w:proofErr w:type=\"x\"/>" + r("2. Kim &amp; Ng, H", own)), p(r("13. Lee")), p(r("14. Moss")));
+  const old = "12. Kim & Ng, H\r13. Lee\r14. Moss";
+  const want = [{ text: "1. Kim & Ng, H\n2. " }, { text: "Lu", b: true, sup: true }, { text: "\n3. Moss" }];
+  const { xml: made } = onePiece(doc3, old, want);
+  assert.equal(made, xml(p(`<w:r><w:rPr>${own}</w:rPr><w:t xml:space="preserve">1. Kim &amp; Ng, H</w:t></w:r>`),
+    p('<w:r><w:rPr><w:rFonts w:ascii="Arial"/><w:noProof/><w:sz w:val="20"/><w:lang w:val="de-DE"/></w:rPr><w:t xml:space="preserve">2. </w:t></w:r>' +
+      '<w:r><w:rPr><w:rFonts w:ascii="Arial"/><w:b/><w:bCs/><w:noProof/><w:sz w:val="20"/><w:vertAlign w:val="superscript"/><w:lang w:val="de-DE"/></w:rPr><w:t xml:space="preserve">Lu</w:t></w:r>').replace(' w:rsidR="1"', ""),
+    p('<w:r><w:t xml:space="preserve">3. Moss</w:t></w:r>')));
+  const why = (...all) => onePiece(xml(...all), old, want).why;
+  const three = (extra) => [p(r("12. Kim &amp; Ng, H") + extra), p(r("13. Lee")), p(r("14. Moss"))];
+  assert.equal(why(...three("")), undefined);
+  assert.equal(why(...three('<w:bookmarkStart w:id="0" w:name="_GoBack"/><w:bookmarkEnd w:id="0"/>')), undefined);
+  for (const extra of ['<w:bookmarkStart w:id="0" w:name="mine"/><w:bookmarkEnd w:id="0"/>', '<w:hyperlink r:id="rId4"><w:r><w:t>x</w:t></w:r></w:hyperlink>', "<w:ins><w:r><w:t>x</w:t></w:r></w:ins>",
+    '<w:r><w:fldChar w:fldCharType="begin"/></w:r>', "<w:r><w:br/></w:r>", '<w:commentRangeStart w:id="1"/>', "<w:r><w:rPr><w:b/><w:rPrChange/></w:rPr><w:t>x</w:t></w:r>", "<w:sdt/>"]) assert.match(why(...three(extra)), /in the list/, extra);
+  assert.match(why("<w:tbl/>", ...three("")), /w:tbl in the list/);
+  assert.match(why(...three("").slice(1)), /another text/);
+  assert.match(onePiece("", old, want).why, /without a text/);
 });

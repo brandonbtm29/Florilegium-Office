@@ -30,7 +30,7 @@ for everyone who has the add-in**.
   text, so it asks the host for everything that touches the document. `taskpane.*` is the old panel, for manifests from
   before 0.6.0: remove it once nobody has one.
 - `powerpoint/`: `deck.js` (the presentation), `session.js` (what the buttons do), `messages.js` (what is said afterwards).
-- `word/`: `zotero.js` (Zotero's field format), `typed.js` (text markers, `[[flor: Kim 2020 #ID]]`), `richtext.js`, `cite.js` (citeproc), `plan.js` (what a Refresh writes), `noted.js` (what a citation's data says of its text), `entries.js` (what of a reference list), `alone.js` (one citation by itself, for Number as you go),
+- `word/`: `zotero.js` (Zotero's field format), `typed.js` (text markers, `[[flor: Kim 2020 #ID]]`), `richtext.js`, `cite.js` (citeproc), `plan.js` (what a Refresh writes), `noted.js` (what a citation's data says of its text), `entries.js` (what of a reference list), `onepiece.js` (the list in one piece, in Word's XML), `alone.js` (one citation by itself, for Number as you go),
   `shown.js` (in a sentence, without the year), `unformatted.js` (citations as text and back, papers only in the list), `instant.js`
   (updates while the person writes),
   `document.js` (the only file with Word API calls), `session.js` (what the buttons do). Hand test:
@@ -88,6 +88,11 @@ for everyone who has the add-in**.
   list, for a list of one entry, and when writing each entry in its place failed; after that has failed twice in a row nothing else is tried
   (`createWritten`). Details in Settings say which way it was. The order of the steps matters (`changesOf`): what a stop leaves must have
   another text than the list should, or no Update repairs it.
+- From about 40 writes on, the list is written in one piece (`onepiece.js`, `inOnePiece` in `document.js`): Word's own XML of it, with the new texts in, goes
+  back in with one `insertOoxml`. `onepiece.js` refuses whatever it doesn't know, so nothing of the person's gets lost there. Until Word
+  has done it right once in this session (`isTrusted`) the list's look is compared too, and a fault goes back with one `document.undo(1)`. So it needs
+  WordApiDesktop 1.4, and While You Write uses it only when it is trusted: an Undo there would take the person's letters. Seen in Word for Windows
+  only as a measurement (2026-12-31), on the Mac not at all yet.
 - Text that replaces the end of a field may land behind it. So the last entry gets its new text in front of the old one, which goes then.
 - When a window of the add-in closes while the citations panel is open, Word for Mac gives the keyboard to the panel. `onClosed` in
   `shared/dialog.js` and `backToText` in `document.js` give it back to the text. Whoever moves the cursor after a window has closed may do it

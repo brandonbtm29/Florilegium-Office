@@ -3,10 +3,10 @@
 // step of its own for Undo. No Office here.
 import { mergeRuns, plainText, sameRuns, sameText } from "./richtext.js?v=0.8.0";
 
-const bare = (s) => s.replace(/[\s\u00a0\u200b\u200e\u200f]+/g, "");
-const NUMBER = /^([[(]?\d+[\])]?\.?)[\s\u00a0]+/;       // "12." or "(12)" or "[12]" in front of an entry
+export const bare = (s) => s.replace(/[\s\u00a0\u200b\u200e\u200f]+/g, "");
+export const NUMBER = /^([[(]?\d+[\])]?\.?)[\s\u00a0]+/;       // "12." or "(12)" or "[12]" in front of an entry
 const numberOf = (text) => (NUMBER.exec(text) || [])[1] || "";
-const nameOf = (text) => bare(text.replace(NUMBER, ""));
+export const nameOf = (text) => bare(text.replace(NUMBER, ""));
 
 // Runs with line breaks in them as a list of lines, each with its own runs.
 export function linesOf(runs) {
@@ -19,7 +19,7 @@ export function linesOf(runs) {
   }
   return lines.map((line) => mergeRuns(line));
 }
-const withoutNumber = (line) => {
+export const withoutNumber = (line) => {
   const n = line.length ? (NUMBER.exec(line[0].text) || [""])[0].length : 0;
   return line.map((r, i) => (i ? r : { ...r, text: r.text.slice(n) })).filter((r) => r.text);
 };
@@ -79,31 +79,45 @@ export function changesOf(old, runs, known = null, { all = false } = {}) {
   return !all && written > m / 2 ? null : [...steps.values()].sort((x, y) => turn(x) - turn(y) || y.at - x.at);
 }
 
+// What some changes take in writes: a new text takes one for each piece in a format, and about as many for the formats.
+const MANY = 40;
+const writesOf = (changes) => changes.reduce((n, { number, runs, after = [], gone }) => (
+  n + (number || gone ? 1 : 0) + [runs, ...after].reduce((k, line) => k + (line ? 2 * line.length : 0), 0)), 0);
+
 // What this session has written of the lists: their entries are in the right italics then, as long as nobody changes or undoes anything.
 export function createWritten() {
   const written = new Map();                           // index -> runs
   let misses = 0;                                      // how often in a row Word did something else with a few changes
   let misplaced = 0;                                   // and with every entry in its place
+  let refused = 0;                                     // and with the whole list in one piece
+  let isTrusted = false;                               // it took one of those as it should
   let isOutdated = false;                              // a list may be in the formats of another style
   return {
     // Gives each list that gets another text (`lists`: planRefresh's) its `changes`, or none if all of it has to be written, and `inPlace`:
     // whether to try that entry by entry. `texts`: the lists as they are; `whole`: write all of it; `thorough`: also if this session
-    // doesn't know how it was written. Returns what to call with applyPlan's result.
+    // doesn't know how it was written. `isMany`: so much changes that the list in one piece is quicker (onepiece.js); `known`: how it was
+    // written, for that; `isTrusted`: no need to look at its layout afterwards. Returns what to call with applyPlan's result.
     plan(texts, lists, { whole = false, thorough = false, restyle = false } = {}) {
       const known = new Map([...written].filter(([i, runs]) => sameText(plainText(runs), texts[i])));
       if (!whole && !restyle && !isOutdated && misses < 2) for (const l of lists) {
         if (known.has(l.index) || !thorough) l.changes = changesOf(texts[l.index], l.runs, known.get(l.index));
       }
-      for (const l of lists) l.inPlace = misplaced < 2;
+      for (const l of lists) {
+        l.inPlace = misplaced < 2;
+        l.isMany = refused < 2 && writesOf(l.changes || linesOf(l.runs).map((line) => ({ runs: line }))) >= MANY;
+        Object.assign(l, { known: known.get(l.index) || null, isTrusted });
+      }
       written.clear();                                 // if it fails, nobody knows how they are
       return ({ odd, ways = [] }) => {                 // `ways`: how the lists were written, see applyPlan
         const count = (way, before) => (ways.some((w) => w[way]) ? before + 1 : ways.some((w) => w.way === way) ? 0 : before);
         misses = count("few", misses);
         misplaced = count("inPlace", misplaced);
+        refused = count("one", refused);
+        isTrusted = !refused && (isTrusted || ways.some((w) => w.way === "one"));
         if (lists.length) isOutdated = false;
         if (!odd.length) {
           known.forEach((runs, i) => written.set(i, runs));
-          const few = (l) => ways.some((w) => w.index === l.index && w.way === "few");
+          const few = (l) => l.changes && ways.some((w) => w.index === l.index && ["few", "one"].includes(w.way));
           lists.filter((l) => !few(l) || known.has(l.index)).forEach((l) => written.set(l.index, l.runs));
         }
         if (restyle && texts.some((_, i) => !written.has(i))) isOutdated = true;           // both styles give it the same text

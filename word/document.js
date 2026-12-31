@@ -16,6 +16,7 @@ import { END, MARKERS, START, beginningOf, looksLike, looksRight, whyNoMarker } 
 import { isAsNoted, isOpen } from "./noted.js?v=0.8.0";
 import { saysTheSame } from "./plan.js?v=0.8.0";
 import { changesOf } from "./entries.js?v=0.8.0";
+import { onePiece } from "./onepiece.js?v=0.8.0";
 
 /* global Office, Word */
 
@@ -501,8 +502,9 @@ const MOVED = "The document changed while Florilegium was working on it, so it s
 // `laidOut` says that Word took it. `lookInFront`: the indexes of citations; `inFront`: Map of those -> what stands in front of it in its
 // paragraph, or null if Word can't tell. `meanwhile`: see `untracked`. `trial`: one citation is written first and looked at, before the
 // others; in a long document that look takes seconds. Without it they are looked at once, with the list. A list's `changes` say what to
-// write of it (entries.js). If that doesn't give the right text, every entry is written in its place (unless `inPlace` is false), and at
-// last the list as a whole. `ways`: which of these it was, [{index, way: "few", "inPlace" or "whole", few, inPlace: why not}]. `took`: how
+// write of it (entries.js), and with `isMany` it goes in in one piece (onepiece.js). If neither gives the right text, every entry is written in
+// its place (unless `inPlace` is false), and at last the list as a whole. `ways`: which of these it was, [{index, way: "one", "few", "inPlace" or
+// "whole", one, few, inPlace: why not}]. `took`: how
 // long the citations and the lists took, in ms.
 export async function applyPlan(seen, plan, { onProgress = () => {}, listStyle = false, lookInFront = [], meanwhile = false, trial = true } = {}) {
   mustWrite();
@@ -559,21 +561,43 @@ export async function applyPlan(seen, plan, { onProgress = () => {}, listStyle =
       if (now.citations.length !== holds.length) throw lost(holds, now);
       if (now.lists.length !== seen.lists.length) throw new Error(MOVED);
     };
+    // The list in one piece (onepiece.js). Returns "" if it is right then, else what was wrong, with the list as it was.
+    const inOnePiece = async (index, w, old, wrong) => {
+      const { problem, isWritten, were } = await writeInOnePiece(turns.context, now.lists[index], w);
+      await look();
+      const isThere = () => now.citations.length === holds.length && now.lists.length === seen.lists.length;
+      if (!isWritten && isThere() && now.lists[index].text === old) return problem;
+      let why = problem || (isThere() ? await wrong({ isRead: true }) : "the list was gone");
+      if (!why && breaksAfter(now.lists[index].text) !== breaksAfter(old)) why = "an empty line at its end";
+      if (!why && were) why = otherLook(were, await lookOf(turns.context, now.lists[index]));
+      if (!why) return "";
+      if (!meanwhile) { turns.context.document.undo(1); await turns.context.sync(); }        // else it could take the person's letters
+      await look();
+      if (!isThere()) throw new Error("Word lost the reference list while it was written. Undo in Word brings it back. The citations are done.");
+      return why;
+    };
     if (now.lists.length !== seen.lists.length) throw new Error(MOVED);
     for (const w of plan.lists.slice().sort((a, b) => b.index - a.index)) {
       const { index } = w;
       const how = { index };
       const tell = (part) => onProgress(`Writing the reference list: ${Math.round(100 * part)}%…`);
       // "" if the list is right now, else what is wrong.
-      const wrong = async () => {
-        await again();
-        if (isLeftOver(now.lists[index].text, w.text)) { await dropEmpty(turns.context, now.lists[index], w.text); await again(); }
+      const wrong = async ({ isRead = false } = {}) => {
+        if (!isRead) await again();
+        if (!isRead && isLeftOver(now.lists[index].text, w.text)) { await dropEmpty(turns.context, now.lists[index], w.text); await again(); }
         const [is, wanted] = [now.lists[index].text, w.text].map(entriesIn);
         return is !== wanted ? `${is} entries instead of ${wanted}` : sameEntries(now.lists[index].text, w.text) ? "" : "another text";
       };
       if (w.runs) tell(0);
-      for (const way of w.runs ? ["few", "inPlace"] : []) {
+      const { text: old } = now.lists[index];
+      // While the person writes only if this Word has already shown that it can: that is taken back with an Undo.
+      if (w.runs && w.isMany && canTakeXml() && bare(old) && (w.isTrusted || !meanwhile)) {
+        how.one = await inOnePiece(index, w, old, wrong);
+        if (!how.one) how.way = "one";
+      }
+      for (const way of w.runs && !how.way ? ["few", "inPlace"] : []) {
         const { text } = now.lists[index];
+        if (way === "few" && text !== old) continue;   // what is left of the one piece
         const changes = way === "few" ? !w.code && w.changes : w.inPlace !== false && changesOf(text, w.runs, null, { all: true });
         if (!changes) continue;
         const why = await writeChanges(turns.context, now.lists[index], changes, text, { code: w.code, isAll: way === "inPlace", tell });
@@ -646,6 +670,39 @@ async function check(context, now, step, holds) {
   if (fixed) await context.sync();
   return odd;
 }
+
+// Writes a reference list in one piece. Returns {isWritten, problem: why not, were: its look before, until Word is trusted with this}.
+const canTakeXml = () => ["PC", "Mac"].includes(String(Office.context.platform)) && Office.context.requirements.isSetSupported("WordApiDesktop", "1.4");
+async function writeInOnePiece(context, list, { runs, code, changes, known, isTrusted }) {
+  const { field, text } = list;
+  try {
+    const given = field.result.getOoxml();
+    const were = isTrusted ? null : await lookOf(context, list);
+    if (isTrusted) await context.sync();
+    const { xml, why } = onePiece(given.value, text, runs, { known, all: !changes });
+    if (!xml) return { problem: why };
+    if (code) field.code = code;
+    field.result.insertOoxml(xml, "Replace");
+    await context.sync();
+    return { isWritten: true, problem: "", were };
+  } catch (err) { return { problem: wordError(err) }; }
+}
+// What a list looks like, and how many paragraphs there are beside its own: neither the layout of another document nor a line too many would
+// be seen in its text.
+const LOOK = ["style", "leftIndent", "firstLineIndent", "lineSpacing", "spaceAfter"];
+async function lookOf(context, { field, text }) {
+  const { font, paragraphs } = field.result;
+  const all = context.document.body.paragraphs;
+  font.load("name,size");
+  paragraphs.load(LOOK.map((name) => `items/${name}`).join(","));
+  all.load("items/style");
+  await context.sync();
+  const own = entriesIn(text);
+  const one = paragraphs.items[Math.min(1, own - 1)];  // Word gives no style for the first one
+  return { ...Object.fromEntries(LOOK.map((name) => [name, one[name]])), font: font.name, "font size": font.size, "paragraphs beside it": all.items.length - own };
+}
+const otherLook = (a, b) => Object.keys(a).filter((name) => (typeof a[name] === "number" ? Math.abs(a[name] - b[name]) > 0.1 : a[name] && b[name] && a[name] !== b[name]))
+  .map((name) => `${name} ${b[name]} instead of ${a[name]}`).join(", ");
 
 // Writes changes to a reference list (see changesOf), and its field's `code` if there is a new one. `old`: its text until now. `isAll`:
 // the changes are all of its entries. Returns "", or why the list has to be written in another way.

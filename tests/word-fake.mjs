@@ -4,6 +4,7 @@
 // throws. A document is a list of nodes per story (the text, each footnote): characters with their format, paragraph marks
 // with their style, field marks (begin, separate, end), and note numbers. Whether real Word does the same is for word/CHECK.md.
 
+const FONT_ITSELF = { name: "Times New Roman", size: 12 };
 const FORMATS = ["italic", "bold", "superscript", "subscript", "smallCaps", "underline"];
 
 export class FakeWord {
@@ -32,6 +33,9 @@ export class FakeWord {
     this.refuseLayout = false;                         // hook: Word doesn't take a style's indents and spacing
     this.refuseOutline = false;                        // hook: Word doesn't tell which paragraphs are headings
     this.refuseSearch = false;                         // hook: Word doesn't search
+    this.refuseXml = false;                            // hook: Word doesn't give a range as XML
+    this.badXml = null;                                // hook: what goes wrong when it takes one back ("line", "lost", "text", "look", "error")
+    this.pieces = 0;                                   // how often it did
     this.refuseUnlink = null;                          // hook: a field stays one ("quietly", or an error's message)
     this.equation = "\u222b";                          // stands for an equation (Word for Mac 16.121): what is typed right behind it
                                                        // is in it too, and no field goes there
@@ -281,6 +285,7 @@ class DocumentP extends P {
       word.url = word.url || (asks ? "/Papers/Carbon.docx" : "/Documents/Document1.docx");
     });
   }
+  undo(times) { this.context.queue.push(() => { if (!this.real.past) throw new Error("the test keeps no steps: word.past = []"); this.real.undo(times); }); }
   getSelection() { return new RangeP(this.context, () => this.context.word.selection); }
   getParagraphByUniqueLocalId(id) {
     return new ParagraphP(this.context, () => {
@@ -480,6 +485,7 @@ class RangeP extends P {
     const load = (names) => this.context.queue.push(() => {
       const all = this.real.story.nodes.slice(this.real.story.at(this.real.a), this.real.story.at(this.real.b)).filter((n) => n.t === "ch" && n.c !== "\r");
       for (const name of names.split(",")) {
+        if (name in FONT_ITSELF) { this.values[`font.${name}`] = FONT_ITSELF[name]; continue; }
         if (!FORMATS.includes(name) || this.context.word.refuseFont) throw new Error(`no font property ${name}`);
         const of = (n) => (n.fmt || {})[name] || (name === "underline" ? "None" : false);
         this.values[`font.${name}`] = all.every((n) => of(n) === of(all[0])) ? (all.length ? of(all[0]) : null) : name === "underline" ? "Mixed" : null;
@@ -556,6 +562,32 @@ class RangeP extends P {
       story.nodes.splice(story.at(b) + (where === "After" ? 1 : 0), 0, { t: "begin", f }, ...inside, { t: "end", f });
     });
     return new FieldP(this.context, () => f);
+  }
+  // The paragraphs of the range as Word's own XML, in a package, and back. The last paragraph has no mark of its own then, unless the range has.
+  getOoxml() {
+    return later(this.context, () => {
+      if (this.context.word.refuseXml) throw Object.assign(new Error("GeneralException"), { code: "GeneralException" });
+      const { story, a, b } = this.real;
+      return packageOf(story, story.at(a), story.at(b));
+    });
+  }
+  insertOoxml(xml, where) {
+    if (where !== "Replace") throw new Error("InvalidArgument");
+    this.context.change(() => {
+      const { word } = this.context;
+      const { story, a, b } = this.real;
+      const [i, j] = [story.at(a), story.at(b)];
+      const old = story.nodes.slice(i, j);
+      const last = old.filter((n) => n.t === "ch").pop();
+      if (word.badXml === "error") throw Object.assign(new Error("GeneralException"), { code: "GeneralException" });
+      word.pieces += 1;
+      const nodes = nodesOf(word.badXml === "text" ? xml.replace("Journal", "Jornal") : xml, Boolean(last && last.c === "\r") || word.badXml === "line");
+      if (word.badXml === "look") nodes.forEach((n) => { if (n.own) n.own = { leftIndent: 0, firstLineIndent: 0 }; });
+      story.nodes.splice(i, j - i, ...old.filter((n) => n.t === "a"), ...nodes);
+      story.nodes.splice(story.at(b), 1);
+      story.nodes.splice(story.nodes.indexOf(nodes[nodes.length - 1]) + 1, 0, b);
+      if (word.badXml === "lost") story.nodes = story.nodes.filter((n) => !n.f || !/BIBL/.test(n.f.code));
+    });
   }
   search(pattern, options) { return searchIn(this.context, () => { const { story, a, b } = this.real; return { story, i: story.at(a), j: story.at(b) }; }, pattern, options); }
   // What both have, or an error if that is nothing.
@@ -698,6 +730,54 @@ export function loadDocumentXml(word, text) {
     body.nodes.push({ t: "ch", c: "\r", style });
   }
   return word;
+}
+
+// A part of a story as `getOoxml` gives it: with the marks that Word sprinkles in (rsid, proofErr), and a number cut into two runs.
+function packageOf(story, i, j) {
+  const props = (f) => `<w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/>${f.bold ? "<w:b/><w:bCs/>" : ""}${f.italic ? "<w:i/><w:iCs/>" : ""}` +
+    `${f.smallCaps ? "<w:smallCaps/>" : ""}<w:color w:val="000000"/><w:sz w:val="24"/>${f.underline && f.underline !== "None" ? '<w:u w:val="single"/>' : ""}` +
+    `${f.superscript ? '<w:vertAlign w:val="superscript"/>' : f.subscript ? '<w:vertAlign w:val="subscript"/>' : ""}<w:lang w:val="en-US"/></w:rPr>`;
+  const twips = (n) => Math.round(20 * n);
+  const own = (o = {}) => (o.spaceAfter !== undefined || o.lineSpacing !== undefined ? `<w:spacing${o.spaceAfter !== undefined ? ` w:after="${twips(o.spaceAfter)}"` : ""}${o.lineSpacing !== undefined ? ` w:line="${twips(o.lineSpacing)}"` : ""}/>` : "") +
+    (o.leftIndent !== undefined || o.firstLineIndent !== undefined ? `<w:ind${o.leftIndent !== undefined ? ` w:left="${twips(o.leftIndent)}"` : ""}${o.firstLineIndent !== undefined ? (o.firstLineIndent < 0 ? ` w:hanging="${twips(-o.firstLineIndent)}"` : ` w:firstLine="${twips(o.firstLineIndent)}"`) : ""}/>` : "");
+  const open = (mark, k) => `<w:p w14:paraId="0000000${k}" w14:textId="77777777" w:rsidR="00AB12CD"><w:pPr><w:pStyle w:val="${mark.style}"/><w:tabs><w:tab w:val="left" w:pos="360"/></w:tabs>${own(mark.own)}<w:rPr><w:sz w:val="24"/></w:rPr></w:pPr>`;
+  let out = "";
+  let p = "";
+  let count = 0;
+  let last = null;
+  for (let at = i; at < j; at += 1) {
+    const n = story.nodes[at];
+    if (n.t === "a") continue;
+    if (n.t !== "ch") { p += n.t === "note" ? '<w:r><w:footnoteReference w:id="1"/></w:r>' : `<w:r><w:fldChar w:fldCharType="${n.t === "sep" ? "separate" : n.t}"/></w:r>`; continue; }
+    if (n.c === "\r") { out += `${open(n, count += 1)}${p}</w:p>`; p = ""; last = at; continue; }
+    const piece = `<w:r w:rsidRPr="00CD34EF">${props(n.fmt || {})}${n.c === "\t" ? "<w:tab/>" : `<w:t xml:space="preserve">${xml(n.c)}</w:t>`}</w:r>`;
+    p += n.gone ? `<w:del w:id="1" w:author="x">${piece.replace(/w:t\b/g, "w:delText")}</w:del>` : `${p ? "" : '<w:proofErr w:type="spellStart"/>'}${piece}`;
+  }
+  if (p || last === null) out += `${open(story.markAt(j), count + 1)}${p}</w:p>`;
+  return '<?xml version="1.0" standalone="yes"?><pkg:package xmlns:pkg="http://schemas.microsoft.com/office/2006/xmlPackage"><pkg:part pkg:name="/word/document.xml"><pkg:xmlData>' +
+    `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${out}<w:sectPr w:rsidR="00AB12CD"><w:pgSz w:w="12240" w:h="15840"/></w:sectPr></w:body></w:document>` +
+    '</pkg:xmlData></pkg:part><pkg:part pkg:name="/word/styles.xml"><pkg:xmlData><w:styles xmlns:w="x"><w:style w:styleId="Normal"/></w:styles></pkg:xmlData></pkg:part></pkg:package>';
+}
+function nodesOf(text, hasMark) {
+  const nodes = [];
+  const body = /<w:body>([\s\S]*)<\/w:body>/.exec(text)[1];
+  const all = [...body.matchAll(/<w:p[ >][\s\S]*?<\/w:p>/g)].map((m) => m[0]);
+  all.forEach((p, k) => {
+    const [, props = ""] = /<w:pPr>([\s\S]*?)<\/w:pPr>/.exec(p) || [];
+    const value = (rx) => { const m = rx.exec(props); return m ? Number(m[1]) / 20 : undefined; };
+    const [hanging, first] = [value(/w:hanging="(\d+)"/), value(/w:firstLine="(\d+)"/)];
+    const own = Object.fromEntries(Object.entries({ leftIndent: value(/w:left="(\d+)"/), firstLineIndent: hanging !== undefined ? -hanging : first,
+      lineSpacing: value(/w:line="(\d+)"/), spaceAfter: value(/w:after="(\d+)"/) }).filter(([, v]) => v !== undefined));
+    const style = (/<w:pStyle w:val="([^"]+)"/.exec(props) || [])[1] || "Normal";
+    for (const [run] of p.replace(/<w:pPr>[\s\S]*?<\/w:pPr>/, "").matchAll(/<w:r[ >][\s\S]*?<\/w:r>/g)) {
+      const has = (rx) => rx.test(run);
+      const fmt = { ...(has(/<w:i\/>/) ? { italic: true } : {}), ...(has(/<w:b\/>/) ? { bold: true } : {}), ...(has(/"superscript"/) ? { superscript: true } : {}),
+        ...(has(/"subscript"/) ? { subscript: true } : {}), ...(has(/<w:smallCaps\/>/) ? { smallCaps: true } : {}), ...(has(/<w:u /) ? { underline: "Single" } : {}) };
+      for (const m of run.matchAll(/<w:t(?: [^>]*)?>([^<]*)<|<w:tab\/>/g)) nodes.push(...chars(m[1] === undefined ? "\t" : unxml(m[1]), fmt));
+    }
+    if (k < all.length - 1 || hasMark) nodes.push({ t: "ch", c: "\r", style, own });
+  });
+  return nodes;
 }
 
 export function documentXml(word) {

@@ -22,8 +22,10 @@ const FRESH = 1000;                                    // ms for which what a lo
 const raised = (runs) => runs.every((r) => r.sup);
 const some = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 // How a reference list was written (`ways` in document.js), and what Word did when less was tried.
-const wayOf = ({ way, few, inPlace }) => ` (${{ few: "only what changes", inPlace: "every entry in its place", whole: "as a whole" }[way]}` +
-  `${few || inPlace ? `, after ${[few, inPlace].filter(Boolean).join(" and ")}` : ""})`;
+const wayOf = ({ way, one, few, inPlace }) => {
+  const others = [one, few, inPlace].filter(Boolean).join(" and ");
+  return ` (${{ one: "in one piece", few: "only what changes", inPlace: "every entry in its place", whole: "entry by entry, from nothing" }[way]}${others && `, after ${others}`})`;
+};
 
 // The formatter, which gives its last result again for the same document: text markers are worked out once before they go in and once
 // with all the rest, and with 500 citations each time takes about a second.
