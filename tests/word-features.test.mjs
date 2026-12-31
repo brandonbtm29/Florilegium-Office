@@ -180,6 +180,19 @@ test("only in the reference list: there with Florilegium closed too, until it is
   assert.equal((await session.refresh()).listsWritten, 1);
   assert.match(shown(list()), /Brown/);
 
+  // A Florilegium from before 0.7.0 throws the document's own copy away: it is there again after the next update, and what Zotero put into the list has none.
+  const { listed, ...others } = await extras();
+  await doc.writeSettings({ extras: others });
+  const zoteros = ["http://zotero.org/users/1/items/ABCD2345"];
+  list().code = list().code.replace(`[["${ITEM_URI + B}"]]`, `[["${ITEM_URI + B}"],${JSON.stringify(zoteros)}]`);
+  assert.deepEqual(parseList(list().code).data.uncited, [[ITEM_URI + B], zoteros]);
+  await session.refresh();
+  assert.deepEqual((await extras()).listed, listed);
+  assert.equal(listed.length, 1);
+  list().code = list().code.replace(`,${JSON.stringify(zoteros)}`, "");
+  await session.refresh();
+  assert.match(shown(list()), /^Adams[^\r]*\rBrown[^\r]*$/);
+
   const already = await session.insert([A], "list");
   assert.deepEqual(already.alreadyCited, ["Paper RA"]);
   assert.match(said(already), /Cited in the text already, so it is in the reference list/);

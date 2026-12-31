@@ -115,6 +115,13 @@ test("a reference for which the short style prints nothing shows its address, an
   assert.deepEqual(Object.values(f.rich(ids, items)).map((pieces) => pieces.map((p) => p.t).join("").trim()), Object.values(e));
 });
 
+test("an article with nothing but a year and an address shows the address too: at the foot of a slide the year is bold there", () => {
+  const f = makeFormatter(read("../styles/slide-short.csl"), { locales });
+  const items = { Y: { type: "article-journal", issued: { "date-parts": [[2020]] }, DOI: "10.1000/xyz" }, R1: ITEMS.R1 };
+  assert.equal(f.entries(["Y"], items).Y, "2020 https://doi.org/10.1000/xyz");
+  assert.deepEqual(f.rich(["Y"], items).Y, [{ t: "2020", bold: true }, { t: " https://doi.org/10.1000/xyz" }]);
+});
+
 test("a letter that APA cites in the text only has a name in the list, and a number with nothing behind it gets what the reference has", () => {
   const items = { A: { ...ITEMS.R1 }, L: { type: "personal_communication", author: [{ family: "Moss", given: "E." }], issued: { "date-parts": [[2021]] } },
     K: { type: "personal_communication", title: "Letter about <i>gels</i>", author: ["Kim", "Lee", "Roy"].map((family) => ({ family })), issued: { literal: "2020a" } }, P: { type: "webpage", DOI: "10.1000/xyz" } };

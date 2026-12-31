@@ -597,7 +597,7 @@ export async function applyPlan(seen, plan, { onProgress = () => {}, listStyle =
       const { line, words } = typedBetween(was, old);
       if (!isThere() || !words) return;
       const { field, text } = now.lists[index];
-      const lines = text.replace(/[\r\n\v]+$/, "").split(/\r\n?|\n/);
+      const lines = linesIn(text);
       const at = entryLike(line, lines);
       if (at < 0) return;
       const { paragraphs } = field.result;
@@ -684,16 +684,6 @@ export async function applyPlan(seen, plan, { onProgress = () => {}, listStyle =
       }
       if (w.runs) ways.push(how);
     }
-    for (const index of now.lists.keys()) {
-      const isInPlace = ways.some((x) => x.index === index && x.way === "inPlace");
-      if (!isAsked && !isInPlace) continue;
-      const about = await stylesNow(turns.context, now.lists[index]);
-      if (about ? about.isMixed : isInPlace || isPair(now.lists[index].text)) {
-        await look();
-        if (!isThere()) throw new Error(MOVED);
-        unstyled = await evenStyle(turns.context, now.lists[index]) || unstyled;
-      }
-    }
     if (plan.lists.length) {
       if (unseen.length) odd.push(...await check(turns.context, now, unseen, holds));
       for (const w of plan.lists.filter((x) => x.runs)) {
@@ -702,6 +692,20 @@ export async function applyPlan(seen, plan, { onProgress = () => {}, listStyle =
       }
     }
     const inFront = await textInFront(turns.context, now.citations, lookInFront);
+    // The styles come last: whatever the person does from here on is no mistake of Word's. Without a click on Update they are an extra, so nothing is said if that fails.
+    for (const index of now.lists.keys()) {
+      const { way } = ways.find((x) => x.index === index) || {};
+      const only = isAsked || way === "inPlace" ? null : way ? placedIn(seen.lists[index].text, plan.lists.find((x) => x.index === index), way, plan.stays) : NOWHERE;
+      if (only === NOWHERE) continue;
+      try {
+        const about = await stylesNow(turns.context, now.lists[index], { only });
+        if (about ? !about.isMixed : way !== "inPlace" && !isPair(now.lists[index].text)) continue;
+        await look();
+        if (!isThere()) throw new Error(MOVED);
+        const why = await evenStyle(turns.context, now.lists[index], { only });
+        unstyled = (!only && why) || unstyled;
+      } catch (err) { if (isAsked) throw err; break; }
+    }
     const listed = Date.now();
     const refused = listStyle ? await setListLayout(turns.context, now.lists, plan.layout) : "";
     return { written: plan.citations.length, listsWritten: plan.lists.length, odd, unstyled: refused || unstyled,
@@ -819,7 +823,7 @@ const STEPS_OF_ALL = 8;
 async function writeChanges(context, { field, raw: was }, changes, old, { code = null, isAll = false, tell = () => {}, begin }) {
   if (code) field.code = code;
   const raw = code || was;
-  const lines = old.replace(/[\r\n\v]+$/, "").split(/\r\n?|\n/);
+  const lines = linesIn(old);
   const end = lines.length - 1;
   const { result } = field;
   const { paragraphs } = result;
@@ -919,7 +923,8 @@ function listStyles(context) {
   found.forEach((style) => style.load("nameLocal"));
   return () => LIST_STYLES.map((style, i) => ({ style, name: found[i].isNullObject ? style : found[i].nameLocal }));
 }
-const lineOf = (text, isLast) => { const all = text.replace(/[\r\n\v]+$/, "").split(/\r\n?|\n/); return bare(all[isLast ? all.length - 1 : 0]); };
+const linesIn = (text) => text.replace(/[\r\n\v]+$/, "").split(/\r\n?|\n/);
+const lineOf = (text, isLast) => { const all = linesIn(text); return bare(all[isLast ? all.length - 1 : 0]); };
 // The paragraph styles of a list's first and last entry. "" for one that has something else in its paragraph: what stands in front of the list or behind it is the person's (`isAny`: never mind).
 // Also "" where the style of the place is one of letters (an entry marked as Strong, say): it says nothing of the paragraph. `starts`: see startOf; `others`: styles that entries between them have.
 async function endStyles(context, ends, starts, { field, text }, others, { isAny = false } = {}) {
@@ -944,12 +949,43 @@ function usualStyle(styles, ours = LIST_STYLES) {
   const [[most, times]] = [...count].sort((a, b) => b[1] - a[1] || (b[0] === own) - (a[0] === own));
   return (own && most !== own) || 2 * times < known.length + (own ? 0 : 1) ? "" : most;
 }
-// Gives every entry the usual style. `asLast`: that of the last entry, the only paragraph that a list of one had before. Returns why Word didn't take it, or "".
-async function evenStyle(context, { field, text }, { asLast = false } = {}) {
+// Which entries of a list have the paragraph style of another entry since it was written: {names, isFirst, isLast}, or NOWHERE. A new entry, or one that has moved, is in the style of the one it
+// was put behind, and the paper that comes to stand first or last in that of the one before it, because these two paragraphs stay whatever becomes of the list. Without a click on Update only
+// these are put right: all others are as the person has them, also one that got another text in its own paragraph. `old`: the list's text before; `text`, `changes`: what was written, and `way`: how;
+// `stays`: the lines of the person's own.
+const NOWHERE = { names: new Set() };
+function placedIn(old, { text, changes }, way, stays = []) {
+  const [were, are] = [old, text].map((all) => linesIn(all).map(nameOf));
+  const own = new Set(stays.map(({ line }) => nameOf(line)));
+  // What an entry was before: the same text, or the one that is most like it if that is gone: a year got a letter, or a title was corrected.
+  const [before, fresh] = [new Map(were.map((name) => [name, name])), linesIn(text).filter((line) => !were.includes(nameOf(line)))];
+  linesIn(old).filter((line) => !are.includes(nameOf(line))).forEach((line) => {
+    const like = entryLike(line, fresh);
+    const at = like >= 0 ? like : fresh.findIndex((x) => entryLike(x, [line]) === 0);
+    if (at >= 0) before.set(nameOf(fresh[at]), nameOf(line));
+  });
+  const isOther = (name, place) => !own.has(name) && before.get(name) !== were[place];
+  const names = new Set();
+  for (const { at, runs, after = [] } of (way === "few" && changes) || []) {
+    for (const name of [...(runs && at > 0 && at < were.length - 1 ? [runs] : []), ...after].map((line) => nameOf(plainText(line)))) if (isOther(name, at)) names.add(name);
+  }
+  const [isFirst, isLast] = [isOther(are[0], 0), isOther(are[are.length - 1], were.length - 1)];
+  return names.size || isFirst || isLast ? { names, isFirst, isLast } : NOWHERE;
+}
+// Whether the entry `i` of `count` is one of these (`only`; null: all of them).
+const isPlaced = (only, i, count, line) => !only || (i === 0 && only.isFirst) || (i === count - 1 && only.isLast) || only.names.has(nameOf(line));
+const isOdd = (style, usual) => Boolean(style) && style !== usual;
+// Gives every entry the usual style. `asLast`: that of the last entry, the only paragraph that a list of one had before; `only`: which entries may get it
+// (placedIn), or null for all. Returns why Word didn't take it, or "".
+async function evenStyle(context, { field, text }, { asLast = false, only = null } = {}) {
   try {
-    const { paragraphs } = field.result;
+    const { result } = field;
+    const { paragraphs } = result;
     paragraphs.load("items/style");
+    result.load("text");
     await context.sync();
+    if (only && result.text !== text) return "";                                  // the person has typed there since then: the next Update looks at all of them
+    const lines = linesIn(text);
     const all = paragraphs.items.slice(0, entriesIn(text));
     const ends = [all[0], all[all.length - 1]];
     const starts = ends.map(startOf);
@@ -961,7 +997,7 @@ async function evenStyle(context, { field, text }, { asLast = false } = {}) {
     const styles = all.length > 1 ? [first, ...between, last] : [last];
     const usual = asLast ? last : usualStyle(styles, ours().map(({ name }) => name));
     if (!usual) return "";
-    all.forEach((p, i) => { if (styles[i] && styles[i] !== usual) p.style = usual; });
+    all.forEach((p, i) => { if (isOdd(styles[i], usual) && isPlaced(only, i, all.length, lines[i])) p.style = usual; });
     await context.sync();
     return "";
   } catch (err) { return wordError(err); }
@@ -1109,8 +1145,8 @@ async function setListLayout(context, lists, layout) {
   } catch (err) { return wordError(err); }
 }
 // {styles: those of its entries, or null if an entry has a layout of its own, ends: its first entry and its last one, of which the XML doesn't say that, isMixed: whether
-// an entry is in another style than it should be}, or null if each entry has to be asked.
-async function stylesNow(context, { field, text }) {
+// an entry is in another style than it should be (`only`: see evenStyle)}, or null if each entry has to be asked.
+async function stylesNow(context, { field, text }, { only = null } = {}) {
   if (!["PC", "Mac"].includes(String(Office.context.platform)) || entriesIn(text) < 3) return null;
   try {
     const xml = field.result.getOoxml();
@@ -1131,7 +1167,10 @@ async function stylesNow(context, { field, text }) {
     // The XML has the English names of Word's own styles, whatever the person's language is, and everything else has theirs.
     const inEnglish = new Map([[second.style, styles[0]], ...ours().map(({ style, name }) => [name, style])]);
     const own = (await endStyles(context, [first, ends[at]], [starts[0], starts[at]], { field, text }, [second.style])).map((name) => inEnglish.get(name) || name);
-    return { styles: stylesOf(xml.value, text, { isPlain: true }), ends: [first, ends[at]], isMixed: Boolean(usualStyle([own[0], ...styles, own[1]])) };
+    const all = [own[0], ...styles, own[1]];
+    const usual = usualStyle(all);
+    const lines = linesIn(text);
+    return { styles: stylesOf(xml.value, text, { isPlain: true }), ends: [first, ends[at]], isMixed: Boolean(usual) && all.some((style, i) => isOdd(style, usual) && isPlaced(only, i, all.length, lines[i])) };
   } catch { return null; }
 }
 // How many paragraphs of a list's range are its own: Word also gives the one after them if the list ends in a paragraph mark.

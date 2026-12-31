@@ -26,6 +26,7 @@ const wordsIn = (data) => wordsOf(textsIn(data).join(" ").replace(/<[^>]*>/g, ""
 // The lines of a list's text. A manual line break (\v) is part of its line.
 export const textLines = (text) => text.replace(/[\r\n\v]+$/, "").split(/\r\n?|\n/);
 const unnumbered = (line) => line.replace(NUMBER, "");
+const formOf = (line) => (NUMBER.exec(line) || [""])[0].replace(/\d+/, "#");      // "#." and a tab, say, or ""
 const wordsOfLine = (line) => wordsOf(unnumbered(line));
 const isNumber = (w) => /^\p{N}/u.test(w);
 const namesIn = (data) => new Set(data.flatMap((d) => wordsIn({ of: [d.author, d.editor, d["container-author"], d.translator] })));
@@ -55,7 +56,8 @@ function partOf(words, has, without = new Set()) {
 // The same (`isUnsure`) for words typed into the entry of a paper that is no longer cited, and for an entry that is changed in several places.
 // `theirs`: Map of the names of the lines that were left before -> whether the person has been told; `isOther`: the list is in a style that isn't known.
 // `near`: the words with some letters around them, without spaces: as long as the list has that, they are still there (`isStill`).
-export function typedInto(text, entries, about, { wrote = new Map(), last = new Set([...wrote.values()].map((x) => x.paper)), isAsked = false, theirs = new Map(), isOther = false } = {}) {
+// `hasNumbers`: whether this session has left the list with numbers, null if it doesn't know. In `wrote`, `isBoth`: it has written this text with a number and without.
+export function typedInto(text, entries, about, { wrote = new Map(), last = new Set([...wrote.values()].map((x) => x.paper)), isAsked = false, theirs = new Map(), isOther = false, hasNumbers = null } = {}) {
   const lines = textLines(text);
   const texts = entries.map(({ runs }) => plainText(runs));
   const isKnown = wrote.size > 0;                      // this session has written the list
@@ -69,9 +71,25 @@ export function typedInto(text, entries, about, { wrote = new Map(), last = new 
   // Two entries with the paragraph mark between them gone.
   const isJoined = (line) => { const all = nameOf(line); return [...places.keys()].some((x) => x && all.startsWith(x) && [all.slice(x.length), all.slice(x.length).replace(/^[[(]?\d+[\])]?\.?/, "")].some((y) => places.has(y))); };
   const isNew = (line) => !isNothing(line) && !places.has(nameOf(line)) && !isJoined(line);
-  // A number in front of an entry, in a style without any: the person typed it, unless this session has written it. In a list that it hasn't, not if most lines have one: that is another style's.
+  // A number in front of an entry, in a style without any: the person typed it, unless this session has written it. When the change from a style with numbers stops before the list is written, the
+  // list still has those. Its other lines tell (`inNumbers`: null if they don't agree, as in a list that is half done), and if nobody has left them as they were, what this session did last. In a
+  // list that it hasn't written, not if most lines have one: that is another style's.
   const isMost = lines.filter((line) => NUMBER.test(line)).length >= lines.length / 2;
-  const isCounted = (line) => !isNumbered && NUMBER.test(line) && (isKnown ? !NUMBER.test((wrote.get(nameOf(line)) || { text: "" }).text) : !isMost);
+  const isAsWritten = (line, own) => !NUMBER.test(own.text) || formOf(line) === formOf(own.text);
+  const votes = new Set(lines.map((line) => [line, wrote.get(nameOf(line))]).filter(([line, own]) => own && !own.isBoth && isAsWritten(line, own)).map(([, own]) => NUMBER.test(own.text)));
+  const inNumbers = votes.size ? (votes.size === 1 ? votes.has(true) : null) : hasNumbers;
+  const isCounted = (line) => {
+    if (isNumbered || !NUMBER.test(line)) return false;
+    const own = wrote.get(nameOf(line));
+    if (!isKnown) return !isMost;
+    // Of a line in the old style that Cite has left as it was, the list's own number has gone by now.
+    return own && !own.isBoth ? !NUMBER.test(own.text) || (inNumbers === false && !isAsWritten(line, own)) : inNumbers === false;
+  };
+  // Whether a line with words of theirs in it, the entry `e`, has a number of the list's own. If nothing else tells, that text of the entry does which is most like the line, and where both
+  // styles print it alike, most lines.
+  const nearest = (line, e) => e.texts.map((t) => ({ t, isOther: NUMBER.test(t) !== isMost, ...between(unnumbered(line), unnumbered(t)) }))
+    .sort((a, b) => a.words.length - b.words.length || a.isOther - b.isOther)[0];
+  const isListed = (line, e) => isNumbered || (!isKnown ? isMost : inNumbers === null ? NUMBER.test(nearest(line, e).t) : inNumbers);
   if (!lines.some((line) => isNew(line) || isCounted(line))) return [];
   // With the document's own data, if the library has other data by now: those are entries too.
   const older = entries.map(({ id }) => (isKnown || isOther ? [] : about(id).texts));
@@ -154,7 +172,7 @@ export function typedInto(text, entries, about, { wrote = new Map(), last = new 
     // Written by hand after that paper's entry had gone, or that entry with more in it.
     if (e.entry === null) { if (!last.has(e.paper) || isTyped(line, e, like, without)) later.push({ line, at, isUnsure: last.has(e.paper) }); continue; }
     entryAt.set(at, e.entry);
-    if (isCounted(line) || isTyped(line, e, like, without)) typed.push({ line, at, e });
+    if ((NUMBER.test(line) && !isListed(line, e)) || isTyped(line, e, like, without)) typed.push({ line, at, e });
   }
   // Whether a line has a word that its entry hasn't, neither now nor in that one of its earlier texts that is most like the line (`like`). "J. Am. Chem. Soc." is typed too, though the
   // reference knows that name.
@@ -191,9 +209,9 @@ export function typedInto(text, entries, about, { wrote = new Map(), last = new 
   for (const x of typed) {
     if (isProgram && byProgram.includes(x)) continue;
     const { line, at, e } = x;
-    const is = isCounted(line) ? line : unnumbered(line);
-    const [{ words, from }] = e.texts.map((t) => between(is, unnumbered(t))).sort((a, b) => a.words.length - b.words.length);
-    const near = bare(is.slice(0, from)).slice(-12) + bare(words);
+    const { is, front } = isListed(line, e) ? withoutOwn(line, e.texts) : { is: line, front: "" };
+    const { words, from } = between(is, unnumbered(nearest(line, e).t));
+    const near = front ? bare(front) : bare(is.slice(0, from)).slice(-12) + bare(words);
     const cut = `${/\S*$/.exec(is.slice(0, from))[0]}${/^\S*/.exec(is.slice(from))[0]}`;      // only letters taken out: the word they were in
     found.push({ entry: e.entry, at, line, is, words: words.trim() || cut, near: from ? near : near + bare(is.slice(from + words.length)).slice(0, 12) });
   }
@@ -210,6 +228,20 @@ export function typedInto(text, entries, about, { wrote = new Map(), last = new 
   const inRow = isKnown ? new Set() : inRowOf(lines, entryAt);
   later.forEach((x) => { if (isAsked || alike.has(x.at) || theirs.has(nameOf(x.line)) || !inRow.has(x.at)) own(x, x.isUnsure || !isKnown, inRow.has(x.at)); });
   return found.sort((a, b) => a.at - b.at);
+}
+
+// A line without the list's own number, and `front`: all up to that number, if something was typed in front of it. `texts`: what the entry says. The list's own number looks as it does there ("3." and a
+// tab, say) and is the first thing in the line, or stands right in front of the entry: "See 3.", but also "77. 3.".
+function withoutOwn(line, texts) {
+  const forms = texts.map(formOf).filter(Boolean);
+  const starts = texts.map((t) => bare(unnumbered(t)).slice(0, 12)).filter(Boolean);
+  for (const m of line.matchAll(/(^|[\s\u00a0])([[(]?\d+[\])]?\.?)(?=([\s\u00a0]+))/g)) {
+    const [from, to] = [m.index + m[1].length, m.index + m[0].length + m[3].length];
+    if (!forms.includes(formOf(line.slice(from, to)))) continue;
+    if (!from) break;
+    if (starts.some((t) => bare(line.slice(to, to + 60)).startsWith(t))) return { is: line.slice(0, from) + line.slice(to), front: line.slice(0, to) };
+  }
+  return { is: unnumbered(line), front: "" };
 }
 
 // Not if most entries have the same words in the place of others ("https", "org"): that was another program, or an older style.

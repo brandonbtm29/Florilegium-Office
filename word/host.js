@@ -220,7 +220,7 @@ const unformat = (one) => alone(async () => { await connect(); return session.un
 const show = (id) => goToFlorilegium({ connection, library, id });
 
 const windows = createWindows({
-  address: new URL("../shared/window.html", import.meta.url).href,
+  address: new URL("../shared/window.html?v=0.8.0", import.meta.url).href,
   calls: {
     connect: async () => { await connect(); return citeData(); },
     insert: (ids, how) => host.runFromWindow(insert(ids, how)),

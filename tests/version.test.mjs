@@ -14,6 +14,8 @@ test("the manifest, the changelog and every ?v= carry the add-in's version", () 
       const text = read(`${dir}/${f}`);
       for (const [, v] of text.matchAll(/\?v=([\d.]+)/g)) assert.equal(v, ADDIN_VERSION, `${dir}/${f}`);
       for (const [line] of text.matchAll(/^(?:import|export) .*from "\.[^"]*";$/gm)) assert.match(line, /\?v=/, `${dir}/${f}: ${line}`);
+      // The page in the add-in's windows as well: an old one beside a new add-in, or the other way round, leaves out what the other says.
+      if (dir === "word") for (const [address] of text.matchAll(/new URL\("[^"]*"/g)) assert.match(address, /\?v=/, `${dir}/${f}: ${address}`);
     }
   }
 });

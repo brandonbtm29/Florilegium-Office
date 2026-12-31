@@ -12,7 +12,7 @@ import { leaveOutYear } from "./shown.js?v=0.8.0";
 import { citesOf, signatureOf } from "./instant.js?v=0.8.0";
 import { markedIds, overviewOf } from "./overview.js?v=0.8.0";
 import { isStill } from "./byhand.js?v=0.8.0";
-import { bare, createWritten, nameOf } from "./entries.js?v=0.8.0";
+import { NUMBER, bare, createWritten, nameOf } from "./entries.js?v=0.8.0";
 import { writeAlone } from "./alone.js?v=0.8.0";
 import { htmlRuns, plainText } from "./richtext.js?v=0.8.0";
 import { notedRuns } from "./noted.js?v=0.8.0";
@@ -57,6 +57,7 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
   const written = createWritten();                     // the reference lists
   const wrote = new Map();                             // and their entries, whatever became of them (typedInto in byhand.js)
   let inLists = new Set();                             // the papers that have one now
+  let hasNumbers = null;                               // whether these entries have numbers in front, null if nobody knows
   const theirs = new Map();                            // the lines there that are no entry -> whether the person knows of them
   let looked = null;                                   // what the last look has read
   const proven = new Set();                            // what Word has taken as written in this session: "runs", a citation's text, and "code"
@@ -262,7 +263,7 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
     const listed = (d.extras.listed || []).map((k) => ({ uris: k.uris, itemData: known.items[florilegiumId(k.uris)] || k.itemData }));
     onProgress("Working out the citations…");
     const plan = planRefresh({ citations: d.citations, lists: d.lists, formatter, library: known.items, answers, listed, ours,
-      byHand: thorough || restyle ? "tell" : "keep", before, isOther: restyle && !before, wrote, last: inLists, theirs });
+      byHand: thorough || restyle ? "tell" : "keep", before, isOther: restyle && !before, wrote, last: inLists, theirs, hasNumbers });
     // A text marker in the list is named by itself (told).
     const isMore = ({ words }) => { const rest = inList.reduce((text, m) => text.replace(m, ""), words); return rest === words || /[\p{L}\p{N}]/u.test(rest); };
     const [typedOver, stays] = [plan.typedOver, plan.stays].map((all) => all.filter((x) => isMore({ words: x.line, ...x })));
@@ -286,21 +287,28 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
     const filled = Boolean(plan.layout && plan.layout.entries.length) && d.lists.length > plan.listProblems.length;
     const listStyle = filled && (restyle ||
       (!(d.prefs && d.prefs.style.bibliographyStyleHasBeenSet) && plan.lists.some((l) => l.runs)));
-    const prefs = await saveSettings(d, chosen, formatter, { restyle, listStyle, reread: plan.reread, listed });
+    const prefs = await saveSettings(d, chosen, formatter, { restyle, listStyle, reread: plan.reread, listed: [...listed, ...plan.uncopied] });
     ours.learn(plan.citations);
     const noteLists = written.plan(d.lists.map((l) => l.text), plan.lists.filter((l) => l.runs), { whole: listStyle, thorough, restyle });
     // Before it is written: where the person types then, this stops, and the next Update has to know what is theirs.
     if (!waits) {
-      plan.entries.forEach((e) => { if (e.paper || !wrote.has(nameOf(e.text))) wrote.set(nameOf(e.text), e); if (e.paper) inLists.add(e.paper); });
+      plan.entries.forEach((e) => {
+        const was = wrote.get(nameOf(e.text));
+        const isBoth = Boolean(was) && (was.isBoth || NUMBER.test(was.text) !== NUMBER.test(e.text));      // two styles that differ in the numbers only
+        if (e.paper || !was) wrote.set(nameOf(e.text), { ...e, isBoth });
+        if (e.paper) inLists.add(e.paper);
+      });
       [...plan.stays, ...plan.typedOver.filter((x) => x.isOwn)].forEach(({ line, isUnsure }) => theirs.set(nameOf(line), theirs.get(nameOf(line)) || !isUnsure));
     }
     const { laidOut, inFront, ...done } = await doc.applyPlan(d, plan, { onProgress, listStyle, meanwhile, isAsked: thorough || restyle, trial: partsOf(plan).some((part) => !proven.has(part)),
       lookInFront: behindNames.map((w) => w.index) }).catch(async (err) => {
       if (err.ways) noteLists({ odd: [err], ways: err.ways });        // maybe nobody typed there, and Word can't do it this way
+      if (err.isListBegun && hasNumbers !== plan.hasNumbers) hasNumbers = null;
       throw err.isListBegun ? await alsoGone(err, report.typedOver, inList) : err;
     });
     noteLists(done);
     if (!waits) inLists = new Set(plan.entries.flatMap((e) => (e.paper ? [e.paper] : [])));
+    if (!waits) ({ hasNumbers } = plan);
     [...report.stays, ...report.typedOver.map((x) => x.line)].forEach((line) => { if (theirs.has(nameOf(line))) theirs.set(nameOf(line), true); });
     if (done.odd.length) proven.clear(); else partsOf(plan).forEach((part) => proven.add(part));
     const { citations, lists, layout, trips } = done.took;

@@ -23,7 +23,7 @@ when there is something you need to know.
    "(Kim et al., 2020)" and numbers.
 5. **Go to Florilegium** brings it to the front.
 
-The presentation keeps the references it cites and the style, so anyone it is shared with can Refresh it with
+The presentation keeps the references it cites and the style, so anyone it is shared with can update it with
 the add-in, even without Florilegium.
 
 ## Word (first version)
