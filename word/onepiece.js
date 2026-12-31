@@ -5,8 +5,8 @@
 // What isn't known stays out: with anything in the XML beside paragraphs, runs, text and tabs (a tracked change, a comment, a link, a
 // picture, a bookmark of the person's own), it is written entry by entry, as before.
 
-import { plainText, sameRuns } from "./richtext.js?v=0.8.0";
-import { NUMBER, bare, linesOf, nameOf, withoutNumber } from "./entries.js?v=0.8.0";
+import { mergeRuns, plainText } from "./richtext.js?v=0.8.0";
+import { NUMBER, bare, linesOf, nameOf, sameLook } from "./entries.js?v=0.8.0";
 
 const unescape = (s) => s.replace(/&(?:#x([0-9a-f]+)|#(\d+)|(lt|gt|quot|apos|amp));/gi, (_, hex, dec, name) => (hex ? String.fromCodePoint(parseInt(hex, 16))
   : dec ? String.fromCodePoint(Number(dec)) : { lt: "<", gt: ">", quot: '"', apos: "'", amp: "&" }[name]));
@@ -66,13 +66,70 @@ function runsOf(inner) {
   return runs;
 }
 
+// Only the formats of its text, to know which entries are right as they are: the runs of its entries with a line break in between, or null. What
+// stands beside the text, such as a comment, a note or a bookmark, doesn't matter here. `old`: the list's text as Word has it. An entry that can't be told gets
+// formats that no style gives, so it is written again.
+const [EACH_P, EACH_R] = [/<w:p(?:\s[^>]*?)?(?:\/>|>([\s\S]*?)<\/w:p>)/g, /<w:r(?:\s[^>]*?)?>([\s\S]*?)<\/w:r>/g];
+const PIECE = /<w:(?:t|delText)(?:\s[^>]*?)?>([^<]*)<\/|<w:tab\s*\/>/g;
+const UNKNOWN = { i: true, b: true, sup: true, sub: true, sc: true, u: true };
+// A character style has formats that aren't said here. Only that of a link is known, which Word makes of an address by itself.
+const NO_WAY = /<w:rPrChange\b|<w:rStyle(?![^>]*w:val="Hyperlink")\b/;
+const isOn = (props, tag) => { const m = new RegExp(`<w:${tag}(\\s[^>]*)?/>`).exec(props); return Boolean(m) && !/w:val="(?:0|false|off|none)"/.test(m[1] || ""); };
+function lookOfRun(content) {
+  const [all, props = ""] = PROPERTIES("w:rPr").exec(content.trimStart()) || [""];
+  const text = [...content.trimStart().slice(all.length).matchAll(PIECE)].map(([, letters]) => (letters === undefined ? "\t" : unescape(letters))).join("");
+  return { text, ...(NO_WAY.test(props) ? UNKNOWN : { i: isOn(props, "i"), b: isOn(props, "b"), sc: isOn(props, "smallCaps"), u: isOn(props, "u"),
+    sup: /w:val="superscript"/.test(props), sub: /w:val="subscript"/.test(props) }) };
+}
+export function looksOf(xml, old) {
+  const [, body] = /<w:body>([\s\S]*)<\/w:body>/.exec(String(xml || "")) || [];
+  if (body === undefined) return null;
+  const were = old.replace(/[\r\n\v]+$/, "").split(/\r\n?|\n/);
+  const all = [...body.matchAll(EACH_P)].map(([, inner = ""]) => mergeRuns([...inner.matchAll(EACH_R)].map(([, content]) => lookOfRun(content))));
+  if (all.length < were.length) return null;
+  return were.flatMap((text, i) => [...(i ? [{ text: "\n" }] : []), ...(bare(plainText(all[i])) === bare(text) ? all[i] : [{ ...UNKNOWN, text }])]);
+}
+
+// The paragraph styles that Florilegium's lists and EndNote's have. Their layout belongs to the citation style, so what an entry says of its own there goes when
+// a style is chosen: EndNote writes "first line 0" on each of its entries.
+export const LIST_STYLES = ["Bibliography", "EndNote Bibliography"];
+const OWN_LAYOUT = /<w:(?:ind|spacing)\b[^>]*\/>/g;
+// Both may also stand in what is said of the paragraph's mark, where they mean something else.
+const beforeMark = (props) => props.split("<w:rPr")[0];
+const withoutOwn = (props) => beforeMark(props).replace(OWN_LAYOUT, "") + props.slice(beforeMark(props).length);
+// Of a paragraph's properties: the name of its style, or undefined if the package doesn't say.
+function namesIn(xml) {
+  const names = new Map();
+  let usual = "Normal";
+  for (const [, about, inner] of xml.matchAll(/<w:style\s([^>]*)>([\s\S]*?)<\/w:style>/g)) {
+    const [, id] = /w:styleId="([^"]*)"/.exec(about) || [];
+    const [, name] = /<w:name\s[^>]*w:val="([^"]*)"/.exec(inner) || [];
+    if (id && name) names.set(id, unescape(name));
+    if (name && /w:type="paragraph"/.test(about) && /w:default="(?:1|true|on)"/.test(about)) usual = unescape(name);
+  }
+  return (props) => { const [, id] = /<w:pStyle\s[^>]*w:val="([^"]*)"/.exec(props) || []; return id === undefined ? usual : names.get(id); };
+}
+// The styles that the entries of a list are in, by name, without the first and the last one: Word doesn't say those reliably. Null if the XML can't tell. `isPlain`:
+// also if one of them has indents or spacing of its own, or by a numbering. To ask Word for the same, paragraph by paragraph, took about 10 seconds for
+// 150 entries (Word for Windows, 2026-12-31).
+export function stylesOf(xml, old, { isPlain = false } = {}) {
+  const [, body] = /<w:body>([\s\S]*)<\/w:body>/.exec(String(xml || "")) || [];
+  const count = old.replace(/[\r\n\v]+$/, "").split(/\r\n?|\n/).length;
+  if (body === undefined || count < 3) return null;
+  const all = [...body.matchAll(EACH_P)].map(([, inner = ""]) => (cut(inner.trimStart(), PPR) || [[""]])[0][0]).slice(0, count);
+  if (all.length < count) return null;
+  const between = all.slice(1, -1);
+  const names = between.map(namesIn(xml));
+  return names.includes(undefined) || (isPlain && between.some((props) => /<w:(?:ind|spacing|numPr|pPrChange)\b/.test(beforeMark(props)))) ? null : [...new Set(names)];
+}
+
 // ------------------------------------------------------------------ and written
 // The formats a citation style gives, each where the schema has it among a run's properties.
 const XML = { i: "<w:i/><w:iCs/>", b: "<w:b/><w:bCs/>", sc: "<w:smallCaps/>", u: '<w:u w:val="single"/>', sup: '<w:vertAlign w:val="superscript"/>', sub: '<w:vertAlign w:val="subscript"/>' };
-const OWN = /<w:(?:b|bCs|i|iCs|smallCaps|u|vertAlign)(?:\s[^>]*)?\/>/g;
+const OWN = /<w:(?:rStyle|b|bCs|i|iCs|smallCaps|u|vertAlign)(?:\s[^>]*)?\/>/g;        // a style on a few words, such as Strong, would be all over the entry
 const PLACES = [["b", "i"], ["sc"], ["u"], ["sup", "sub"]];
 // What may stand in front of each of these places. Everything else comes behind the last one of them.
-const FRONT = ["rStyle rFonts", "caps", "strike dstrike outline shadow emboss imprint noProof snapToGrid vanish webHidden color spacing w kern position sz szCs highlight", "effect bdr shd fitText"]
+const FRONT = ["rFonts", "caps", "strike dstrike outline shadow emboss imprint noProof snapToGrid vanish webHidden color spacing w kern position sz szCs highlight", "effect bdr shd fitText"]
   .map((names) => names.split(" "));
 function propertiesFor(run, base) {
   const inner = (PROPERTIES("w:rPr").exec(base) || [, ""])[1] || "";                                         // eslint-disable-line no-sparse-arrays
@@ -101,12 +158,19 @@ function renumbered(runs, line) {
 
 // `xml`: what Word gave for the list; `old`: the list's text as Word has it; `runs`: what it should be; `known`: the runs Florilegium wrote the
 // last time, if it did; `all`: every entry gets its text again, else only those that changed, and what the person did to the others stays.
-// `first`: for a list of one paragraph, what Word gave for that whole paragraph.
+// `first`: for a list of one paragraph, what Word gave for that whole paragraph. `restyle`: the list gets the layout of another citation style, so its entries lose
+// their own indents and spacing (LIST_STYLES).
+// A new entry looks like most of the others, not like the first one: that may have a page break in front of it.
 // The last paragraph of a list comes without its mark, and Word for Mac gives no style for it then (seen on 2026-12-31). In the document it keeps
 // its mark, so that is right, but no other entry may take its look from there: they all looked like body text, in a list inserted again.
 // Returns {xml}, or {why} it can't be done.
 const LOOKS = /<w:p(?:\s[^>]*?)?>\s*(<w:pPr>[\s\S]*?<\/w:pPr>)/;
-export function onePiece(xml, old, runs, { known = null, all = false, first = "" } = {}) {
+function most(all) {
+  const count = new Map();
+  all.forEach((x) => count.set(x, (count.get(x) || 0) + 1));
+  return [...count].reduce((a, b) => (b[1] > a[1] ? b : a))[0];
+}
+export function onePiece(xml, old, runs, { known = null, all = false, first = "", restyle = false } = {}) {
   const m = /^([\s\S]*<w:body>)([\s\S]*)(<\/w:body>[\s\S]*)$/.exec(String(xml || ""));
   if (!m) return { why: "Word gave the list without a text" };
   let there;
@@ -119,22 +183,26 @@ export function onePiece(xml, old, runs, { known = null, all = false, first = ""
   }
   const lines = linesOf(runs);
   const looks = own.length > 1 ? own.slice(0, -1).map((p) => p.props) : [(LOOKS.exec((/<w:body>[\s\S]*/.exec(first) || [""])[0]) || [, ""])[1]];       // eslint-disable-line no-sparse-arrays
+  if (restyle) {
+    const nameIn = namesIn(xml);
+    looks.forEach((props, i) => { if (LIST_STYLES.includes(nameIn(props))) looks[i] = withoutOwn(props); });
+  }
   const before = new Map((known ? linesOf(known) : []).map((line) => [nameOf(plainText(line)), line]));
   const places = new Map();                            // what an entry says without its number -> the paragraphs that say it
   own.forEach((p, i) => { const name = nameOf(textOf(p)); places.set(name, [...(places.get(name) || []), i]); });
-  let near = 0;
+  const bases = own.map((p) => propertiesFor({}, (p.runs.find((r) => r.text.trim()) || { props: "" }).props));
+  const usual = { props: most(looks.length > 1 ? looks.slice(1) : looks), base: most(bases) };
   const made = lines.map((line, k) => {
     const name = nameOf(plainText(line));
     const at = (places.get(name) || []).shift();
-    if (at !== undefined) near = at;
     // The field starts in the first paragraph and ends in the last one: those keep their place.
     const isLast = k === lines.length - 1;
-    const place = own[k === 0 ? 0 : isLast ? own.length - 1 : near];
+    const place = k === 0 ? 0 : isLast ? own.length - 1 : at;
     const wrote = before.get(name);
-    const isSame = at !== undefined && !all && (!wrote || sameRuns(withoutNumber(wrote), withoutNumber(line))) &&
-      Boolean(NUMBER.exec(textOf(own[at]))) === Boolean(NUMBER.exec(plainText(line)));
-    const base = (own[near].runs.find((r) => r.text.trim()) || { props: "" }).props;
-    return { open: at !== undefined && place === own[at] ? place.open : "", props: isLast ? own[own.length - 1].props : looks[Math.min(own.indexOf(place), looks.length - 1)],
+    const isSame = at !== undefined && !all && (!wrote || sameLook(wrote, line)) && Boolean(NUMBER.exec(textOf(own[at]))) === Boolean(NUMBER.exec(plainText(line)));
+    const props = isLast ? own[own.length - 1].props : k === 0 ? looks[0] : at > 0 && at < looks.length ? looks[at] : usual.props;
+    const base = at === undefined ? usual.base : bases[at];
+    return { open: at !== undefined && place === at ? own[at].open : "", props,
       runs: isSame ? renumbered(own[at].runs, line) : line.map((r) => ({ props: propertiesFor(r, base), text: r.text })) };
   });
   return { xml: m[1] + [...made, ...more].map(paragraphXml).join("") + there.behind + m[3] };

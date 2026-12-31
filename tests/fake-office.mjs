@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 export function installOffice({ platform = "Mac" } = {}) {
-  const fake = { buttons: {}, windows: [], opened: 0, hidden: 0, links: [], refuse: 0, closedLate: false, startup: "None", startups: [],
+  const fake = { buttons: {}, windows: [], opened: 0, hidden: 0, links: [], refuse: 0, closedLate: false, loads: 0, startup: "None", startups: [],
     seen: () => {} };                                  // tells who listens that the page is shown or hidden; the person can do both
   // One list of listeners for all windows, as in Office's own script (word-mac-16.00.debug.js, December 2026): what comes while
   // nobody listens waits, and a "closed" event takes the listeners away once they have heard it.
@@ -40,7 +40,7 @@ export function installOffice({ platform = "Mac" } = {}) {
         const say = (m) => (w.open ? fire("message", { message: JSON.stringify(m) }) : null);
         const last = (type) => w.got.filter((m) => m.type === type).pop();
         // Like shared/window.js: it says "ready" until it is shown something.
-        const knock = () => { if (w.open && !last("show")) { say({ type: "ready" }); setTimeout(knock, 3); } };
+        const knock = () => { w.isLoaded = true; if (w.open && !last("show")) { say({ type: "ready" }); setTimeout(knock, 3); } };
         const w = { url, options, open: true, got: [], say,
           closedByPerson: () => { w.open = false; fire("event", { error: 12006 }); },
           press: (name, ...args) => say({ type: "call", id: w.got.length + 100, name, args }),
@@ -60,12 +60,13 @@ export function installOffice({ platform = "Mac" } = {}) {
           messageChild: (s) => w.got.push(JSON.parse(s)),
           close: () => {
             if (!w.open) throw new Error("closed already");
-            w.open = false;
             forget();
+            if (!w.isLoaded) return;                   // Word for Mac leaves it open then, and nobody hears of it anymore (2026-12-31)
+            w.open = false;
             if (fake.closedLate) setTimeout(() => fire("event", { error: 12006 }), fake.closedLate);
           },
         } });
-        knock();
+        if (fake.loads) setTimeout(knock, fake.loads); else knock();      // `loads`: the ms its page takes
       },
     } },
   };

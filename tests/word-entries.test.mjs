@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as doc from "../word/document.js";
 import { changesOf, linesOf } from "../word/entries.js";
-import { onePiece } from "../word/onepiece.js";
+import { looksOf, onePiece, stylesOf } from "../word/onepiece.js";
 import { plainText } from "../word/richtext.js";
 import { typedInto } from "../word/byhand.js";
 import { createSession, describe } from "../word/session.js";
@@ -79,6 +79,25 @@ test("with every entry in its place: until the last step is done, the list has a
   assert.ok(styled > 100, `${styled}`);
 });
 
+test("the same with few changes, when some entries only need other formats", () => {
+  const next = numbers(5);
+  let styled = 0;
+  for (let round = 0; round < 300; round += 1) {
+    const names = Array.from({ length: 6 + next(6) }, (_, i) => `Author N${i}, Paper`);
+    const later = names.slice();
+    later.splice(next(later.length), next(2), "Author New, Paper");
+    const [old, runs] = [names, later].map((all) => runsOf(all));
+    const was = old.map((r) => (r.i && !next(3) ? { ...r, i: false } : r));                 // by hand
+    const changes = changesOf(textOf(old), runs, was);
+    if (!changes) continue;
+    const looks = [];
+    assert.equal(applied(textOf(old), changes, (text) => looks.push(text)), textOf(runs));
+    assert.ok(!looks.slice(0, -1).includes(textOf(runs)), `${names} -> ${later}`);
+    styled += looks.filter((text) => text === textOf(old)).length;
+  }
+  assert.ok(styled > 100, `${styled}`);
+});
+
 test("one more paper in the middle: it is written, and the others only get another number", () => {
   const names = ["Kim", "Lee", "Moss", "Nash", "Olsen"];
   const list = (all) => runsOf(all.map((n, i) => `${i + 1}. ${n}`));
@@ -94,6 +113,10 @@ test("an entry with the same letters and other italics is written again, if it i
   assert.deepEqual(changesOf(textOf(was), now, was).map((c) => c.at), [0]);
   assert.deepEqual(changesOf(textOf(was), now), []);
   assert.deepEqual(linesOf(was)[0], linesOf([was[0], was[1]])[0]);
+  // And one whose number is bold, whatever number it gets.
+  const [bold, plain, less] = [[{ text: "1.\t", b: true }, { text: "Kim\n2.\tLee\n3.\tMoss" }], [{ text: "1.\tKim\n2.\tLee\n3.\tMoss" }], [{ text: "1.\tAdams\n2.\tKim\n3.\tLee\n4.\tMoss" }]];
+  assert.deepEqual([changesOf(textOf(bold), plain, bold), changesOf(textOf(plain), plain, plain)].map((all) => all.map((c) => c.at)), [[0], []]);
+  assert.deepEqual(changesOf("0.\tHill\r" + textOf(bold), less, [{ text: "0.\tHill\n" }, ...bold]).map((c) => [c.at, Boolean(c.runs)]), [[3, false], [2, false], [1, true], [0, true]]);
 });
 
 test("a list with little in common with the old one is written as a whole, and so is a list of one", () => {
@@ -692,6 +715,45 @@ test("a list that was deleted and inserted again: each entry has the look of the
 });
 
 // ------------------------------------------------------------------ in one piece (word/onepiece.js)
+const marksOf = () => list().story.nodes.slice(list().story.nodes.findIndex((n) => n.t === "sep" && n.f === list())).filter((n) => n.c === "\r");
+
+inXml("an entry in another paragraph style gets that of the others with the first Update of a session, however the list is written", async () => {
+  for (const [way, can, count] of [["few", 1.3, 10], ["few", 1.4, 10], ["one", 1.4, 40]]) {
+    beforeEachTime();
+    word.can.WordApiDesktop = can;
+    await documentWith(ids(count));
+    const { asked } = word.log;
+    marksOf()[3].style = "Normal";
+    newSession();
+    addSentence(idOf(41), 0);
+    assert.deepEqual([(await session.refresh({ thorough: true })).odd, ways[0].way], [[], way]);
+    assert.deepEqual([...new Set(marksOf().slice(0, count + 1).map((n) => n.style))], ["Bibliography"], `${way} ${can}`);
+    assert.ok(word.log.asked > asked + count);
+  }
+});
+
+inXml("a new style: the look of the first entry is its own, and the others don't get it", async () => {
+  await documentWith(ids(30));
+  marksOf()[0].style = "Normal";                       // or with a page break in front of it
+  await session.changeStyle("apa");
+  assert.equal(ways[0].way, "one");
+  assert.deepEqual(marksOf().slice(0, 30).map((n) => n.style), ["Normal", ...ids(29).map(() => "Bibliography")]);
+});
+
+inXml("a new style doesn't show that Word keeps the layout of a list in one piece: that is still looked at afterwards", async () => {
+  await documentWith(ids(42), "apa");
+  newSession();
+  await session.changeStyle("nature");
+  assert.equal(ways[0].way, "one");
+  word.past = [];
+  for (const [bad, way, why] of [["look", "few", /Indent/], [null, "one", /^$/], ["look", "one", /^$/]]) {          // once it was right, nobody asks anymore
+    word.badXml = bad;
+    deleteSentence(0);
+    await session.refresh();
+    assert.equal(ways[0].way, way);
+    assert.match(ways[0].one, why);
+  }
+});
 
 for (const style of ["nature", "apa"]) {
   inXml(`${style}: whatever comes, goes or moves, the list is the same as one written step by step`, async () => {
@@ -713,7 +775,7 @@ for (const style of ["nature", "apa"]) {
       assert.deepEqual(now(), await whole(cited, style), `round ${round}`);
       seen.push(ways[0].way);
     }
-    assert.ok(seen.filter((way) => way === "one").length >= (style === "apa" ? 1 : 3), seen.join());
+    if (style === "nature") assert.ok(seen.filter((way) => way === "one").length >= 3, seen.join());     // in APA few entries change
   });
 }
 
@@ -733,6 +795,28 @@ inXml("a new number for each entry is one write and one step for Undo", async ()
   assert.deepEqual([r.odd, r.questions, now()], [[], [], await whole(ids(39, 1))]);
 });
 
+inXml("the first Update of a session writes only what isn't right: what stands beside the text of an entry stays, and formats changed by hand go", async () => {
+  const cited = ids(30);
+  await documentWith(cited);
+  const { nodes } = word.body;
+  const at = (text) => word.body.find(text);
+  nodes.splice(at("Paper RAB12CD05"), 0, { t: "note", note: { kind: "Footnote", story: word.body } });       // or a comment
+  type("Paper RAB12CD07.", " ");                       // a space more
+  for (let i = at("Paper RAB12CD09") - 4; i <= at("Paper RAB12CD09"); i += 1) nodes[i].fmt = { ...nodes[i].fmt, bold: true };
+  for (let i = at("11.\t") - 3; i <= at("11.\t"); i += 1) nodes[i].fmt = { ...nodes[i].fmt, bold: true };                                 // and only a number
+  assert.match(look(list()), /<b>11\.\t<\/b>/);
+  for (const [id, place] of [[idOf(35), 30], [idOf(34), 0]]) {      // four entries, then one and all the numbers; all of it would be 500 writes
+    newSession();                                      // Word was closed in between
+    addSentence(id, place);
+    cited.splice(place, 0, id);
+    const { writes } = word.log;
+    const r = await session.refresh({ thorough: true });
+    assert.deepEqual([r.odd, r.typedOver, ways[0].way, look(list())], [[], [], "few", (await whole(cited))[0]]);
+    assert.ok(word.log.writes - writes < 110, `${word.log.writes - writes} writes`);
+    assert.ok(nodes.some((n) => n.t === "note"), "it is still there");
+  }
+});
+
 inXml("a new style, and what the person changed in entries that stay", async () => {
   await documentWith(ids(30));
   list().story.nodes.filter((n) => n.c === "J").forEach((n) => { n.fmt = { ...n.fmt, bold: true }; });
@@ -743,6 +827,28 @@ inXml("a new style, and what the person changed in entries that stay", async () 
   await session.changeStyle("apa");
   assert.equal(ways[0].way, "one");
   assert.deepEqual(now(), await whole([idOf(35), ...ids(30)], "apa"));
+});
+
+inXml("what each paragraph looks like isn't asked one by one, with the first list in one piece or with another style: that takes Word about 10 seconds for 150", async () => {
+  await documentWith(ids(38));
+  const { styles } = word;
+  const marks = () => { const { nodes } = word.body; const at = nodes.findIndex((n) => n.t === "sep" && n.f === list()); return nodes.slice(at).filter((n) => n.c === "\r"); };
+  const asks = async (work) => { const { asked } = word.log; const { pieces } = word; await work(); assert.equal(word.pieces - pieces, 1); return word.log.asked - asked; };
+  newSession();
+  addSentence(idOf(38), 0);
+  assert.ok(await asks(() => session.refresh()) < 15);
+  assert.ok(await asks(() => session.changeStyle("apa")) < 30);
+  assert.deepEqual([styles.Bibliography.leftIndent, marks().filter((n) => n.own && Object.keys(n.own).length)], [36, []]);
+
+  // As EndNote writes them, with a layout of their own on each entry. The line behind the list keeps its own.
+  styles["EndNote Bibliography"] = {};
+  marks().forEach((n) => { Object.assign(n, { style: "EndNote Bibliography", own: { firstLineIndent: 0, spaceAfter: 6 } }); });
+  assert.ok(await asks(() => session.changeStyle("nature")) < 40);
+  const layouts = marks().map(({ style, own = {} }) => [style, own.firstLineIndent ?? styles[style].firstLineIndent, own.spaceAfter ?? styles[style].spaceAfter].join());
+  assert.deepEqual([...new Set(layouts.slice(0, 39))], ["EndNote Bibliography,-19.2,0"]);
+  assert.deepEqual([layouts.length, layouts[39]], [40, "EndNote Bibliography,0,6"]);
+  assert.ok(marks().slice(1, 38).every((n) => !Object.keys(n.own || {}).length), "their style does it, so changes to the style still reach them");
+  assert.equal(now()[0], (await whole([idOf(38), ...ids(38)]))[0]);
 });
 
 for (const [what, reason] of [["line", /empty line|entries|paragraphs/], ["lost", /gone/], ["text", /another text/], ["look", /Indent/], ["error", /GeneralException/]]) {
@@ -786,12 +892,39 @@ inXml("a list with more in it than text is written step by step", async () => {
   const cited = ids(40);
   await documentWith(cited);
   const { nodes } = word.body;
-  const at = nodes.findIndex((n) => n.t === "sep" && n.f === list()) + 600;
-  nodes.splice(at, 0, { t: "note", note: { kind: "Footnote", story: word.body } });
+  nodes.splice(word.body.find("Paper RAB12CD05"), 0, { t: "note", note: { kind: "Footnote", story: word.body } });
   deleteSentence(0);
   await session.refresh();
   assert.deepEqual([ways[0].way, ways[0].one], ["few", "there is w:footnoteReference in the list"]);
   assert.ok(word.body.nodes.some((n) => n.t === "note"), "it is still there");
+});
+
+test("the XML: how the text looks, whatever stands beside it", () => {
+  const r = (text, props = "") => `<w:r w:rsidR="1">${props && `<w:rPr>${props}</w:rPr>`}<w:t xml:space="preserve">${text}</w:t></w:r>`;
+  const xml = (...all) => `<pkg:package><w:body>${all.map((p) => `<w:p><w:pPr><w:rPr><w:b/></w:rPr></w:pPr>${p}</w:p>`).join("")}<w:sectPr/></w:body></pkg:package>`;
+  const looks = (text, ...all) => looksOf(xml(...all), text).map((x) => [x.text, ["i", "b", "sup", "sub", "sc", "u"].filter((f) => x[f]).join(" ")]);
+  const NONE = "i b sup sub sc u";
+  assert.deepEqual(looks("1.\tKim \u0026 Lee\r2.\tH2O", `<w:r><w:t>1.</w:t><w:tab/></w:r><w:commentRangeStart w:id="0"/>${r("Kim &amp; ", '<w:i w:val="0"/><w:b/>')}${r("Lee", "<w:i/><w:iCs/>")}` +
+    '<w:commentRangeEnd w:id="0"/><w:r><w:rPr><w:rStyle w:val="CommentReference"/></w:rPr><w:commentReference w:id="0"/></w:r>',
+  `${r("2.")}<w:r><w:tab/></w:r>${r("H")}${r("2", '<w:vertAlign w:val="subscript"/>')}<w:ins w:id="1">${r("O", '<w:u w:val="none"/><w:smallCaps/>')}</w:ins>`),
+  [["1.\t", ""], ["Kim & ", "b"], ["Lee", "i"], ["\n", ""], ["2.\tH", ""], ["2", "sub"], ["O", "sc"]]);
+  assert.deepEqual(looks("A link\rNo way\rOther", `${r("A ")}<w:hyperlink r:id="rId4">${r("link", '<w:rStyle w:val="Hyperlink"/>')}</w:hyperlink>`,
+    r("No way", '<w:rStyle w:val="Strong"/>'), r("text")), [["A link", ""], ["\n", ""], ["No way", NONE], ["\n", ""], ["Other", NONE]]);
+  assert.deepEqual([looksOf("", "A"), looksOf(xml(r("A")), "A\rB")], [null, null]);
+});
+
+test("the XML: the styles of the entries, unless one has a layout of its own", () => {
+  const p = (style, more = "", mark = "") => `<w:p><w:pPr>${style && `<w:pStyle w:val="${style}"/>`}${more}<w:rPr>${mark}</w:rPr></w:pPr><w:r><w:t>A</w:t></w:r></w:p>`;
+  const style = (id, name, more = "") => `<w:style w:type="paragraph"${more} w:styleId="${id}"><w:name w:val="${name}"/></w:style>`;
+  const names = (...all) => stylesOf(`<pkg:package><w:body>${all.join("")}<w:sectPr/></w:body><w:styles>${style("a", "Normal", ' w:default="1"')}${style("a3", "Bibliography")}${style("b", "Mine &amp; theirs")}</w:styles></pkg:package>`, all.map(() => "A").join("\r"), { isPlain });
+  const own = '<w:ind w:left="720"/>';
+  let isPlain = true;
+  assert.deepEqual(names(p("", own), p("a3", "<w:tabs/>", '<w:spacing w:val="20"/>'), p("a3"), p("", own)), ["Bibliography"]);
+  assert.deepEqual(names(p("a3"), p("a3"), p("b"), p(""), "<w:p><w:r><w:t>A</w:t></w:r></w:p>", p("a3")), ["Bibliography", "Mine & theirs", "Normal"]);
+  for (const more of [own, '<w:spacing w:after="0"/>', '<w:numPr><w:numId w:val="1"/></w:numPr>', "<w:pPrChange/>"]) assert.equal(names(p("a3"), p("a3", more), p("a3")), null, more);
+  assert.deepEqual([names(p("a3"), p("c"), p("a3")), names(p("a3"), p("a3")), stylesOf("", "A\rB\rC")], [null, null, null]);
+  isPlain = false;                                     // when only their names matter
+  assert.deepEqual(names(p("a3"), p("a3", own), p("b"), p("a3")), ["Bibliography", "Mine & theirs"]);
 });
 
 test("the XML: only what is known, each property in its place, and everything else as it was", () => {
@@ -799,7 +932,7 @@ test("the XML: only what is known, each property in its place, and everything el
   const r = (text, props = "") => `<w:r>${props && `<w:rPr>${props}</w:rPr>`}<w:t>${text}</w:t></w:r>`;
   const xml = (...all) => `<pkg:package><w:body>${all.join("")}<w:sectPr/></w:body></pkg:package>`;
   const own = '<w:rFonts w:ascii="Arial"/><w:i/><w:noProof/><w:sz w:val="20"/><w:lang w:val="de-DE"/>';
-  const doc3 = xml(p(r("1", own) + "<w:proofErr w:type=\"x\"/>" + r("2. Kim &amp; Ng, H", own)), p(r("13. Lee")), p(r("14. Moss")));
+  const doc3 = xml(p(r("1", own) + "<w:proofErr w:type=\"x\"/>" + r("2. Kim &amp; Ng, H", own)), p(r("13. Lee", own)), p(r("14. Moss")));
   const old = "12. Kim & Ng, H\r13. Lee\r14. Moss";
   const want = [{ text: "1. Kim & Ng, H\n2. " }, { text: "Lu", b: true, sup: true }, { text: "\n3. Moss" }];
   const { xml: made } = onePiece(doc3, old, want);
@@ -816,4 +949,14 @@ test("the XML: only what is known, each property in its place, and everything el
   assert.match(why("<w:tbl/>", ...three("")), /w:tbl in the list/);
   assert.match(why(...three("").slice(1)), /another text/);
   assert.match(onePiece("", old, want).why, /without a text/);
+
+  // What stands in an entry beside its text: a style on a few words goes with them, and a page break stays with the first entry.
+  const [strong, there] = ['<w:rStyle w:val="Strong"/><w:sz w:val="20"/>', '<w:pStyle w:val="Bibliography"/>'];
+  const all = xml(p(r("Kim"), `${there}<w:pageBreakBefore/>`), p(r("Lee, B.", strong) + r(" Oil.", '<w:sz w:val="20"/>')), p(r("Moss")), p(r("Nash")));
+  const piece = (texts) => onePiece(all, "Kim\rLee, B. Oil.\rMoss\rNash", [{ text: texts.join("\n") }], { all: true }).xml;
+  assert.equal(piece(["Kim", "Lee, B. Oil.", "Moss", "Nash"]), xml(p('<w:r><w:t xml:space="preserve">Kim</w:t></w:r>', `${there}<w:pageBreakBefore/>`),
+    p('<w:r><w:rPr><w:sz w:val="20"/></w:rPr><w:t xml:space="preserve">Lee, B. Oil.</w:t></w:r>'), ...["Moss", "Nash"].map((x) => p(`<w:r><w:t xml:space="preserve">${x}</w:t></w:r>`))));
+  for (const texts of [["K", "L", "M", "N", "O"], ["Adams", "Kim", "Moss", "Nash"]]) {
+    assert.deepEqual([...piece(texts).matchAll(/<w:pPr>(.*?)<\/w:pPr>/g)].map((m) => m[1].includes("pageBreakBefore")), texts.map((_, i) => i === 0), texts.join());
+  }
 });

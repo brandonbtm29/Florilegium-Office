@@ -268,10 +268,12 @@ function preferences({ title = "Florilegium Preferences", connected, status, adv
 }
 
 // ------------------------------------------------------------------ what happened
-function report({ lines = [], questions = [], stopped = false }) {
+// `offer`: a better way to work that the person may choose: {title, text, choices: [{value, text, isMain}]}.
+function report({ lines = [], questions = [], stopped = false, offer = null }) {
   const note = hint("");
   const work = working(note);
-  view.append(make("h1", { textContent: questions.length ? "Citations changed by hand" : "Florilegium" }));
+  const title = make("h1", { textContent: questions.length ? "Citations changed by hand" : offer ? offer.title : "Florilegium" });
+  view.append(title);
   if (lines.length) view.append(make("ul", { className: "lines" }, ...lines.map((l) => make("li", { className: l.kind || "", textContent: l.text }))));
   if (questions.length) {
     view.append(hint("These citations don't show the text the style gives them. Nothing is changed until you choose."),
@@ -281,6 +283,14 @@ function report({ lines = [], questions = [], stopped = false }) {
           make("div", { className: "row buttons" }, button("Show", () => work(() => call("showCitation", q.name, q.now)), { className: "small" }),
             button("Keep mine", answer("keep"), { className: "small" }), button("Use the style's", answer("replace"), { className: "small" })));
       })));
+  }
+  if (offer) {
+    const choose = (value) => () => work(() => call("takeOffer", value));
+    const buttons = offer.choices.map((c) => button(c.text, choose(c.value), c.isMain ? { className: "primary" } : {}));
+    view.append(make("p", { textContent: offer.text }), note, make("div", { className: "buttons" }, buttons[0], make("span", { className: "space" }), ...buttons.slice(1)));
+    title.tabIndex = -1;                               // it comes in the middle of something, so a key pressed just then must not choose
+    title.focus({ preventScroll: true });
+    return;
   }
   const last = closing(...(stopped ? [button("Update the others", () => work(() => call("updateRest")))] : []));
   view.append(note, last);

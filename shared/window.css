@@ -18,7 +18,7 @@ body {
 }
 #view { height: 100%; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
 #view > * { flex: none; }
-h1 { font-size: 15px; font-weight: 600; margin: 0; }
+h1 { font-size: 15px; font-weight: 600; margin: 0; outline: none; }
 p { margin: 0; }
 .hint { font-size: 12px; color: var(--quiet); }
 .ok { color: var(--ok); }

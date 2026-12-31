@@ -24,6 +24,8 @@ the place of the old one and restart Word. With the old one everything still wor
   and new papers aren't in the reference list. Edit Citation changes only that one citation too. The citations panel says how many
   citations wait, with a link to update them. It takes the place of *Only when you click Update*, which put in text markers. *At
   each click* stays the usual setting.
+  When Cite or While you write takes longer than five seconds for the second time, in a document with 20 citations or more, a window asks once whether
+  you want this setting. You can also say that it shouldn't ask again in this document.
 - **More > Update and Save** updates everything and then saves the document. Word doesn't tell add-ins when you save or close a
   document, so the update can't run by itself then. If the update stops, the document isn't saved, and a window says why. A new document
   that has no name yet is saved too: Word asks for the name. If the update has something to tell you, that comes first.
@@ -44,8 +46,10 @@ the place of the old one and restart Word. With the old one everything still wor
   | Preferences, Help | More > Settings, More > Help |
 
 - **Updates in a long document are quicker.** When a paper comes or goes, only the entries of the reference list that change are written,
-  not the whole list. That also means far fewer steps to undo. A new style, and the first Update after you
-  open a document or change the list by hand, still write all of it.
+  not the whole list. That also means far fewer steps to undo. The first Update after you open a document looks at the whole list too, and
+  writes only the entries that aren't as the style has them. Only a new style still writes all of it.
+- **A new style, and the first update after Word has started, should no longer take up to 50 seconds** in a list of 150 entries in Word for
+  Windows. Nearly all of that went into asking Word about the indents and spacing of each entry. Florilegium now reads the list in one go.
 - **A new number no longer rewrites a citation's hidden data**, only the number in the text. That was close to half of the time an update
   took in Word for Windows, and more in a document that Word has become slow with. It also halves the steps to undo. One thing works in
   another way now, in styles with numbers: if you type over just the number, the next update puts the right one back without asking.
@@ -70,6 +74,8 @@ the place of the old one and restart Word. With the old one everything still wor
 - **What you type or cite in a leftover "[?]" stays.** Undo right after Cite may stop at a citation that says only "[?]". If you typed on or cited
   again with the cursor in it, the next Update took that out together with the "[?]". Now only the "[?]" goes, also when you typed several
   paragraphs there.
+- **The small "Working…" window no longer stays open for ever** in Word for Mac when the work was done just as it opened, such as after Citations Panel in a
+  long document.
 - When you chose *Use the style's* for a number you had changed by hand, it came back, but wasn't raised.
 - What you choose about a citation you changed by hand counts for that update only. If you changed it the same way again later, it was written over
   without a question.

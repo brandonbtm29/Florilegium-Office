@@ -16,7 +16,7 @@ import { END, MARKERS, START, beginningOf, looksLike, looksRight, whyNoMarker } 
 import { isAsNoted, isOpen } from "./noted.js?v=0.8.0";
 import { saysTheSame } from "./plan.js?v=0.8.0";
 import { changesOf } from "./entries.js?v=0.8.0";
-import { onePiece } from "./onepiece.js?v=0.8.0";
+import { LIST_STYLES, looksOf, onePiece, stylesOf } from "./onepiece.js?v=0.8.0";
 
 /* global Office, Word */
 
@@ -512,11 +512,11 @@ const MOVED = "The document changed while Florilegium was working on it, so it s
 // write of it (entries.js), and with `isMany` it goes in in one piece (onepiece.js). If neither gives the right text, every entry is written in
 // its place (unless `inPlace` is false), and at last the list as a whole. `ways`: which of these it was, [{index, way: "one", "few", "inPlace" or
 // "whole", one, few, inPlace: why not}]. `took`: how
-// long the citations and the lists took, in ms.
+// long the citations, the lists and their layout took, in ms, and each round trip with citations in it.
 export async function applyPlan(seen, plan, { onProgress = () => {}, listStyle = false, lookInFront = [], meanwhile = false, trial = true } = {}) {
   mustWrite();
   if (!plan.citations.length && !plan.lists.length && !listStyle) {
-    return { written: 0, listsWritten: 0, odd: [], unstyled: "", laidOut: false, inFront: new Map(), ways: [], took: { citations: 0, lists: 0 } };
+    return { written: 0, listsWritten: 0, odd: [], unstyled: "", laidOut: false, inFront: new Map(), ways: [], took: { citations: 0, lists: 0, layout: 0, trips: [] } };
   }
   const start = Date.now();
   const latest = plan.citations.slice().sort((a, b) => b.index - a.index);    // from the end of the document
@@ -532,6 +532,7 @@ export async function applyPlan(seen, plan, { onProgress = () => {}, listStyle =
     let done = 0;
     let unstyled = "";
     let unseen = [];                                   // written, and not looked at yet
+    const trips = [];
     for (const step of steps) {
       for (let i = 0; i < step.length; i += BATCH) {
         const some = step.slice(i, i + BATCH);
@@ -545,7 +546,9 @@ export async function applyPlan(seen, plan, { onProgress = () => {}, listStyle =
           if (w.runs) writeRuns(field.result, w.runs, w.isAsked ? null : formatsOf(w.before));      // changed by hand: in any format
           if (w.code) field.code = w.code;
         }
+        const from = Date.now();
         await turns.context.sync();
+        trips.push(Date.now() - from);
         done += some.length;
         onProgress(`Writing citations: ${done} of ${plan.citations.length}…`);
       }
@@ -570,7 +573,7 @@ export async function applyPlan(seen, plan, { onProgress = () => {}, listStyle =
     };
     // The list in one piece (onepiece.js). Returns "" if it is right then, else what was wrong, with the list as it was.
     const inOnePiece = async (index, w, old, wrong) => {
-      const { problem, isWritten, were } = await writeInOnePiece(turns.context, now.lists[index], w);
+      const { problem, isWritten, were } = await writeInOnePiece(turns.context, now.lists[index], w, listStyle);
       await look();
       const isThere = () => now.citations.length === holds.length && now.lists.length === seen.lists.length;
       if (!isWritten && isThere() && now.lists[index].text === old) return problem;
@@ -597,6 +600,10 @@ export async function applyPlan(seen, plan, { onProgress = () => {}, listStyle =
       };
       if (w.runs) tell(0);
       const { text: old } = now.lists[index];
+      if (w.compare) {
+        const { looks, isMixed } = await looksNow(turns.context, now.lists[index]);
+        if (looks) Object.assign(w, w.compare(looks), { isMixed });
+      }
       // While the person writes only if this Word has already shown that it can: that is taken back with an Undo.
       if (w.runs && w.isMany && canTakeXml() && bare(old) && (w.isTrusted || !meanwhile)) {
         how.one = await inOnePiece(index, w, old, wrong);
@@ -621,6 +628,7 @@ export async function applyPlan(seen, plan, { onProgress = () => {}, listStyle =
         unstyled = await writeList(turns.context, now.lists, w, now.lists[index].text, tell) || unstyled;
         await again();
       }
+      if (w.isMixed && ["one", "few"].includes(how.way)) { await look(); unstyled = await evenStyle(turns.context, now.lists[index]) || unstyled; }
       if (w.runs) ways.push(how);
     }
     if (plan.lists.length) {
@@ -631,9 +639,10 @@ export async function applyPlan(seen, plan, { onProgress = () => {}, listStyle =
       }
     }
     const inFront = await textInFront(turns.context, now.citations, lookInFront);
+    const listed = Date.now();
     const refused = listStyle ? await setListLayout(turns.context, now.lists, plan.layout) : "";
     return { written: plan.citations.length, listsWritten: plan.lists.length, odd, unstyled: refused || unstyled,
-      laidOut: listStyle && !refused, inFront, ways, took: { citations: written - start, lists: Date.now() - written } };
+      laidOut: listStyle && !refused, inFront, ways, took: { citations: written - start, lists: listed - written, layout: Date.now() - listed, trips } };
   }, meanwhile);
 }
 
@@ -681,14 +690,16 @@ async function check(context, now, step, holds) {
 
 // Writes a reference list in one piece. Returns {isWritten, problem: why not, were: its look before, until Word is trusted with this}.
 const canTakeXml = () => ["PC", "Mac"].includes(String(Office.context.platform)) && Office.context.requirements.isSetSupported("WordApiDesktop", "1.4");
-async function writeInOnePiece(context, list, { runs, code, changes, known, isTrusted }) {
+async function writeInOnePiece(context, list, { runs, code, changes, known, isTrusted }, restyle) {
   const { field, text } = list;
   try {
     const given = field.result.getOoxml();
     const first = entriesIn(text) > 1 ? { value: "" } : field.result.paragraphs.getFirst().getRange("Whole").getOoxml();
     const were = isTrusted ? null : await lookOf(context, list);
     if (isTrusted) await context.sync();
-    const { xml, why } = onePiece(given.value, text, runs, { known, all: !changes, first: first.value });
+    const { xml, why } = onePiece(given.value, text, runs, { known, all: !changes, first: first.value, restyle });
+    // The layout comes next (setListLayout), or the style (evenStyle): a list of one has that of the line it was put in.
+    if (were && entriesIn(text) < 2) LOOK.forEach((name) => delete were[name]); else if (were && restyle) LAYOUT.forEach((name) => delete were[name]);
     if (!xml) return { problem: why };
     if (code) field.code = code;
     field.result.insertOoxml(xml, "Replace");
@@ -696,20 +707,30 @@ async function writeInOnePiece(context, list, { runs, code, changes, known, isTr
     return { isWritten: true, problem: "", were };
   } catch (err) { return { problem: wordError(err) }; }
 }
-// What a list looks like, and how many paragraphs there are beside its own: neither the layout of another document nor a line too many would
-// be seen in its text.
+// {looks: its runs as they are, or null if Word can't tell (looksOf), isMixed: its entries are in several paragraph styles}.
+async function looksNow(context, { field, text }) {
+  if (!["PC", "Mac"].includes(String(Office.context.platform))) return {};
+  try {
+    const xml = field.result.getOoxml();
+    await context.sync();
+    return { looks: looksOf(xml.value, text), isMixed: (stylesOf(xml.value, text) || []).length > 1 };
+  } catch { return {}; }
+}
+// What a list looks like, by its second entry, and how many paragraphs there are beside its own: neither the layout of another document nor a line
+// too many would be seen in its text. Nothing here is asked of every paragraph: in Word for Windows that took about 10 seconds with 150 entries (2026-12-31).
 const LAYOUT = ["leftIndent", "firstLineIndent", "lineSpacing", "spaceAfter"];
 const LOOK = ["style", ...LAYOUT];
 async function lookOf(context, { field, text }) {
   const { font, paragraphs } = field.result;
-  const all = context.document.body.paragraphs;
-  font.load("name,size");
-  paragraphs.load(LOOK.map((name) => `items/${name}`).join(","));
-  all.load("items/style");
-  await context.sync();
+  const { body } = context.document;
   const own = entriesIn(text);
-  const one = paragraphs.items[Math.min(1, own - 1)];  // Word gives no style for the first one
-  return { ...Object.fromEntries(LOOK.map((name) => [name, one[name]])), font: font.name, "font size": font.size, "paragraphs beside it": all.items.length - own };
+  const first = paragraphs.getFirst();                 // Word gives no style for this one
+  const one = own > 1 ? first.getNextOrNullObject() : first;
+  font.load("name,size");
+  one.load(LOOK.join(","));
+  body.load("text");
+  await context.sync();
+  return { ...Object.fromEntries(LOOK.map((name) => [name, one[name]])), font: font.name, "font size": font.size, "paragraphs beside it": body.text.split(/\r\n?|\n/).length - own };
 }
 const otherLook = (a, b) => Object.keys(a).filter((name) => (typeof a[name] === "number" ? Math.abs(a[name] - b[name]) > 0.1 : a[name] && b[name] && a[name] !== b[name]))
   .map((name) => `${name} ${b[name]} instead of ${a[name]}`).join(", ");
@@ -893,28 +914,32 @@ export function wordError(err) {
 // What a paragraph says itself wins over its style: EndNote writes "first line 0" on every entry of its list. So an entry that
 // still differs gets the value itself. The others don't, so that later changes to the style still reach them.
 // Returns why Word didn't take them, or "".
-const ENDNOTE_LIST = "EndNote Bibliography";
 async function setListLayout(context, lists, layout) {
   const wanted = { leftIndent: layout.indent, firstLineIndent: layout.firstLine, lineSpacing: layout.lineSpacing, spaceAfter: layout.spaceAfter };
-  const paragraphs = async (what) => {
-    const inLists = lists.map(({ field }) => field.result.getRange("Whole").paragraphs);
-    inLists.forEach((p) => p.load(what.map((name) => `items/${name}`).join(",")));
-    await context.sync();
-    return inLists.map((p, i) => p.items.slice(0, entriesIn(lists[i].text)));
-  };
+  const [LIST, ENDNOTE_LIST] = LIST_STYLES;
   try {
-    const names = ["Bibliography"];
+    const seen = [];
+    for (const list of lists) seen.push(await stylesNow(context, list));
+    // The entries of each list that have to be asked: only the first and the last one if the XML has told about the others.
+    const entriesWith = async (what) => {
+      const all = lists.map(({ field }, i) => (seen[i] ? null : field.result.getRange("Whole").paragraphs));
+      all.forEach((p, i) => { if (p) p.load(what.map((name) => `items/${name}`).join(",")); else seen[i].ends.forEach((x) => x.load(what.join(","))); });
+      await context.sync();
+      return all.map((p, i) => (p ? p.items.slice(0, entriesIn(lists[i].text)) : seen[i].ends));
+    };
+    const stylesIn = (entries, i) => [...(seen[i] ? seen[i].styles : []), ...entries.map((p) => p.style)].filter(Boolean);
+    const names = [LIST];
     // Word gives no style for the paragraph a list starts in (see writeList). With only that one, it may be EndNote's.
-    const unknown = (entries) => !entries.some((p) => p.style);
-    if ((await paragraphs(["style"])).some((entries) => unknown(entries) || entries.some((p) => p.style === ENDNOTE_LIST))) names.push(ENDNOTE_LIST);
+    if ((await entriesWith(["style"])).map(stylesIn).some((all) => !all.length || all.includes(ENDNOTE_LIST))) names.push(ENDNOTE_LIST);
     const styles = names.map((name) => context.document.getStyles().getByNameOrNullObject(name));
     styles.forEach((style) => style.load("nameLocal"));
     await context.sync();
     styles.filter((style) => !style.isNullObject).forEach((style) => Object.assign(style.paragraphFormat, wanted));
     await context.sync();
 
-    for (const entries of await paragraphs(["style", ...Object.keys(wanted)])) {
-      if (!unknown(entries) && !entries.some((p) => names.includes(p.style))) continue;
+    for (const [i, entries] of (await entriesWith(["style", ...Object.keys(wanted)])).entries()) {
+      const all = stylesIn(entries, i);
+      if (all.length && !all.some((style) => names.includes(style))) continue;
       for (const p of entries.filter((x) => !x.style || names.includes(x.style))) {
         for (const [name, value] of Object.entries(wanted)) if (Math.abs(p[name] - value) > 0.1) p[name] = value;
       }
@@ -922,6 +947,22 @@ async function setListLayout(context, lists, layout) {
     await context.sync();
     return "";
   } catch (err) { return wordError(err); }
+}
+// {styles: those of its entries, ends: its first entry and its last one, of which the XML doesn't say that}, or null if each entry has to be asked.
+async function stylesNow(context, { field, text }) {
+  if (!["PC", "Mac"].includes(String(Office.context.platform))) return null;
+  try {
+    const xml = field.result.getOoxml();
+    const { paragraphs } = field.result.getRange("Whole");
+    const [first, last] = [paragraphs.getFirst(), paragraphs.getLast()];
+    const ends = [last, last.getPreviousOrNullObject()];                                        // Word also gives the one behind a list that ends in a paragraph mark
+    [first, ...ends].forEach((p) => p.load("text"));
+    await context.sync();
+    const styles = stylesOf(xml.value, text, { isPlain: true });
+    const line = bare(text.replace(/[\r\n\v]+$/, "").split(/[\r\n]/).pop());
+    const end = ends.find((p) => !p.isNullObject && line && bare(p.text).includes(line));
+    return styles && end ? { styles, ends: [first, end] } : null;
+  } catch { return null; }
 }
 // How many paragraphs of a list's range are its own: Word also gives the one after them if the list ends in a paragraph mark.
 const entriesIn = (text) => text.replace(/[\r\n]+$/, "").split(/\r\n?|\n/).length;

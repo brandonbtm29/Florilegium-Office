@@ -3,7 +3,7 @@
 //
 // A job returns what there is to say: {lines: [{text, kind}], questions, stopped}. `kind` "problem" means the person has to
 // know; other lines are left out when all went well. What was told once isn't told again after every citation, only when
-// the person asks for it (`asked`, the Update button).
+// the person asks for it (`asked`, the Update button). `offer`: a choice for the window (window.js), and `onOffered` is called when it is shown.
 
 /* global Office */
 
@@ -32,6 +32,7 @@ export function createHost({ windows, messageOf = (err) => (err && err.message) 
   async function finish(result) {
     const news = needsReading(result, known);
     matters(result).forEach((m) => known.add(m));
+    if (news && result.onOffered) result.onOffered();
     if (news) await windows.show("report", result);
     else if (!(result && result.keep)) await windows.close();
   }

@@ -17,12 +17,15 @@ let word;
 let office;
 let flor;
 let round = 0;
-async function openWord() {
-  word = new FakeWord().install();
+async function startAddin() {
   office = installOffice();
   flor = installFlorilegium({ papers, styles });
   console.error = () => {};
   await import(`../word/host.js?test=${round++}`);      // the page starts anew
+}
+async function openWord() {
+  word = new FakeWord().install();
+  await startAddin();
   word.paragraph("Carbon sorbs it. Gels do too.").paragraph("");
   word.cursor("sorbs it");
 }
@@ -746,6 +749,10 @@ test("Details keep how long the last updates took, so it can be seen whether Wor
   word.cursor("too");
   await office.click("insertSelected");
   assert.match(await details(), /Updates so far, text markers \+ citations: (\d\d:\d\d 0 \+ \d+ in \d+\.\d s(, )?){2}$/m);
+  // One that stops at a citation it can't read writes nothing, and says no times of the one before.
+  word.fields[0].code = word.fields[0].code.replace(/\{.*/, "{broken");
+  for (let i = 0; i < 2; i += 1) await office.click("updateCitations");
+  assert.match(await details(), /The last update: reading \d+ ms, text markers \d+ ms, nothing written, all of it \d+ ms$/m);
 });
 
 // The panel open, a citation in the text for each of `cited` ({after, id, page}), and the entry of the last one clicked.
@@ -934,4 +941,89 @@ test("Citations Panel in a Word that can't show it, and with Florilegium closed"
   delete globalThis.Office.addin.showAsTaskpane;
   await office.click("citationsPanel");
   assert.match(problemOf(office.window), /can't show the citations panel/);
+});
+
+const longDocument = async (citations) => {
+  await openWord();
+  word.paragraph("Water, ice, steam.");
+  for (let i = 0; i < citations; i += 1) word.paragraph("Text [[flor: Adams 2020 #RADAMS22222]].");
+  assert.equal(await office.click("updateCitations"), null);
+};
+// Cite, in a Word that takes long for each thing it is asked to do once the citation is there. `also`: what is clicked meanwhile.
+const citeSlowly = async (id, after, { isSlow = true, also = null } = {}) => {
+  const { now } = Date;
+  flor.selected = [id];
+  word.cursor(after);
+  const { length } = word.fields;
+  let late = 0;
+  let clicked = null;
+  word.beforeSync = () => {
+    if (!isSlow || word.fields.length <= length) return;
+    late += 1000;
+    if (also && !clicked) clicked = office.click(also);
+  };
+  Date.now = () => now() + late;
+  try { await office.click("insertSelected"); await clicked; return office.window; } finally { Date.now = now; word.beforeSync = null; }
+};
+test("Cite takes long in a long document: the second time the window asks whether to number as you go, and nothing changes by itself", async () => {
+  const setting = async () => { const w = await office.click("preferences"); const { value } = w.data.instant; w.closedByPerson(); return value; };
+  const [start, cite] = [longDocument, citeSlowly];
+  for (const [choice, is] of [["", ""], ["never", ""], ["off", "off"]]) {
+    await start(20);
+    assert.equal(await cite(B, "sorbs it"), null, "the first one after Word has started always takes longer");
+    assert.equal(await cite(B, "Water", { isSlow: false }), null);
+    const w = await cite(B, "ice");
+    assert.deepEqual([w.view, w.data.offer.title, w.data.lines], ["report", "Citing takes long in this document", []]);
+    assert.match(w.data.offer.text, /^Florilegium last worked for \d+ seconds on all the numbers.*in the list\. You can/);
+    await w.press("takeOffer", choice);
+    assert.deepEqual([office.window, await setting()], [null, is], choice);
+    assert.equal(await cite(B, "Gels do"), null, "asked once");
+    if (is) continue;
+    await startAddin();                                // the document is opened again another day
+    assert.equal(await cite(B, "too"), null);
+    assert.equal(Boolean(await cite(B, "steam")), choice !== "never", choice);
+  }
+  await start(10);
+  assert.equal(await cite(B, "sorbs it"), null);
+  assert.equal(await cite(B, "ice"), null, "not such a long document");
+});
+
+test("the question isn't lost: with Update and Save clicked meanwhile, that window is about saving, and the next slow Cite asks", async () => {
+  await longDocument(20);
+  await citeSlowly(B, "sorbs it");
+  assert.equal(await citeSlowly(B, "Water", { also: "updateAndSave" }), null);
+  assert.equal(word.saves.length, 1);
+  assert.equal((await citeSlowly(B, "ice")).data.offer.title, "Citing takes long in this document");
+});
+
+test("updates while the person writes take long: nothing is asked then, but with the next click", async () => {
+  for (let i = 0; i < 20; i += 1) word.paragraph("Text [[flor: Adams 2020 #RADAMS22222]].");
+  await office.click("updateCitations");
+  const { now } = Date;
+  let late = 0;
+  await hurried(async () => {
+    await office.click("instantOn");
+    word.beforeSync = () => { late += 1000; };
+    Date.now = () => now() + late;
+    try {
+      for (const after of ["sorbs it", "Gels do"]) {
+        const { length } = word.fields;
+        word.cursor(after);
+        await typed(` [[flor: Brown #${B}]]`);
+        for (let i = 0; i < 20 && word.fields.length === length; i += 1) await moment();
+        await moment();
+        assert.deepEqual([word.fields.length - length, office.window], [1, null]);
+      }
+    } finally { Date.now = now; word.beforeSync = null; }
+    // Whoever chooses in Settings meanwhile isn't asked there, and that doesn't count as asked.
+    word.paragraph("Text [[flor: Nobody #RNOBODY2222]].");
+    let w = await office.click("preferences");
+    await w.press("setInstant", "off");
+    await office.window.press("setInstant", "on");
+    assert.deepEqual([office.window.view, office.window.data.offer], ["report", undefined]);
+    w = await office.click("updateCitations");
+    assert.match(w.data.offer.text, /in the list; text markers you type wait for it too\. You can/);
+    await w.press("takeOffer", "off");
+    assert.equal((await office.click("preferences")).data.instant.value, "off");
+  });
 });

@@ -30,7 +30,7 @@ for everyone who has the add-in**.
   text, so it asks the host for everything that touches the document. `taskpane.*` is the old panel, for manifests from
   before 0.6.0: remove it once nobody has one.
 - `powerpoint/`: `deck.js` (the presentation), `session.js` (what the buttons do), `messages.js` (what is said afterwards).
-- `word/`: `zotero.js` (Zotero's field format), `typed.js` (text markers, `[[flor: Kim 2020 #ID]]`), `richtext.js`, `cite.js` (citeproc), `plan.js` (what a Refresh writes), `noted.js` (what a citation's data says of its text), `byhand.js` (words typed into an entry of the list), `entries.js` (what of a reference list), `onepiece.js` (the list in one piece, in Word's XML), `alone.js` (one citation by itself, for Number as you go),
+- `word/`: `zotero.js` (Zotero's field format), `typed.js` (text markers, `[[flor: Kim 2020 #ID]]`), `richtext.js`, `cite.js` (citeproc), `plan.js` (what a Refresh writes), `noted.js` (what a citation's data says of its text), `byhand.js` (words typed into an entry of the list), `entries.js` (what of a reference list), `onepiece.js` (the list in one piece, in Word's XML, and what that says of its looks), `alone.js` (one citation by itself, for Number as you go),
   `shown.js` (in a sentence, without the year), `unformatted.js` (citations as text and back, papers only in the list), `instant.js`
   (updates while the person writes),
   `document.js` (the only file with Word API calls), `session.js` (what the buttons do). Hand test:
@@ -101,12 +101,24 @@ for everyone who has the add-in**.
   has done it right once in this session (`isTrusted`) the list's look is compared too, and a fault goes back with one `document.undo(1)`. So it needs
   WordApiDesktop 1.4, and While You Write uses it only when it is trusted: an Undo there would take the person's letters. Seen in Word for Windows
   only as a measurement (2026-12-31), on the Mac not at all yet.
+- What a paragraph looks like (`style`, `leftIndent`, `spaceAfter`…) takes Word for Windows about 10 ms for each property of each paragraph, or more: 10 seconds and more
+  for a list of 150 (worked out from the times of 2026-12-31: a list in one piece took 1.5 s when trusted, 20 s with such a look before and after). All of the list's XML takes 0.13 s. So `stylesOf` and
+  `looksOf` read the XML, and only the first and the last entry are asked (`setListLayout`, `lookOf`). The stand-in counts such questions (`log.asked`).
+- With a new style the entries lose their own indents and spacing in the XML (`restyle` in `onePiece`): only their paragraph style has them then.
+- The first Update of a session doesn't know how the list was written: `compare` (`entries.js`) gets that from the XML, so only entries in other formats are written, and
+  `evenStyle` asks about each entry only when the XML names more than one paragraph style.
+- A new entry in the XML looks like most of the others (`usual` in `onePiece`), never like the first one, which may have a page break in front of it.
+- An offer of Number as you go (`isSlow` in `session.js`, `offerFor` in `host.js`) comes after the second slow update that nobody asked for with Update, and never while the person writes: a
+  window takes the keyboard. No key chooses in it, for the same reason. It counts as asked only once it is shown (`onOffered`). `staysSlow` in the document: don't ask.
 - `getOoxml` of a list gives its last paragraph without its mark, and Word for Mac then gives no style for it (2026-12-31). In a list of one
   paragraph that is the only one, and all entries of a list inserted again looked like body text. So `onePiece` takes no look from there (`first`), and
   `evenStyle` looks at such a list once more.
 - Words typed into an entry (`byhand.js`): only what the person asked for with Update writes over them, and says so (`typedOver`). Everything else passes
   `byHand: "keep"` to `planRefresh`. A word counts as typed only if neither the style nor the reference has it, or a corrected title would never get into the list.
 - Text that replaces the end of a field may land behind it. So the last entry gets its new text in front of the old one, which goes then.
+- Word for Mac doesn't close a window whose page hasn't loaded yet, and Office's script stops listening to it then. So `shared/dialog.js` closes such a window only when
+  it says "ready" (`leaves`), however long that takes. A "closed" message that comes while a page loads may be about the window before, so that one is in doubt (`lost`) and
+  goes the same way: `close()` on it would leave a blank window that nobody can close from here.
 - When a window of the add-in closes while the citations panel is open, Word for Mac gives the keyboard to the panel. `onClosed` in
   `shared/dialog.js` and `backToText` in `document.js` give it back to the text. Whoever moves the cursor after a window has closed may do it
   while the person types: a range read a round trip ago is behind by then, and the letters land in the wrong order. So Edit Citation moves it

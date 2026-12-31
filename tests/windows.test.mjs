@@ -106,6 +106,91 @@ test("a closed message for the window before, while the next one still loads: th
   assert.equal(closed.length, 1);
 });
 
+test("a window that has nothing to say anymore while its page still loads: Word for Mac closes it only once it is there", async () => {
+  const office = installOffice();
+  const closed = [];
+  const windows = createWindows({ address: "https://x/", pause: 5, patience: 200, onClosed: () => closed.push(1) });
+  office.loads = 30;
+  await windows.show("progress", { text: "Working…" });
+  await windows.close();                               // the work was done just then
+  assert.equal(windows.isOpen(), false);
+  await later(80);
+  assert.deepEqual([office.window, closed.length, office.windows[0].got], [null, 1, []]);
+
+  await windows.show("progress", {});                  // another one takes its place meanwhile, of its size or not
+  await windows.close();
+  await windows.show("report", {});
+  await later(60);
+  assert.deepEqual([office.windows.length, office.window.view, windows.isOpen()], [2, "report", true]);
+  await windows.close();
+  await windows.show("progress", {});
+  await windows.close();
+  await windows.show("cite", {});
+  await later(60);
+  assert.deepEqual([office.windows.filter((w) => w.open).length, office.window.view], [1, "cite"]);
+  await windows.close();
+  await later(30);
+  closed.length = 0;
+
+  await windows.show("progress", {});                  // Word opens a window of its own next
+  await windows.makeWay();
+  assert.equal(office.window, null);
+  await later(30);
+  assert.equal(closed.length, 1);
+
+  await windows.show("progress", {});                  // the person was quicker
+  await windows.close();
+  office.window.closedByPerson();
+  await windows.show("cite", {});
+  await later(60);
+  assert.equal(office.window.view, "cite");
+  await windows.close();
+
+  await later(30);
+  closed.length = 0;
+  office.loads = 260;                                  // its page takes longer than anybody waits: it goes all the same
+  await windows.show("progress", {});
+  await windows.close();
+  await later(300);
+  assert.deepEqual([office.window, closed.length], [null, 1]);
+});
+
+test("a \"closed\" that is meant for the window before, while the next one loads: that one goes with its page, and others open", async () => {
+  const state = (office) => office.windows.map((w) => `${w.open ? "open" : "closed"}:${w.view || "blank"}`);
+  // The late message comes after 10 ms, the page after `loads`; then `next` happens.
+  const after = async (loads, next, { late = 10, wait = 25, ...options } = {}) => {
+    const office = installOffice();
+    const closed = [];
+    const windows = createWindows({ address: "https://x/", pause: 5, patience: 300, doubt: 60, onClosed: () => closed.push(1), ...options });
+    await windows.show("cite", {});
+    office.closedLate = late;
+    office.loads = loads;
+    await windows.show("preferences", {});
+    office.closedLate = 0;
+    await later(wait);
+    const done = await next(windows, office);
+    return { office, windows, closed, done };
+  };
+  let r = await after(80, (w) => w.show("style", {}));                  // the same button again, or another one
+  await later(100);
+  assert.deepEqual(state(r.office), ["closed:cite", "closed:blank", "open:style"]);
+  r = await after(50, (w) => w.close());                                // a quick job
+  await later(120);
+  assert.deepEqual([state(r.office), r.closed.length], [["closed:cite", "closed:blank"], 1]);
+  r = await after(150, (w) => w.close(), { late: 30, wait: 0 });        // that was done before the message came, and the page takes its time
+  assert.equal(r.windows.isOpen(), false);
+  await later(200);
+  assert.deepEqual(state(r.office), ["closed:cite", "closed:blank"]);
+  await r.windows.show("style", {});
+  r = await after(40, async (w, office) => { await w.makeWay(); return state(office); });          // Word opens a window of its own next
+  assert.deepEqual(r.done, ["closed:cite", "closed:blank"]);
+  r = await after(0, async (w, office) => { await w.makeWay(); return state(office); });           // also when the page was there before the message
+  assert.deepEqual(r.done, ["closed:cite", "closed:preferences"]);
+  r = await after(80, async (w, office) => { office.window.closedByPerson(); await w.show("style", {}); return state(office); });   // or it was the person
+  assert.deepEqual(r.done.slice(0, 2), ["closed:cite", "closed:blank"]);
+  assert.equal(r.office.windows.length, 3);
+});
+
 test("the add-in hears when the last window has closed, whoever closed it, and not when another one takes its place", async () => {
   const office = installOffice();
   const closed = [];
@@ -370,7 +455,9 @@ async function installPage(again = "") {
     append(...some) { this.children.push(...some); }
     replaceChildren(...some) { this.children = some; }
     removeAttribute(name) { delete this.attributes[name]; }
-    focus() {}
+    focus() { globalThis.document.activeElement = this; }
+    get lastElementChild() { return this.children[this.children.length - 1]; }
+    querySelectorAll(tags) { return tags.split(", ").flatMap((tag) => this.all(tag)); }
     all(tag) { return this.children.flatMap((c) => (c instanceof Node ? [...(c.tag === tag ? [c] : []), ...c.all(tag)] : [])); }
     // What the browser asks before it changes the text; false when the page said no.
     may(inputType, data = null) {
@@ -382,13 +469,23 @@ async function installPage(again = "") {
   const view = new Node("main");
   const sent = [];
   let receive = null;
-  const old = { document: globalThis.document, Office: globalThis.Office };
-  globalThis.document = { getElementById: (id) => (id === "view" ? view : null), createElement: (tag) => new Node(tag), addEventListener() {} };
+  const old = { document: globalThis.document, Office: globalThis.Office, HTMLButtonElement: globalThis.HTMLButtonElement };
+  const keys = [];
+  globalThis.HTMLButtonElement = class { static [Symbol.hasInstance](x) { return x.tag === "button"; } };
+  globalThis.document = { getElementById: (id) => (id === "view" ? view : null), createElement: (tag) => new Node(tag), addEventListener: (_type, f) => keys.push(f),
+    body: { style: {} } };
+  // As in a browser: a space or Enter clicks the button that has the keyboard, unless the page takes the key.
+  const press = (key) => {
+    const target = globalThis.document.activeElement || globalThis.document.body;
+    let isTaken = false;
+    keys.forEach((f) => f({ key, target, preventDefault: () => { isTaken = true; } }));
+    if (!isTaken && target.tag === "button" && [" ", "Enter"].includes(key)) target.heard.click.forEach((f) => f());
+  };
   globalThis.Office = { EventType: {}, onReady: (f) => f(), context: { ui: {
     messageParent: (m) => sent.push(JSON.parse(m)), addHandlerAsync: (_type, f) => { receive = f; },
   } } };
   await import(`../shared/window.js${again}`);
-  return { view, sent, show: (name, data) => receive({ message: JSON.stringify({ type: "show", view: name, data }) }),
+  return { view, sent, press, show: (name, data) => receive({ message: JSON.stringify({ type: "show", view: name, data }) }),
     tell: (text) => receive({ message: JSON.stringify({ type: "progress", text }) }),
     remove: () => Object.assign(globalThis, old) };
 }
@@ -427,4 +524,21 @@ test("while it works: the bar follows the numbers in the text, and only moves wh
   assert.equal(bar().className, "bar");
   page.show("pick", { papers: [] });
   page.tell("too late");                               // the window shows something else by now
+});
+
+test("the question about Number as you go comes while the person types: no key chooses, only a button", async (t) => {
+  const page = await installPage("?offer");
+  t.after(page.remove);
+  page.show("report", { lines: [{ text: "Something." }] });
+  page.press("Enter");                                 // an ordinary one goes with any key
+  assert.deepEqual(page.sent.splice(0).filter((m) => m.type !== "ready"), [{ type: "close" }]);
+  page.show("progress", { text: "Working…" });
+  page.show("report", { offer: { title: "Citing takes long", text: "…", choices: [{ value: "", text: "Not now" }, { value: "off", text: "Number as you go", isMain: true }] } });
+  for (const key of ["i", " ", "Enter"]) page.press(key);
+  assert.deepEqual([page.sent, globalThis.document.activeElement.textContent], [[], "Citing takes long"]);
+  page.view.all("button")[1].focus();                  // with the Tab key
+  page.press("Enter");
+  assert.deepEqual(page.sent.map((m) => [m.name, m.args]), [["takeOffer", ["off"]]]);
+  page.press("Escape");
+  assert.equal(page.sent.pop().type, "close");
 });

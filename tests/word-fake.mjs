@@ -22,7 +22,7 @@ export class FakeWord {
     this.saves = [];                                   // [what `save` was given, the text then]
     this.url = "";                                     // where the file is; a new document has none. Office's `document.url` is what it
                                                        // was at `install`, as in Office.js; `getFilePropertiesAsync` tells how it is now
-    this.log = { writes: 0, tracked: 0, syncs: 0, modes: [], stretched: 0 };
+    this.log = { writes: 0, tracked: 0, syncs: 0, modes: [], stretched: 0, asked: 0 };
     this.beforeSync = null;                            // hook: the person types while the add-in works
     this.changeText = (t) => t;                        // hook: Word alters what is written
     this.refuseIntersect = false;                      // hook: Word doesn't tell what two ranges have in common
@@ -255,6 +255,7 @@ class List extends P {
     });
   }
   getFirst() { return this.make(this.context, () => this.real[0]); }
+  getLast() { return this.make(this.context, () => this.real[this.real.length - 1]); }
   getFirstOrNullObject() {                             // Word says whether there is one once something of it was loaded
     const p = this.make(this.context, () => this.real[0]);
     p.load = (what) => this.context.queue.push(() => {
@@ -382,7 +383,8 @@ class BodyP extends P {
     return new BodyP(this.context, () => this.real);
   }
   get type() { return this.loaded("type"); }
-  read(name) { return this.real[name]; }
+  get text() { return this.loaded("text"); }
+  read(name) { return name === "text" ? this.context.word.text(this.real) : this.real[name]; }
   search(pattern, options) { return searchIn(this.context, () => ({ story: this.real, i: 0, j: this.real.nodes.length }), pattern, options); }
 }
 // Word's search for plain text. It doesn't mind capitals, and doesn't find what is in an equation (Word for Mac 16.121). With wildcards Word
@@ -647,6 +649,18 @@ class ParagraphP extends P {
   set styleBuiltIn(v) { this.context.change(() => { this.real.mark.style = v; }); }
   get text() { return this.loaded("text"); }
   get outlineLevel() { return this.loaded("outlineLevel"); }      // 10 is body text
+  // The paragraph before or behind this one. It is null if there is none, which Word says once something of it was loaded.
+  beside(step) {
+    const find = () => { const { story, mark } = this.real; const marks = story.nodes.filter((n) => n.t === "ch" && n.c === "\r"); return { story, mark: marks[marks.indexOf(mark) + step] }; };
+    const p = new ParagraphP(this.context, find);
+    p.load = (what) => this.context.queue.push(() => {
+      p.isNullObject = !find().mark;
+      if (!p.isNullObject) String(what).split(",").forEach((name) => p.fill(name.trim()));
+    });
+    return p;
+  }
+  getNextOrNullObject() { return this.beside(1); }
+  getPreviousOrNullObject() { return this.beside(-1); }
   whole() {
     const { story, mark } = this.real;
     const j = story.at(mark);
@@ -656,6 +670,7 @@ class ParagraphP extends P {
   }
   read(name) {
     const { story, i, j } = this.whole();
+    if (name === "style" || name in LAYOUT) this.context.word.log.asked += 1;                 // each takes Word for Windows about 10 ms (2026-12-31)
     if (name === "style") {                            // "" for the paragraph a list's field starts in (Word for Mac 16.121)
       const some = story.nodes.slice(i, j);
       return some.some((n) => n.t === "begin" && !some.some((m) => m.t === "end" && m.f === n.f)) ? "" : this.real.mark.style;
@@ -737,6 +752,11 @@ export function loadDocumentXml(word, text) {
   return word;
 }
 
+// The IDs of styles are other than their names, as in Word. In the stand-in's paragraphs `style` is the name.
+const idOfStyle = (name) => name.replace(/ /g, "");
+const STYLES_XML = ["Normal", "Bibliography", "EndNote Bibliography"].map((name) => `<w:style w:type="paragraph"${name === "Normal" ? ' w:default="1"' : ""} w:styleId="${idOfStyle(name)}">` +
+  `<w:name w:val="${name}"/>${name === "Normal" ? "" : '<w:basedOn w:val="Normal"/><w:pPr><w:ind w:left="720" w:hanging="720"/></w:pPr>'}</w:style>`).join("");
+const styleOfId = (id) => (/<w:name w:val="([^"]+)"/.exec(STYLES_XML.split('<w:style ').find((s) => s.includes(`w:styleId="${id}"`)) || "") || [, id])[1];       // eslint-disable-line no-sparse-arrays
 // A part of a story as `getOoxml` gives it: with the marks that Word sprinkles in (rsid, proofErr), and a number cut into two runs.
 function packageOf(story, i, j) {
   const props = (f) => `<w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/>${f.bold ? "<w:b/><w:bCs/>" : ""}${f.italic ? "<w:i/><w:iCs/>" : ""}` +
@@ -745,7 +765,7 @@ function packageOf(story, i, j) {
   const twips = (n) => Math.round(20 * n);
   const own = (o = {}) => (o.spaceAfter !== undefined || o.lineSpacing !== undefined ? `<w:spacing${o.spaceAfter !== undefined ? ` w:after="${twips(o.spaceAfter)}"` : ""}${o.lineSpacing !== undefined ? ` w:line="${twips(o.lineSpacing)}"` : ""}/>` : "") +
     (o.leftIndent !== undefined || o.firstLineIndent !== undefined ? `<w:ind${o.leftIndent !== undefined ? ` w:left="${twips(o.leftIndent)}"` : ""}${o.firstLineIndent !== undefined ? (o.firstLineIndent < 0 ? ` w:hanging="${twips(-o.firstLineIndent)}"` : ` w:firstLine="${twips(o.firstLineIndent)}"`) : ""}/>` : "");
-  const open = (mark, k) => `<w:p w14:paraId="0000000${k}" w14:textId="77777777" w:rsidR="00AB12CD"><w:pPr>${mark.style ? `<w:pStyle w:val="${mark.style}"/>` : ""}<w:tabs><w:tab w:val="left" w:pos="360"/></w:tabs>${own(mark.own)}<w:rPr><w:sz w:val="24"/></w:rPr></w:pPr>`;
+  const open = (mark, k) => `<w:p w14:paraId="0000000${k}" w14:textId="77777777" w:rsidR="00AB12CD"><w:pPr>${mark.style ? `<w:pStyle w:val="${idOfStyle(mark.style)}"/>` : ""}<w:tabs><w:tab w:val="left" w:pos="360"/></w:tabs>${own(mark.own)}<w:rPr><w:sz w:val="24"/></w:rPr></w:pPr>`;
   let out = "";
   let p = "";
   let count = 0;
@@ -762,7 +782,7 @@ function packageOf(story, i, j) {
   if (p || last === null) out += `${open({}, count + 1)}${p}</w:p>`;
   return '<?xml version="1.0" standalone="yes"?><pkg:package xmlns:pkg="http://schemas.microsoft.com/office/2006/xmlPackage"><pkg:part pkg:name="/word/document.xml"><pkg:xmlData>' +
     `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${out}<w:sectPr w:rsidR="00AB12CD"><w:pgSz w:w="12240" w:h="15840"/></w:sectPr></w:body></w:document>` +
-    '</pkg:xmlData></pkg:part><pkg:part pkg:name="/word/styles.xml"><pkg:xmlData><w:styles xmlns:w="x"><w:style w:styleId="Normal"/></w:styles></pkg:xmlData></pkg:part></pkg:package>';
+    `</pkg:xmlData></pkg:part><pkg:part pkg:name="/word/styles.xml"><pkg:xmlData><w:styles xmlns:w="x">${STYLES_XML}</w:styles></pkg:xmlData></pkg:part></pkg:package>`;
 }
 function nodesOf(text, hasMark) {
   const nodes = [];
@@ -774,7 +794,7 @@ function nodesOf(text, hasMark) {
     const [hanging, first] = [value(/w:hanging="(\d+)"/), value(/w:firstLine="(\d+)"/)];
     const own = Object.fromEntries(Object.entries({ leftIndent: value(/w:left="(\d+)"/), firstLineIndent: hanging !== undefined ? -hanging : first,
       lineSpacing: value(/w:line="(\d+)"/), spaceAfter: value(/w:after="(\d+)"/) }).filter(([, v]) => v !== undefined));
-    const style = (/<w:pStyle w:val="([^"]+)"/.exec(props) || [])[1] || "Normal";
+    const style = styleOfId((/<w:pStyle w:val="([^"]+)"/.exec(props) || [])[1] || "Normal");
     for (const [run] of p.replace(/<w:pPr>[\s\S]*?<\/w:pPr>/, "").matchAll(/<w:r[ >][\s\S]*?<\/w:r>/g)) {
       const has = (rx) => rx.test(run);
       const fmt = { ...(has(/<w:i\/>/) ? { italic: true } : {}), ...(has(/<w:b\/>/) ? { bold: true } : {}), ...(has(/"superscript"/) ? { superscript: true } : {}),

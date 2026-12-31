@@ -23,13 +23,18 @@ export const withoutNumber = (line) => {
   const n = line.length ? (NUMBER.exec(line[0].text) || [""])[0].length : 0;
   return line.map((r, i) => (i ? r : { ...r, text: r.text.slice(n) })).filter((r) => r.text);
 };
+// Whether two texts of an entry look the same, whatever the number is.
+export const sameLook = (a, b) => {
+  const [x, y] = [a, b].map((line) => (line.length && NUMBER.test(line[0].text) ? [{ ...line[0], text: "" }] : []));
+  return sameRuns(withoutNumber(a), withoutNumber(b)) && (x.length !== y.length || sameRuns(x, y));
+};
 
 // `old`: the list's text as Word has it, a paragraph for each entry; `runs`: what it should be; `known`: the runs Florilegium wrote
 // the last time, if it did: an entry whose text is the same may be in italics now that wasn't.
 // `all`: every entry gets its text again, in its own place: a list that is emptied first and filled again is half a list for as long as that
 // takes, and Word may save it just then.
 // Returns null if too much is another, or if the list has one entry only, now or then; else what to do, in this order (Word may save, or stop,
-// after any of it): with `all`, first the entries that only get other formats, so that the list has another text than it should until all is
+// after any of it): first the entries that only get other formats, so that the list has another text than it should until all is
 // done, and the next Update sees that; then the new entries, the texts and numbers, and at last what goes, so that a paper that moves is
 // there twice for a moment and not gone. Of each kind from the end of the list to its beginning. [{at: which paragraph (of the old ones), and
 //   number: {from, to}   if only its number changes
@@ -64,7 +69,7 @@ export function changesOf(old, runs, known = null, { all = false } = {}) {
   pairs.forEach(([i, k], p) => {
     const [from, to] = [numberOf(were[i]), numberOf(texts[k])];
     const wrote = before.get(nameOf(texts[k]));
-    if (all || !sameText(were[i].replace(NUMBER, ""), texts[k].replace(NUMBER, "")) || (wrote && !sameRuns(withoutNumber(wrote), withoutNumber(lines[k]))) || Boolean(from) !== Boolean(to)) put(i, lines[k]);
+    if (all || !sameText(were[i].replace(NUMBER, ""), texts[k].replace(NUMBER, "")) || (wrote && !sameLook(wrote, lines[k])) || Boolean(from) !== Boolean(to)) put(i, lines[k]);
     else if (from !== to) step(i, { number: { from, to } });
     if (p === pairs.length - 1) return;
     // Between this one and the next: as many as there are both of get another text, the others go or are new.
@@ -75,7 +80,7 @@ export function changesOf(old, runs, known = null, { all = false } = {}) {
     const after = lines.slice(k + both + 1, k2);
     if (after.length) { step(i + both, { after }); written += after.length; }
   });
-  const turn = ({ at, runs: line, after, gone }) => (all && line && !after && plainText(line) === were[at] ? 0 : after ? 1 : gone ? 3 : 2);
+  const turn = ({ at, runs: line, after, gone }) => (line && !after && plainText(line) === were[at] ? 0 : after ? 1 : gone ? 3 : 2);
   return !all && written > m / 2 ? null : [...steps.values()].sort((x, y) => turn(x) - turn(y) || y.at - x.at);
 }
 
@@ -96,16 +101,19 @@ export function createWritten() {
     // Gives each list that gets another text (`lists`: planRefresh's) its `changes`, or none if all of it has to be written, and `inPlace`:
     // whether to try that entry by entry. `texts`: the lists as they are; `whole`: write all of it; `thorough`: also if this session
     // doesn't know how it was written. `isMany`: so much changes that the list in one piece is quicker (onepiece.js); `known`: how it was
-    // written, for that; `isTrusted`: no need to look at its layout afterwards. Returns what to call with applyPlan's result.
+    // written, for that; `isTrusted`: no need to look at its layout afterwards. With `thorough`, a list that this session doesn't know gets `compare`:
+    // given how it looks (looksOf), that gives it all this. Returns what to call with applyPlan's result.
     plan(texts, lists, { whole = false, thorough = false, restyle = false } = {}) {
       const known = new Map([...written].filter(([i, runs]) => sameText(plainText(runs), texts[i])));
-      if (!whole && !restyle && !isOutdated && misses < 2) for (const l of lists) {
-        if (known.has(l.index) || !thorough) l.changes = changesOf(texts[l.index], l.runs, known.get(l.index));
-      }
+      const canChange = !whole && !restyle && misses < 2;
+      const compare = (l, was, isRead = false) => {
+        const changes = canChange && (isRead || !isOutdated) && (was || !thorough) ? changesOf(texts[l.index], l.runs, was) : null;
+        const isMany = refused < 2 && writesOf(changes || linesOf(l.runs).map((line) => ({ runs: line }))) >= MANY;
+        return { changes, isMany, known: was };
+      };
       for (const l of lists) {
-        l.inPlace = misplaced < 2;
-        l.isMany = refused < 2 && writesOf(l.changes || linesOf(l.runs).map((line) => ({ runs: line }))) >= MANY;
-        Object.assign(l, { known: known.get(l.index) || null, isTrusted });
+        Object.assign(l, compare(l, known.get(l.index) || null), { inPlace: misplaced < 2, isTrusted });
+        if (canChange && thorough && !l.changes) l.compare = (looks) => compare(l, looks, true);
       }
       written.clear();                                 // if it fails, nobody knows how they are
       return ({ odd, ways = [] }) => {                 // `ways`: how the lists were written, see applyPlan
@@ -113,7 +121,9 @@ export function createWritten() {
         misses = count("few", misses);
         misplaced = count("inPlace", misplaced);
         refused = count("one", refused);
-        isTrusted = !refused && (isTrusted || ways.some((w) => w.way === "one"));
+        // With a new layout, or a list of one entry until now, there was nothing to compare its layout with.
+        const isLikeBefore = (w) => w.way === "one" && !whole && !restyle && /[\r\n][^\r\n]/.test(texts[w.index]);
+        isTrusted = !refused && (isTrusted || ways.some(isLikeBefore));
         if (lists.length) isOutdated = false;
         if (!odd.length) {
           known.forEach((runs, i) => written.set(i, runs));

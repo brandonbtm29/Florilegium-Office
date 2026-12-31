@@ -57,8 +57,23 @@ function told(r) {
   const { unformatted } = r;
   const always = unformatted ? !unformatted.one || unformatted.turnsOff
     : r.spaces > 0 || Boolean(r.listWaits) || (!r.quiet && !r.total && !r.onlyListed);
-  return { lines: describe(r), questions: r.questions || [], stopped: Boolean(r.stopped), always };
+  const offer = r.isSlow && !isOffered ? offerFor(r.isSlow) : null;
+  const lines = describe(r);
+  if (offer) return { lines: lines.filter((l) => l.kind === "problem"), questions: [], stopped: false, always: true, offer, onOffered: () => { isOffered = true; } };
+  return { lines, questions: r.questions || [], stopped: Boolean(r.stopped), always };
 }
+// In a long document each Cite, or each update while the person writes, can take many seconds. After the second slow one the window that says it is still
+// working, or the next one of a click, asks whether to number as you go from now on: once while the document is open, and nothing changes by itself.
+let isOffered = false;
+function offerFor({ ms, isOn }) {
+  return { title: "Citing takes long in this document",
+    text: `Florilegium last worked for ${Math.round(ms / 1000)} seconds on all the numbers and the reference list. With "Number as you go", Cite only puts in the new ` +
+      `citation with the next free number. Click Update when you want the numbers in order and the new papers in the list${isOn ? "; text markers you type wait for it too" : ""}. ` +
+      "You can change this in More > Settings.",
+    choices: [{ value: "never", text: "Don't ask again" }, { value: "", text: "Not now" }, { value: "off", text: "Number as you go", isMain: true }] };
+}
+const takeOffer = (value) => (value === "off" ? alone(() => changeInstant(value), () => null)
+  : async () => { if (value === "never") await session.staySlow(); return null; });
 
 // ------------------------------------------------------------------ Instant Formatting (instant.js)
 const CHOICES = [
@@ -100,7 +115,7 @@ async function changeInstant(value) {
   const isBehind = await session.setInstant(value);
   let done = null;
   try {
-    if (isBehind) { await connect(); done = await refresh(); }
+    if (isBehind) { await connect(); done = { ...await refresh(), isSlow: null }; }          // they have just chosen
   } finally { await follow(value); }                   // onInstant follows a change too; this one is waited for
   if (value === "on" && !unwatch) {
     throw new Error(`Word doesn't say when the text changes (${watchProblem}). What you type or move waits for Update.`);
@@ -172,7 +187,7 @@ const updateAndSave = (options = {}) => alone(async () => {
   let done;
   try {
     await connect();
-    done = await refresh({ thorough: true, ...options });
+    done = { ...await refresh({ thorough: true, ...options }), isSlow: null };        // its window is about the saving
     if (done.stopped) return { ...done, saved: false };
     await startOnlyByClick();                          // it may write something too, so saving comes last
     // Word asks for the name of a new document in a window of its own, and may answer before that is closed. Ours must not stand in front of it,
@@ -209,6 +224,7 @@ const windows = createWindows({
     saveCitation: (model) => host.runFromWindow(alone(async () => { await connect(); return session.saveCitation(model); })),
     takeFromList: (gone) => host.runFromWindow(alone(async () => { await connect(); return session.takeFromTheList(gone); })),
     setInstant: (value) => host.runFromWindow(async () => ({ ...await setInstant(value)(), keep: true })),       // the window stays open
+    takeOffer: (value) => host.runFromWindow(takeOffer(value)),
     changeStyle: (id) => host.runFromWindow(changeStyle(id)),
     answer: (name, choice) => { answers.set(name, choice); return host.runFromWindow(updateAgain()); },
     updateRest: () => host.runFromWindow(updateAgain({ leaveBroken: true })),

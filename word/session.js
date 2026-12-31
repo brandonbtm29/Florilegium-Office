@@ -20,6 +20,7 @@ const US = "en-US";
 const AT_EACH_CLICK = "at each click";
 const FRESH = 1000;                                    // ms for which what a look has read still counts
 const raised = (runs) => runs.every((r) => r.sup);
+const [SLOW, LONG] = [5000, 20];                       // ms that an update nobody asked for may take, and in how long a document that counts: citations
 const some = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 // How a reference list was written (`ways` in document.js), and what Word did when less was tried.
 const wayOf = ({ way, one, few, inPlace }) => {
@@ -42,6 +43,7 @@ function oneTime(formatter) {
 //   instant    Instant Formatting: "on" also while the person writes, "off" only when they click Update; without it, at each click
 //   before     what `instant` was before the citations were made into text, to go back to (AT_EACH_CLICK for nothing). While it is there,
 //              Cite puts in such text too
+//   staysSlow  the person doesn't want to be asked whether to number as you go, however long an update takes
 //   addresses  what the papers of such citations are called in Zotero (unformatted.js)
 //   listed     the papers Florilegium put only in the reference list
 // `doc`: document.js; `library`: shared/library.js; `usEnglish()`: the en-US locale's XML; `onProgress(text)`;
@@ -57,6 +59,7 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
   const partsOf = (plan) => ["runs", "code"].filter((part) => plan.citations.some((w) => w[part]));
   let took = "";                                       // how long the parts of the last update took, for Details
   const history = [];                                  // the last ones that wrote something, in short: does Word get slower?
+  let slow = { times: 0, ms: 0 };                      // how many updates nobody asked for took long, and how long the last one of them
   const untold = [];                                   // the markers taken out that nobody was told of yet: something failed after that
   let cleared = 0;                                     // the same for unfinished citations, [?], that were taken out
 
@@ -235,6 +238,7 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
   // ---------------------------------------------------------------- Refresh
   // `meanwhile`: the person goes on writing (document.js). `cites` in what it returns: what the document cites then (instant.js).
   async function run(d, chosen, { answers, leaveBroken, restyle = false, meanwhile = false, keepLists = false, thorough = false }) {
+    took = "nothing written";
     const formatter = await formatterFor(chosen);
     let known = { items: {}, retracted: [] };
     if (base) {
@@ -270,7 +274,9 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
       lookInFront: behindNames.map((w) => w.index) });
     noteLists(done);
     if (done.odd.length) proven.clear(); else partsOf(plan).forEach((part) => proven.add(part));
-    took = `writing ${some(done.written, "citation")} ${done.took.citations} ms, the list ${done.took.lists} ms${done.ways.map(wayOf).join("")}`;
+    const { citations, lists, layout, trips } = done.took;
+    const each = citations >= SLOW && trips.length > 1 ? ` (${trips.join(" + ")})` : "";      // does Word get slower on the way?
+    took = `writing ${some(done.written, "citation")} ${citations} ms${each}, the list ${lists} ms${done.ways.map(wayOf).join("")}${layout ? `, its layout ${layout} ms` : ""}`;
     report.spaces = behindNames.filter((w) => {
       const before = inFront.get(w.index);
       return before === null || (raised(w.runs) ? /\S\s+$/ : /[^\s([{\u2013\u2014-]$/).test(before);
@@ -287,7 +293,7 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
   // `meanwhile`: right after `look`, while the person writes, so what that has read still counts, unless Florilegium was slow to answer.
   // Whatever is written looks again whether anything has changed. `thorough`: the person asked for it, so a list this session hasn't
   // written yet is written as a whole: only then do the italics of an entry follow that has the same letters as before.
-  async function refresh({ answers = new Map(), leaveBroken = false, typed = true, meanwhile = false, thorough = false } = {}) {
+  async function refresh({ answers = new Map(), leaveBroken = false, typed = true, meanwhile = false, thorough = false, after = false } = {}) {
     const start = Date.now();
     let d = (meanwhile && looked && start - looked.at < FRESH && looked.d) || await open({ typed });
     looked = null;
@@ -336,7 +342,11 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
       history.push(`${new Date(start).toTimeString().slice(0, 5)} ${done} + ${report.written || 0} in ${(all / 1000).toFixed(1)} s`);
       if (history.length > 10) history.shift();
     }
-    return { ...report, unfinished: unfinished(), markers: told(done, markers) };
+    // A slow one counts if nobody asked for it with Update. The first one after Word has started always takes longer, so it needs two.
+    const isLong = report.total >= LONG && !report.stopped;
+    if (isLong && (meanwhile || after) && all >= SLOW) slow = { times: slow.times + 1, ms: all };
+    const asks = isLong && !meanwhile && slow.times > 1 && d.extras.instant !== "off" && !d.extras.staysSlow && !report.questions.length;
+    return { ...report, unfinished: unfinished(), markers: told(done, markers), ...(asks ? { isSlow: { ms: slow.ms, isOn: d.extras.instant === "on" } } : {}) };
   }
   // The papers of citations that don't carry them, as those of an old Zotero, if Florilegium knows them: by ID.
   async function notCarried(d) {
@@ -345,7 +355,7 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
   }
   const isStuck = async (d) => unreadable(readReferences(d.citations).cites, await notCarried(d)).length > 0;
   // After a change to one citation or the list. Text markers wait for Update while Instant Formatting is off.
-  const refreshAfter = async (d) => ({ ...(await refresh({ typed: !isOff(d) })), edited: true });
+  const refreshAfter = async (d) => ({ ...(await refresh({ typed: !isOff(d), after: true })), edited: true });
   // The same after a change to what the list shows, which may have to wait for Update itself.
   const listAfter = async (d) => (waits(d) ? { listWaits: true } : refreshAfter(d));
 
@@ -658,6 +668,8 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
     await keep(d, value === "text" ? { instant: "off", before: d.extras.before || d.extras.instant || AT_EACH_CLICK } : { instant: value, before: undefined });
     return isBehind;
   }
+  // Citing may stay slow in this document: nobody asks about it again.
+  const staySlow = async () => { const d = await openSettings(); refuse(d); await keep(d, { staysSlow: true }); };
   const look = async () => {
     const d = await open({ typed: true });
     if (d.markerProblem) throw new Error(d.markerProblem);
@@ -694,7 +706,7 @@ export function createSession({ doc, library, usEnglish, onProgress = () => {}, 
   }
 
   return { overview, connect: (address) => { base = address; }, times: () => took, earlier: () => history.join(", "), open, styleNow, refresh, insert, unformat, changeStyle, addList,
-    openCitation, openAtCursor, saveCitation, takeFromTheList, instantNow, isTextNow, setInstant, look };
+    openCitation, openAtCursor, saveCitation, takeFromTheList, instantNow, isTextNow, setInstant, staySlow, look };
 }
 
 // The conversion is in the app: it makes a copy, and reads what EndNote keeps beside its codes, which Word doesn't show here.
