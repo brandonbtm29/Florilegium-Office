@@ -12,7 +12,7 @@ const names = {
   word: ["Cite", "Cite Selected", "Edit Citation", "Citations Panel", "Update", "Style", "Open Paper", "More"],
 };
 const more = ["Update and Save", "Insert Reference List", "Turn All Citations into Text", "Turn This Citation into Text", "Turn Text Back into Citations", "Settings…", "Help"];
-const styles = ["ACS", "APA", "Nature", "More Styles…"];
+const styles = { powerpoint: ["Paper Titles at the Foot", "ACS", "APA", "Nature", "More Styles…"], word: ["ACS", "APA", "Nature", "More Styles…"] };
 
 for (const app of ["powerpoint", "word"]) {
   const xml = read(`manifest/${app}.xml`);
@@ -26,7 +26,7 @@ for (const app of ["powerpoint", "word"]) {
     assert.deepEqual(buttons, names[app]);
     const menu = (name) => [...new RegExp(`id="Florilegium\\.${name}">[\\s\\S]*?<Items>([\\s\\S]*?)</Items>`).exec(tab)[1]
       .matchAll(/<Item [^>]*>\s*<Label resid="([^"]+)"/g)].map((m) => text[m[1]]);
-    assert.deepEqual(menu("Style"), styles);
+    assert.deepEqual(menu("Style"), styles[app]);
     if (app === "word") assert.deepEqual(menu("More"), more);
     const ids = [...xml.matchAll(/<(?:CustomTab|Group|Control|Item)\b[^>]* id="([^"]+)"/g)].map((m) => m[1]);
     assert.equal(new Set(ids).size, ids.length);

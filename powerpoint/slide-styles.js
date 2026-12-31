@@ -1,11 +1,10 @@
 // Citation styles made for slides. A citation style (CSL) says how a reference reads; a slide style also says what stands
 // where on a slide, how large it is, and whether there are marks in the text. No Office here, so it can be tested.
-//
-// deck.js and session.js don't use this yet: they follow once the new Word tab is on main.
 
 import { plain, tidy, flatten } from "../shared/rich.js?v=0.8.0";
 import { widthOf, lineCount, withoutTitles, titlePlace, cutTitle } from "../shared/fit.js?v=0.8.0";
 
+// The first one is the usual one: a presentation without a style takes it with its first citation.
 // `foot` and `list`: `csl`: the add-in's file for its lines; `size` in points. Places are parts of the slide, so they fit
 // 16:9 and 4:3: `left` and `width` of its width, `bottom` (the lower edge of the box, which grows upward) of its height.
 // `small`: the DOI's line in the list, in a gray that can be read on white and on black.
@@ -20,11 +19,10 @@ export const slideStyle = (id) => SLIDE_STYLES.find((s) => s.id === id) || null;
 
 const INSET = 7.2;                                           // points PowerPoint leaves on each side inside a text box
 const SPARE = 0.99;                                          // for what the width table gets wrong
-const LINE = 1.22;                                           // the height of a line in letter sizes: Calibri's, Arial's is less
+export const LINE = 1.22;                                           // the height of a line in letter sizes: Calibri's, Arial's is less
 export const roomIn = (width) => (width - 2 * INSET) * SPARE;                // for a line, in a text box that wide
 
 const GONE = "(not in this file: insert it again from Florilegium)";
-const NAMELESS = [{ t: "Reference without a title" }];       // for one whose data has nothing the style prints
 
 // The lines at the foot, as writeFoot (shared/foot.js) asks for them: a function (id, own) that gives a paper's pieces, its
 // title cut where the line would be wider than the box. `ids`: the papers of this box only, `formatter`: cite.js, with the
@@ -36,7 +34,7 @@ export function footEntries(ids, items, formatter, { width, size, font = "" }) {
   let held = null;
   return (id, own = "") => {
     if (!rich[id]) return null;
-    const line = plain(rich[id]) ? tidy(rich[id]) : bare(items[id]);
+    const line = tidy(rich[id]);
     const free = own === null ? Infinity : room - widthOf(own, look);
     if (widthOf(line, look) <= free) return line;
     held = held || formatter.rich(ids, withoutTitles(items));
@@ -61,8 +59,6 @@ export function addressOf(item) {
   return item && item.URL && !inPrint.test(item.type) ? String(item.URL).trim().replace(/^https?:\/\//i, "").replace(/\/$/, "") : "";
 }
 
-const bare = (item) => (addressOf(item) ? [{ t: addressOf(item) }] : NAMELESS);
-
 // The papers of a reference list, each with its lines: [{id, lines: [{pieces, size, color}]}]. `ids`: in the list's order;
 // `entries`: their pieces by ID, or their text. `list`: a slide style's `list`; one with just a size gives what a citation
 // style (CSL) writes, a line for each paper. Papers whose data is missing come last, with what `said` has for them (their
@@ -70,8 +66,8 @@ const bare = (item) => (addressOf(item) ? [{ t: addressOf(item) }] : NAMELESS);
 export function listPapers(ids, entries, items, { size, small = 0, smallColor }, said = {}) {
   const missing = ids.filter((id) => !entries[id]).map((id) => ({ id, lines: [{ pieces: [{ t: said[id] || GONE }], size }] }));
   return ids.filter((id) => entries[id]).map((id) => {
-    if (!plain(entries[id])) return { id, lines: [{ pieces: bare(items[id]), size }] };
-    const address = small ? addressOf(items[id]) : "";
+    const found = small ? addressOf(items[id]) : "";
+    const address = plain(entries[id]).toLowerCase().includes(found.toLowerCase()) ? "" : found;      // some have only that
     return { id, lines: [{ pieces: tidy(entries[id]), size }, ...(address ? [{ pieces: [{ t: address }], size: small, color: smallColor }] : [])] };
   }).concat(missing);
 }

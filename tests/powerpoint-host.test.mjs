@@ -18,7 +18,7 @@ let doc;
 let office;
 let flor;
 let round = 0;
-async function start(options = {}) {
+async function start({ style = "styleNature", ...options } = {}) {
   doc = new Doc(["PFAS sorb onto carbon.", "Gels work too."], options).install();
   if (doc.web) doc.open = doc.slides[0].id;
   office = installOffice({ platform: doc.web ? "OfficeOnline" : "Mac" });
@@ -27,9 +27,11 @@ async function start(options = {}) {
   globalThis.localStorage = { getItem: (k) => (kept.has(k) ? kept.get(k) : null), setItem: (k, v) => kept.set(k, v) };
   console.error = () => {};
   await import(`../powerpoint/host.js?test=${round++}`);
+  if (style) await office.click(style);
   doc.at(box(0), "carbon");
 }
 const box = (i) => doc.slides[i].shapes[0];
+const foot = (i) => (doc.slides[i].shapes.find((s) => s.tags.has("FLOR_SOURCES")) || { string: "" }).string;
 const problemOf = (w) => w.data.lines.map((l) => l.text).join(" ");
 beforeEach(() => start());
 afterEach(() => assert.deepEqual(doc.stray, []));
@@ -73,6 +75,66 @@ test("styles, and citations in the text: numbers, or author and year where the s
   assert.equal(box(0).string, "PFAS sorb onto carbon [1].");
   await office.click("styleAcs");
   assert.match(problemOf(office.window), /isn't installed/);
+});
+
+test("the usual slide style: a new presentation's citations go to the foot, and the windows say so", async () => {
+  await start({ style: "" });
+  const w = await office.click("insertCitation");
+  assert.match(w.data.where, /^The reference goes to the foot of the open slide\./);
+  await w.press("insert", [A]);
+  assert.equal(office.window, null);
+  assert.equal(box(0).string, "PFAS sorb onto carbon.");
+  assert.match(foot(0), /^Adams, A\. Paper RADAMS22222\. Test Journal 2020, 1$/);
+  flor.selected = [A];
+  await office.click("insertSelected");                        // again on the same slide: nothing changes, so that is said
+  assert.match(problemOf(office.window), /cited on this slide already/);
+  await office.click("citeNumbers");
+  assert.match(problemOf(office.window), /nothing stands in the text/);
+  const s = await office.click("styleMore");
+  assert.deepEqual([s.data.current, s.data.markers.value, s.data.styles[0]], ["slide-titles", "none", { id: "slide-titles", title: "Paper titles at the foot (for slides)", own: true }]);
+  assert.equal(s.data.styles.length, 1 + Object.keys(styles).length);
+  await office.click("styleApa");
+  assert.match(problemOf(office.window), /can't tell where in the text/);
+  assert.match((await office.click("preferences")).data.details.join("\n"), /markers none/);
+});
+
+test("the slide style in a presentation with citations in the text: asked first, also without Florilegium", async () => {
+  flor.selected = [A];
+  await office.click("insertSelected");
+  flor.running = false;
+  let w = await office.click("styleTitles");
+  assert.deepEqual([w.view, w.data.offer.choices.map((c) => c.text)], ["report", ["Cancel", "Take them out"]]);
+  assert.match(w.data.offer.text, /The citations of 1 paper go out of it/);
+  await w.press("takeOffer", "");
+  assert.equal(office.window, null);
+  assert.equal(box(0).string, "PFAS sorb onto carbon [1].");
+  w = await office.click("styleMore");
+  assert.deepEqual([w.data.base, w.data.styles.map((s) => s.id)], [null, ["slide-titles", "nature"]]);
+  await w.press("changeStyle", "slide-titles");
+  w = office.window;
+  assert.equal(w.view, "report");
+  await w.press("takeOffer", w.data.offer.choices[1].value);
+  assert.equal(office.window, null);
+  assert.equal(box(0).string, "PFAS sorb onto carbon.");
+  assert.match(foot(0), /^Adams/);
+});
+
+test("papers behind the last of two lists: told by Update, not after every citation", async () => {
+  doc.addSlide("The end.");
+  doc.open = doc.slides[1].id;
+  for (const i of [0, 1, 2]) {
+    flor.selected = [[A, B, A][i]];
+    doc.open = doc.slides[i].id;
+    doc.at(box(i), ["carbon", "Gels", "end"][i]);
+    await office.click("insertSelected");
+  }
+  await office.click("addReferences");
+  doc.slides.push(doc.slides.splice(2, 1)[0]);                 // the third slide goes behind the list
+  doc.open = doc.slides[0].id;
+  assert.equal(await office.click("addReferences"), null);      // 0 L 1 L 2
+  assert.equal(doc.slides.length, 5);
+  await office.click("updateCitations");
+  assert.match(problemOf(office.window), /^2 references on 3 slides, in 2 lists with their own numbers\. Slide 5 comes after the last References slide/);
 });
 
 test("Update: quiet when all is well, a window when something was changed by hand or nothing is cited", async () => {

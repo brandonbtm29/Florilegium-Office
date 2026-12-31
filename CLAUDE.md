@@ -19,7 +19,8 @@ for everyone who has the add-in**.
 
 ## Where things are
 - `shared/` has no Office in it: `citations.js` (tags, markers, numbering, lines), `markers.js` (finding citations again
-  after hand edits), `rich.js` (italics and bold as pieces of text), `cite.js` (citeproc), `bibliography.js` (its reference list, each text at its paper), `library.js` and
+  after hand edits), `rich.js` (italics and bold as pieces of text), `cite.js` (citeproc), `bibliography.js` (its reference list, each text at its paper), `foot.js` (the box at the foot of a slide in a slide style),
+  `fit.js` (how wide text comes out, and cutting a title to fit), `talks.js` (which slides a References slide is for), `library.js` and
   `connection.js` (Florilegium), `ribbon.js` (the tab's buttons, which run in the add-in's page: a shared runtime).
 - **The work needs no panel since 0.6.0.** `word/host.html` and `powerpoint/host.html` are the add-in's page, out of sight: `host.js` there
   says what each button does. In Word it can be shown as the citations panel: `word/overview.js` (what it lists, no Office),
@@ -29,7 +30,14 @@ for everyone who has the add-in**.
   `shared/dialog.js` opens the windows, `shared/window.*` is the page in them, built with `shared/dom.js`; an Office dialog can only send and receive
   text, so it asks the host for everything that touches the document. `taskpane.*` is the old panel, for manifests from
   before 0.6.0: remove it once nobody has one.
-- `powerpoint/`: `deck.js` (the presentation), `session.js` (what the buttons do), `messages.js` (what is said afterwards).
+- `powerpoint/`: `deck.js` (the presentation), `session.js` (what the buttons do), `messages.js` (what is said afterwards), `slide-styles.js` (the styles made for
+  slides: which CSL files, where the box goes, how large, and the pages of a long list).
+- **A slide style** (`slide-styles.js`; the first one is what a new presentation gets) puts nothing in the text. The box at the foot (tag `FLOR_SOURCES`: `[[ID, line], …]`) *is*
+  the slide's citation, so what the person does to it counts: a deleted line is a paper taken out, a changed one is written again and said, their own words stay.
+  `readFoot` finds the lines again, `writeFoot` changes as little as it can. The other boxes at the foot (`FLOR_FOOTER`, styles with markers) are only written, never read.
+  Nobody knows where in the text a line at the foot belongs, so there is no way back to markers while papers are cited (`changeStyle`), and `losesMarkers` asks before.
+- **A list per talk**: a References slide has what is cited since the one before it (`talksOf`); with one or none the file is one talk, wherever it stands. The slides Refresh
+  adds for a long list have the tag `FLOR_REFSLIDE` "2", and go again when it gets shorter and nothing else is on them. Numbers and the letters after a year start anew in each talk.
 - `word/`: `zotero.js` (Zotero's field format), `typed.js` (text markers, `[[flor: Kim 2020 #ID]]`), `richtext.js`, `cite.js` (citeproc), `plan.js` (what a Refresh writes), `noted.js` (what a citation's data says of its text), `byhand.js` (words typed into an entry of the list), `entries.js` (what of a reference list), `onepiece.js` (the list in one piece, in Word's XML, and what that says of its looks), `alone.js` (one citation by itself, for Number as you go),
   `shown.js` (in a sentence, without the year), `unformatted.js` (citations as text and back, papers only in the list), `instant.js`
   (updates while the person writes),
@@ -177,7 +185,10 @@ The stand-in can't show these; do them on the web first, with several slides, an
 5. Delete, edit and type over markers; duplicate a slide; copy a text box; paste a sentence into another box; group a box.
 6. After Insert, typing goes behind the marker, and the new words aren't part of its link.
 7. A presentation from 0.2.1: Refresh keeps its numbers and formats its lines.
-8. In the short style, a web page with only an address (or a DOI) between two papers on one slide: its line is the address, and both papers have their own.
+8. *Paper titles at the foot*: the box fits its text and stands above the slide's lower edge, with one line and with three; the gaps in the References list look like gaps.
+   Delete a line with its line break, and write words of your own behind another: Update keeps the look of the rest.
+9. A list of 40 papers goes on to a second slide right behind it, also with a second talk after it, and back when papers go. Slides stay in order on the web.
+10. In the short style, a web page with only an address (or a DOI) between two papers on one slide: its line is the address, and both papers have their own.
 
 ## Versions and releases
 - Version kept equal in: `shared/version.js`, `<Version>` in both manifests (X.Y.Z.0) and

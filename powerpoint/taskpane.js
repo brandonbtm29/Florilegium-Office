@@ -4,6 +4,7 @@ import { ADDIN_VERSION } from "../shared/version.js?v=0.8.0";
 import { library, describe } from "../shared/library.js?v=0.8.0";
 import * as deck from "./deck.js?v=0.8.0";
 import { createDeckSession } from "./session.js?v=0.8.0";
+import { SLIDE_STYLES } from "./slide-styles.js?v=0.8.0";
 
 /* global Office */
 
@@ -214,7 +215,12 @@ async function insert() {
 
 async function changeStyle() {
   const id = $("style").value;
-  if (id && base) await told(await session.changeStyle(id));
+  if (!id || !base) return;
+  if (await session.losesMarkers(id)) {
+    await loadStyles();
+    throw new Error("This style would take the citations out of the text for good. If you want that, use Citation Style on the Florilegium tab.");
+  }
+  await told(await session.changeStyle(id));
 }
 
 async function changeMarkers() {
@@ -255,8 +261,8 @@ async function loadStyles() {
   const data = await deck.readDeckData();
   const sel = $("style");
   sel.textContent = "";
-  const current = data.style ? data.style.id : list.default;
-  const styles = list.styles.slice().sort((a, b) => a.title.localeCompare(b.title));
+  const current = data.style ? data.style.id : SLIDE_STYLES[0].id;
+  const styles = list.styles.concat(SLIDE_STYLES.filter((s) => !data.style || data.style.id !== s.id)).sort((a, b) => a.title.localeCompare(b.title));
   if (data.style && !styles.some((s) => s.id === data.style.id)) {
     styles.unshift({ id: data.style.id, title: data.style.title + " (stored in this file)" });
   }
@@ -289,7 +295,7 @@ async function showMarkers(data) {
   canChooseMarkers = can;
   $("markers").value = value;
   $("markers").options[1].textContent = `Author and year: ${example}`;
-  const why = data.style && !canChooseMarkers;
+  const why = data.style && !canChooseMarkers && value !== "none";
   $("markers-note").textContent = why ? "This style numbers its citations. For author and year, choose a style such as APA." : "";
   $("markers-note").hidden = !why;
   updateControls();

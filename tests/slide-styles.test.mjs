@@ -80,13 +80,13 @@ test("what tells two works apart is there: a book's volume, a meeting, a version
   }
 });
 
-test("a reference with nothing to print shows its address, or says so", () => {
-  const items = { u: { type: "webpage", URL: "https://example.org/tool" }, n: { type: "book" } };
-  const empty = { rich: (ids) => Object.fromEntries(ids.map((id) => [id, []])) };
-  const entry = footEntries(["u", "n"], items, empty, { width: 800, size: 12 });
-  assert.deepEqual([plain(entry("u")), plain(entry("n"))], ["example.org/tool", "Reference without a title"]);
-  const papers = listPapers(["u", "n"], { u: [], n: [] }, items, TITLES.list);
-  assert.deepEqual(papers.map((p) => p.lines.map((l) => plain(l.pieces))), [["example.org/tool"], ["Reference without a title"]]);
+test("a reference with nothing to print shows its address, once", () => {
+  const items = { u: { type: "webpage", URL: "https://example.org/tool" }, d: { type: "article-journal", DOI: "10.1000/A1" }, journal: ITEMS.journal };
+  const ids = Object.keys(items);
+  const entry = footEntries(ids, items, FOOT, { width: 800, size: 12 });
+  assert.deepEqual([plain(entry("u")), plain(entry("d"))], ["https://example.org/tool", "https://doi.org/10.1000/A1"]);
+  const papers = listPapers(ids, LIST.rich(ids, items), items, TITLES.list);
+  assert.deepEqual(papers.map((p) => p.lines.length), [1, 1, 2]);
 });
 
 test("the list: up to three authors, by name, a paper without a name by its title", () => {
@@ -147,7 +147,7 @@ test("where the title is, also when it ends the sentence itself", () => {
     return [id, place && plain(line).slice(...place)];
   }));
   for (const id of IDS) assert.equal(titles[id].replace(/\.$/, ""), ITEMS[id].title.replace(/<[^>]*>/g, "").replace(/\.$/, ""), id);
-  assert.equal(titlePlace([{ t: "Kim. Alpha. Water" }], [{ t: "Lee. \uE012. Water" }]), null);
+  assert.equal(titlePlace([{ t: "Kim. Alpha. Water" }], [{ t: "Lee. \uA66E. Water" }]), null);
   assert.equal(titlePlace([{ t: "Kim" }], [{ t: "Kim" }]), null);
 });
 

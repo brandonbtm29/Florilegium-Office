@@ -284,6 +284,11 @@ export function planDeck(boxes) {
   const working = boxes.some((b) => (b.links || []).some((l) => ours(b, l)))
     || !boxes.some((b) => (b.addresses || []).some(Boolean));
   const matched = boxes.map((b) => matchBox(working ? b : { ...b, links: null }, (ids) => texts.get(key(ids)) || null));
+  // A copy from another talk has that talk's number: nobody changed it by hand.
+  const given = new Set(boxes.flatMap((b) => (b.clusters || []).map((c, k) => `${key(c)}\n${(b.texts || [])[k]}`)));
+  matched.forEach((m, i) => m.marks.forEach((x) => {
+    if (x.k === null && x.state === "edited" && given.has(`${key(x.ids)}\n${boxes[i].text.substr(x.index, x.length)}`)) x.state = "ok";
+  }));
   const order = [];
   const number = {};
   const perSlide = {};

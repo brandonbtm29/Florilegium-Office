@@ -4,7 +4,8 @@
 import { makeFormatter, withSuffixes } from "../shared/cite.js?v=0.8.0";
 import { styleInfo, markersOf } from "../shared/citations.js?v=0.8.0";
 import { itemForDocument } from "../shared/private.js?v=0.8.0";
-import { repairLines, statusLine } from "./messages.js?v=0.8.0";
+import { newsLines, repairLines, statusLine } from "./messages.js?v=0.8.0";
+import { SLIDE_STYLES, slideStyle } from "./slide-styles.js?v=0.8.0";
 
 const SAMPLE = { type: "article-journal", title: "Sample", issued: { "date-parts": [[2020]] },
   author: [{ family: "Kim", given: "J." }, { family: "Lee", given: "M." }, { family: "Park", given: "S." }] };
@@ -13,8 +14,12 @@ const SAMPLE = { type: "article-journal", title: "Sample", issued: { "date-parts
 export const markersIn = (data) => (data.markers === "author-year" && data.style && markersOf(data.style.xml) === "author-year"
   ? "author-year" : "numbers");
 
+// The slide style (slide-styles.js) a presentation has, or null. One with a citation style (CSL) has markers in the text.
+export const slideStyleOf = (data) => (data && data.style && data.style.foot ? slideStyle(data.style.id) : null);
+
 // `fetchText(path)`: a file of the add-in; `links()`: whether citations link to the papers.
-// refresh() and what ends with it return {data, status: {text, problem}, repairs: [{text, problem}]}.
+// refresh() and what ends with it return {data, status: {text, problem}, repairs: [{text, problem}], news: [text]}. `news`: what
+// there is to know only for a person who asks for an Update, `already`: the papers to insert stand on that slide.
 export function createDeckSession({ deck, library, fetchText, links = () => true }) {
   let base = null;                                     // Florilegium's address while it is connected
   const files = new Map();
@@ -33,6 +38,12 @@ export function createDeckSession({ deck, library, fetchText, links = () => true
   }
 
   async function styleData(id) {
+    const own = slideStyle(id);
+    if (own) {                                         // its files are the add-in's, so Florilegium isn't needed
+      const [xml, foot] = await Promise.all([own.list, own.foot].map((part) => file(part.csl)));
+      const info = styleInfo(xml);
+      return { style: { id, title: own.title, format: info.format, xml, foot, default_locale: info.default_locale }, locale: null };
+    }
     const s = await library.style(base, id);
     const info = styleInfo(s.xml);
     const style = { id: s.id, title: s.title || info.title, format: s.format || info.format, xml: s.xml,
@@ -45,12 +56,13 @@ export function createDeckSession({ deck, library, fetchText, links = () => true
     return { style, locale };
   }
 
-  async function refresh(data) {
+  async function refresh(data, add = []) {
     data = data || await deck.readDeckData();
     const { items } = data;
     const short = await formatter("slide-short", await file("../styles/slide-short.csl?v=0.8.0"), null);
     const list = data.style ? await formatter(data.style.id, data.style.xml, data.locale) : short;
-    const byName = markersIn(data) === "author-year";
+    const own = slideStyleOf(data);
+    const byName = Boolean(own) || markersIn(data) === "author-year";
     let r;
     try {
       r = await deck.refresh({
@@ -59,6 +71,8 @@ export function createDeckSession({ deck, library, fetchText, links = () => true
         listEntries: (ids) => list.rich(ids, items),
         numeric: data.style ? (data.style.format === "numeric" || styleInfo(data.style.xml).numeric) : false,
         links: links(),
+        slideStyle: own ? { style: own, foot: await formatter(`${data.style.id}|foot`, data.style.foot, null) } : null,
+        add,
         authorYear: byName ? { cite: (clusters, ids) => list.cite(clusters, ids, items), order: (ids) => list.order(ids, items) } : null,
         // References the file doesn't carry yet, such as those of a slide from another presentation.
         fill: base ? async (ids) => (await library.items(base, ids)).items : null,
@@ -67,7 +81,8 @@ export function createDeckSession({ deck, library, fetchText, links = () => true
       if (err && err.repairs && err.repairs.length) err.lines = repairLines({ repairs: err.repairs }, items);
       throw err;
     }
-    return { data, status: statusLine(r), repairs: repairLines(r, items) };
+    return { data, status: statusLine(r), repairs: repairLines(r, items), news: newsLines(r),
+      already: add.length > 0 && add.every((id) => r.already.includes(id)) };
   }
 
   async function insert(ids) {
@@ -79,42 +94,64 @@ export function createDeckSession({ deck, library, fetchText, links = () => true
       if (r.missing && r.missing.length) throw new Error("Florilegium couldn't find some of these references.");
     }
     if (!data.style) {
-      Object.assign(data, await styleData((await library.styles(base)).default));
+      Object.assign(data, await styleData(await citesAtFoot(data) ? SLIDE_STYLES[0].id : (await library.styles(base)).default));
       data.markers = markersOf(data.style.xml);
     }
     await deck.writeDeckData(data);
+    if (slideStyleOf(data)) return refresh(data, ids);
     const place = await deck.insertCitation(ids, { items: data.items, links: links() });
     const done = await refresh(data);
     await deck.cursorAfter(place);
     return done;
   }
 
+  // Whether the next citation goes to the foot of its slide. A presentation without a style gets the usual slide style, unless
+  // there are markers in its text already (slides from another file): those would go.
+  async function citesAtFoot(data) {
+    return data.style ? Boolean(slideStyleOf(data)) : !(await deck.citedIds()).length;
+  }
+
+  // How many papers are cited with markers in the text, if a change to this style takes them out of it: nobody could put
+  // them back later, because the lines at the foot don't say which words they belong to.
+  async function losesMarkers(id) {
+    if (!slideStyle(id) || slideStyleOf(await deck.readDeckData())) return 0;
+    return (await deck.citedIds()).length;
+  }
+
   async function changeStyle(id) {
     const data = await deck.readDeckData();
+    if (slideStyleOf(data) && !slideStyle(id) && (await deck.citedIds({ atFoot: true })).length) {
+      throw new Error("This presentation's citations are the lines at the foot of its slides, and the add-in can't tell where in the text " +
+        "they belong. For a style with citations in the text, delete those lines, choose the style, then cite the papers again.");
+    }
     const could = data.style && markersOf(data.style.xml) === "author-year";
     Object.assign(data, await styleData(id));
     // The style decides, except that numbers chosen with one author-year style stay with the next.
     const own = markersOf(data.style.xml);
     if (own === "numbers" || !could) data.markers = own;
     await deck.writeDeckData(data);
-    return refresh(data);
+    const done = await refresh(data);
+    return { ...done, repairs: done.repairs.filter((l) => !l.moved) };                  // that is what the person has just chosen
   }
 
   async function changeMarkers(value) {
     const data = await deck.readDeckData();
-    if (!data.style) return null;
+    if (!data.style || slideStyleOf(data)) return null;
     data.markers = value;
     await deck.writeDeckData({ markers: value });
     return refresh(data);
   }
 
   async function addReferences() {
-    await deck.addReferencesSlide();
-    return refresh();
+    const data = await deck.readDeckData();
+    const own = slideStyleOf(data);
+    await deck.addReferencesSlide(own ? { body: own.list.size } : {});
+    return refresh(data);
   }
 
-  // How the presentation cites, and how it could: {can, value, example}.
+  // How the presentation cites in the text, and how it could: {can, value, example}. "none": a slide style has nothing there.
   async function markers(data) {
+    if (slideStyleOf(data)) return { can: false, value: "none", example: "" };
     const can = Boolean(data.style) && markersOf(data.style.xml) === "author-year";
     let example = "(Kim et al., 2020)";
     if (can) {                                         // the style's own way of citing
@@ -125,5 +162,5 @@ export function createDeckSession({ deck, library, fetchText, links = () => true
     return { can, value: markersIn(data), example };
   }
 
-  return { connect: (address) => { base = address; }, insert, refresh, changeStyle, changeMarkers, addReferences, markers };
+  return { connect: (address) => { base = address; }, insert, refresh, changeStyle, citesAtFoot, losesMarkers, changeMarkers, addReferences, markers };
 }

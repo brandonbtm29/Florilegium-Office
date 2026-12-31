@@ -93,7 +93,7 @@ export function slicePieces(pieces, from, to = Infinity) {
 // ------------------------------------------------------------------ cutting a title
 // A formatted reference doesn't say where its title is. So it is formatted a second time with one character in the title's
 // place, and what stands around that character stands around the title too.
-const HOLDER = "\uE012";                                     // private use, like the marks in rich.js
+const HOLDER = "\uA66E";                                     // "ꙮ", a letter from one old manuscript: cite.js takes a line without letters for empty
 
 export const withoutTitles = (items) => Object.fromEntries(Object.entries(items)
   .map(([id, item]) => [id, item && item.title ? { ...item, title: HOLDER } : item]));

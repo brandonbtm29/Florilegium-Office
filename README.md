@@ -3,9 +3,8 @@
 Office add-ins for Florilegium, a free citation manager:
 citations in PowerPoint, and a first version for Word.
 
-**Status: early.** Version 0.8.0 cites in PowerPoint: search your library, insert citations at the
-cursor (numbers, or author and year), get a short reference line at the bottom of each slide and a References slide in
-the style you pick. The Word add-in is new and still being tested: use it on copies of your documents
+**Status: early.** Version 0.8.0 cites in PowerPoint: search your library and cite on a slide, with the paper's title at the foot
+of the slide or with a marker in its text (a number, or author and year), and get References slides in the style you pick. The Word add-in is new and still being tested: use it on copies of your documents
 ([`word/CHECK.md`](word/CHECK.md) lists what to try).
 
 ## Using it
@@ -13,15 +12,23 @@ the style you pick. The Word add-in is new and still being tested: use it on cop
 Everything is on the **Florilegium** tab. The buttons work without a panel; a small window opens only to choose something, or
 when there is something you need to know.
 
-1. Start Florilegium, open a presentation and click in a slide's text where the citation goes.
+1. Start Florilegium, open a presentation and go to the slide. A new presentation has the style *Paper titles at the foot*, which puts nothing in
+   the text. With any other style, click in the slide's text where the citation goes.
 2. **Insert Citation** opens a search window: type, tick one or more papers (or choose one with the arrow keys) and press Enter.
    Papers you ticked stay chosen while you search for more. **Insert Selected Citation(s)** cites what is selected in
    Florilegium's list right away.
 3. After moving, copying or deleting slides or text, click **Update Citations and References**. It numbers the citations again
-   and repairs markers that were changed by hand. **Add References Slide** adds a full list at the end.
-4. **Citation Style** sets how everything looks. With a style such as APA, *Citations in the Text* chooses between
+   and repairs markers that were changed by hand.
+4. **Add References Slide** adds a full list at the end. A list that is too long for one slide goes on to the next. A presentation can hold several
+   talks, each with its own list: go to the last slide of a talk and click the button again. A list has the papers since the list before it,
+   and the numbers start at 1 in each talk.
+5. **Citation Style** sets how everything looks. With a style such as APA, *Citations in the Text* chooses between
    "(Kim et al., 2020)" and numbers.
-5. **Go to Florilegium** brings it to the front.
+6. **Go to Florilegium** brings it to the front.
+
+With *Paper titles at the foot*, the lines at the foot of a slide are its citations: first author, title, journal, year. Delete a line to take
+that paper out, copy the box to another slide to cite its papers there, or write words of your own in it: they stay. A title that is too long for the line is
+cut. Going over from a style with markers takes them out of the text, and the add-in can't put them back, so it asks first.
 
 The presentation keeps the references it cites and the style, so anyone it is shared with can Refresh it with
 the add-in, even without Florilegium.
@@ -120,7 +127,7 @@ node --test 'tests/*.test.mjs'
   CC BY-SA 3.0.
 - `tests/fixtures/*.csl`: CSL styles from https://github.com/citation-style-language/styles (CC BY-SA 3.0; authors
   listed in each file), for the tests only.
-- `styles/slide-short.csl` is this project's own.
+- `styles/*.csl` are this project's own.
 
 ## License
 
