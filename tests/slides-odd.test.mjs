@@ -310,7 +310,7 @@ both("a list whose box was moved down: one Update makes all the slides it needs"
     await session.insert(range(1, n));
     assert.ok(lists().every((i) => high(i) <= 540 - listBox(i).top), `${n} papers`);
     const all = doc.slides.length;
-    await quiet();
+    await quiet(/the lines at the foot need more room/);
     assert.equal(doc.slides.length, all);
   }
 });
@@ -322,7 +322,8 @@ both("a list put at the foot of its slide, or in a low box, doesn't get a slide 
   await session.refresh();
   assert.deepEqual(lists(), [4]);
   assert.equal(entries(4).length, 8);
-  await quiet();
+  const r = await quiet(/runs off its slide/);
+  assert.deepEqual(r.repairs.map((l) => [l.text.slice(0, 44), l.problem]), [["Slide 5: the References list runs off its sl", true]]);
 });
 
 both("a further slide of a list in larger letters gets as much as fits on it, and its own size stays", async () => {
@@ -812,7 +813,7 @@ test("a PowerPoint that can't move slides: the last list doesn't go on behind sl
   await mark(4, range(31, 48));
   assert.equal(c.shapes[0].string, had);
   assert.equal(lists().length, 2);
-  await quiet();
+  await quiet(/runs off its slide/);
 });
 
 test("two talks from before each had a list of its own: said once, also when a paper is inserted", async () => {

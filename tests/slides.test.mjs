@@ -51,7 +51,7 @@ both("titles at the foot: a box pasted on another slide cites its papers there",
   r = await session.refresh();
   assert.match(feet(2)[0].string, /^Bruna, J\.; Lee, M\. Sorption/);
   assert.deepEqual(r.repairs, [{ text: "Slide 3: the line of Bruna and Lee 2001 was changed by hand: “Sorption of made-up dye 1 on carbon and on other things. " +
-    "Journal of Examples 2001, 2, 11”. It's as the style has it again.", problem: false }]);
+    "Journal of Examples 2001, 2, 11”. It's as the style has it again.", problem: true }]);
   await quiet();
 });
 

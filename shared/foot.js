@@ -12,6 +12,7 @@ import { flatten, tidy } from "./rich.js?v=0.8.0";
 
 export const SOURCES = "FLOR_SOURCES";                       // shape: [[ID, text of its line], ...] (JSON)
 export const LINES = "FLOR_LINES";                           // presentation: the same, for all boxes as the last Refresh left them
+export const PLACE = "FLOR_PLACE";                           // shape: where Refresh has put the box, see parsePlace
 
 // The tag's value for the lines [{id, text}] of a box, and back. null: no tag, because nothing is left in the box. One that
 // has only the person's words left stays the slide's box ("[]").
@@ -22,6 +23,20 @@ export function parseFoot(value) {
     return (Array.isArray(v) ? v : []).filter((x) => Array.isArray(x) && x[0] && typeof x[1] === "string" && x[1])
       .map(([id, text]) => ({ id: String(id), text }));
   } catch { return []; }
+}
+
+// "501 450.6 465": the lower edge in points, and the upper ones it has had with it, the last one first. PowerPoint moves only the
+// lower edge when the text gets longer, so a box that still has such an upper edge wasn't moved by hand, whatever was typed or
+// undone. {low, tops} or null.
+export function parsePlace(value) {
+  const [low, ...tops] = String(value || "").split(" ").map(Number);
+  return value && tops.length && [low, ...tops].every(Number.isFinite) ? { low, tops } : null;
+}
+export const isInPlace = (place, top) => Boolean(place) && place.tops.some((t) => Math.abs(t - top) < 0.75);
+export function placeTag(had, top, low) {
+  const near = (a, b) => Math.abs(a - b) < 0.75;
+  const tops = had && near(had.low, low) ? had.tops : [];
+  return [near(low, had ? had.low : NaN) ? had.low : low, top, ...tops.filter((t) => !near(t, top))].slice(0, 5).map((n) => Math.round(n * 10) / 10).join(" ");
 }
 
 const BREAKS = /\r\n|[\r\n\v]/g;                            // PowerPoint gives a line break back in any of these ways
@@ -244,6 +259,7 @@ export const footLines = ({ rows }) => rows.flatMap((r) => r.parts.filter((p) =>
 //   lines    [{id, text}] for the tag
 //   runs     italics and bold (flatten) of the papers' own words in `text`; the person's words keep their look
 //   repairs  [{kind: "dropped" or "restored", ids, was, now}]
+//   rows     [{from, text}] the paragraphs that stay, as they will be; `from`: where each starts now
 export function writeFoot(text, read, { add = [], entry, scripts = true, said = () => "" }) {
   const s = String(text || "");
   const line = (part, own) => {
@@ -301,7 +317,7 @@ export function writeFoot(text, read, { add = [], entry, scripts = true, said = 
     }
   });
 
-  return { edits: editsFor(s, rows, fresh), text: after, runs, repairs, lines };
+  return { edits: editsFor(s, rows, fresh), text: after, runs, repairs, lines, rows: rows.map((r) => ({ from: r.from, text: r.parts.map((p) => p.text).join("") })) };
 }
 
 // The changes that turn the text into its new rows, last one first, as few as it takes: what isn't touched keeps its look.

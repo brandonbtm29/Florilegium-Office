@@ -18,8 +18,10 @@ export function repairLines({ repairs = [], gone = [], cited = [] }, items) {
   const lines = repairs.filter((r) => !["moved", "stays"].includes(r.kind)).map((r) => {
     const say = (text, problem = false) => ({ text: `Slide ${r.slide}: ${text}`, problem });
     if (r.kind === "empty") return say(noneLeft(1), true);
+    if (r.kind === "tall") return say("the lines at the foot need more room than the slide has. Take some papers out, or make the letters smaller.", true);
+    if (r.kind === "long") return say("the References list runs off its slide, and Florilegium can't add another one for the rest. Move its box up, or make the letters smaller.", true);
     if (r.kind === "dropped" && r.foot) {
-      return r.ids.every((id) => cited.includes(id)) ? say(`the line of ${names(r.ids)} isn't at the foot any more. It's still cited elsewhere in the presentation.`)
+      return r.ids.every((id) => cited.includes(id)) ? say(`the line of ${names(r.ids)} isn't at the foot any more. It's still cited elsewhere in the presentation.`, !r.moved)
         : say(`the line of ${names(r.ids)} isn't at the foot any more, so that citation was taken out. To put it back, insert it again.`, true);
     }
     if (r.kind === "dropped") {
@@ -29,7 +31,7 @@ export function repairLines({ repairs = [], gone = [], cited = [] }, items) {
         ? say(`${marker} isn't in this text box any more. It's still cited elsewhere in the presentation.`)
         : say(`${marker} isn't in the text any more, so that citation was taken out. To put it back, insert it again.`, true);
     }
-    if (r.kind === "restored" && r.foot) return say(`the line of ${names(r.ids)} was changed by hand: “${r.was}”. It's as the style has it again.`);
+    if (r.kind === "restored" && r.foot) return say(`the line of ${names(r.ids)} was changed by hand: “${r.was}”. It's as the style has it again.`, true);
     if (r.kind === "restored") return say(`“${r.was}” was changed by hand. It's ${r.now} again.`);
     if (r.kind === "went") return say(`“${r.was}” went out of the text together with its citation. If you need your words in it, type them again.`, true);
     if (r.kind === "words") return say(`the words “${r.was}” were typed over a citation. They stay, and ${r.now} now comes after them.`);

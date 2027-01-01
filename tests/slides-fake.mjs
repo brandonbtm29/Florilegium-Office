@@ -61,10 +61,34 @@ export const high = (i) => {
     return sum + lineCount(line, roomIn(width), { size, font: doc.font }) * size * 1.2;
   }, 0);
 };
-export const quiet = async () => {          // a second Refresh writes nothing
+export const quiet = async (stays = null) => {          // a second Refresh writes nothing, and has nothing to say but `stays`
   await session.refresh();
   doc.writes.length = doc.tagWrites.length = doc.opened.length = 0;
   const r = await session.refresh();
-  assert.deepEqual([doc.writes, doc.tagWrites, doc.opened, r.repairs], [[], [], [], []]);
+  assert.deepEqual([doc.writes, doc.tagWrites, doc.opened, r.repairs.filter((l) => !stays || !stays.test(l.text))], [[], [], [], []]);
   return r;
+};
+// What an Undo can leave: `steps` gets a function for each round trip that wrote something, which makes the presentation what it was
+// before it. `tags`: an Undo takes the tags back as well; nobody knows whether PowerPoint's does.
+export const undoable = (steps, { tags = true } = {}) => {
+  const copyOf = (t) => new Map(t);
+  const snap = () => {
+    const slides = doc.slides.map((s) => ({ s, tags: copyOf(s.tags), shapes: s.shapes.map((x) => ({ x, tags: copyOf(x.tags), top: x.top, height: x.height, chars: x.text && x.text.chars.map((c) => ({ ...c })) })) }));
+    const own = copyOf(doc.tags);
+    return () => {
+      doc.slides.splice(0, doc.slides.length, ...slides.map(({ s }) => s));
+      slides.forEach((o) => {
+        o.s.shapes.splice(0, o.s.shapes.length, ...o.shapes.map(({ x }) => x));
+        if (tags) o.s.tags = copyOf(o.tags);
+        o.shapes.forEach((y) => {
+          Object.assign(y.x, { top: y.top, height: y.height });
+          if (y.chars) y.x.text.chars = y.chars.map((c) => ({ ...c }));
+          if (tags) y.x.tags = copyOf(y.tags);
+        });
+      });
+      if (tags) doc.tags = copyOf(own);
+    };
+  };
+  let had = -1;
+  doc.onSync = () => { const n = doc.writes.length; if (n !== had) steps.push(snap()); had = n; };
 };

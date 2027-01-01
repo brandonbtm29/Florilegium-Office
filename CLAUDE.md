@@ -44,16 +44,24 @@ for everyone who has the add-in**.
   before markers and boxes go, so a stop in between leaves a paper twice; a paper to insert whose box is being typed in is tried again on the same slide (`missed`, `on`).
 - PowerPoint for the web can lose the tag of a box that is cut and pasted (office-js #3784). So the presentation keeps the lines of all boxes (tag `FLOR_LINES`), and a text box with such
   lines can be a box at the foot again. It can also be the person's own: a caption that quotes a line, a label with the words of a web page's title. `isFoot` in `planCitations` tells them
-  apart, mostly by whether the line still stands in the box it came from. Never a placeholder.
+  apart: by the name the add-in gives its boxes (which a paste keeps, as far as is known), by all the words of another such box, else mostly by whether the line still stands in the box it
+  came from. Never a placeholder.
 - With several slides selected PowerPoint for the web gives the open one last (#3618), the desktop first: `openSlideId` gives none on the web then, and Insert asks for a click.
   `setSelectedSlides` never answered in some builds of December 2026 (#7111): `select` waits 5 seconds in a `PowerPoint.run` of its own, then takes `goToByIdAsync`, from then on at once.
 - What an Update has done by the time it stops is told all the same: `repairs` goes with every error of `refresh`, and a slide's own go in before its first write. A marker's text and its tags
   go in one round trip: without links nobody could tell afterwards that the new text is a marker.
 - How high a list comes out is reckoned, and the person can make it lower than that (closer lines, columns, smaller letters by PowerPoint). So a list that has one slide stays on it as long as the
-  box's real height says so (`dense` in `planLists`). Only there: with that measure in the page breaks a second Refresh would write again.
+  box's real height says so (`dense` in `planLists`). Only there: with that measure in the page breaks a second Refresh would write again. The height of a box that PowerPoint doesn't fit
+  ("Do not Autofit") says nothing of how much may go in, unless something of the person's stands below it (`isAbove`). Where a list can't go on, what runs off the slide is said (`isLong`).
 - The tag `FLOR_TALKS` says that the lists are for their own talks already. Without it, two equal lists are from before 0.9.0, when each had all papers, and it is said once that this has changed.
 - `top` and `height` of a shape go in two round trips (#6183). A box's text may be higher or lower than reckoned, so its lower edge is set after the text.
-- Random presentations found most of this: people's edits and all buttons in random order on the stand-in, and a model of what has to be there afterwards. `tests/slides-odd.test.mjs` has one test for each fault.
+- A box that fits its text keeps its upper edge when the person types or deletes, and when an Undo stops between its text and its place. So the tag `FLOR_PLACE` has the lower edge that the
+  last Refresh gave it, and the upper edges it has had with that (`parsePlace` in `shared/foot.js`): with one of them nobody has moved the box, and it goes back to that lower edge (`findSunk`
+  when nothing else is to be written, and only upwards). Any other upper edge is the person's choice, and the box ends where it ends then. Nobody knows whether PowerPoint's Undo takes tags
+  back: both ways are tested.
+- A window opens by itself only for a line with `problem: true`. So whatever a Refresh writes over in a line at the foot, or finds gone from it, is one; a line that was only moved isn't (`arrived`).
+- Random presentations found most of this: people's edits and all buttons in random order on the stand-in, and a model of what has to be there afterwards. `tests/slides-odd.test.mjs` has one test for each fault, `tests/slides-hand.test.mjs` those
+  that came up when the hand tests were gone through.
 - `word/`: `zotero.js` (Zotero's field format), `typed.js` (text markers, `[[flor: Kim 2020 #ID]]`), `richtext.js`, `cite.js` (citeproc), `plan.js` (what a Refresh writes), `noted.js` (what a citation's data says of its text), `byhand.js` (words typed into an entry of the list), `entries.js` (what of a reference list), `onepiece.js` (the list in one piece, in Word's XML, and what that says of its looks), `alone.js` (one citation by itself, for Number as you go),
   `shown.js` (in a sentence, without the year), `unformatted.js` (citations as text and back, papers only in the list), `instant.js`
   (updates while the person writes),

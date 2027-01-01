@@ -17,7 +17,7 @@ import { TAGS, parseClusters, markerText, referenceLines, linkFor, sameText } fr
 import { NEW_MARKER, matchBox, planDeck, boxWork, placeForNew, parseTexts } from "../shared/markers.js?v=0.8.0";
 import { itemForDocument, itemsForDocument } from "../shared/private.js?v=0.8.0";
 import { flatten, placeRuns, signature } from "../shared/rich.js?v=0.8.0";
-import { SOURCES, LINES, footTag, parseFoot, readFoot, writeFoot, footIds, footLines } from "../shared/foot.js?v=0.8.0";
+import { SOURCES, LINES, PLACE, footTag, parseFoot, parsePlace, placeTag, isInPlace, readFoot, writeFoot, footIds, footLines } from "../shared/foot.js?v=0.8.0";
 import { talksOf, talkAt, numbersOf } from "../shared/talks.js?v=0.8.0";
 import { lineCount } from "../shared/fit.js?v=0.8.0";
 import { GONE, LINE, footEntries, footPlace, listHeight, listPapers, listPages, listText, roomIn } from "./slide-styles.js?v=0.8.0";
@@ -234,6 +234,8 @@ export async function citedIds({ atFoot = false } = {}) {
 
 const LINK_TIP = "Florilegium citation";
 const HEADING = "References";
+const FOOT_NAME = "Florilegium sources";                     // of a slide style's box, in PowerPoint's list of what is on a slide
+const FITS = "AutoSizeShapeToFitText";
 const SHAPE_FIELDS = "items/id,items/name,items/type,items/top,items/left,items/width,items/height";
 
 function parseList(value) {
@@ -316,7 +318,7 @@ async function collect(context, atFoot = false) {
     r.sources = atFoot && SOURCES in r.raw;
     r.other = !atFoot && SOURCES in r.raw;                     // the box of a slide style, and the presentation has another
     if (r.tagged || r.foot || r.list || r.sources || r.other) { r.range = r.shape.textFrame.textRange; r.range.load("text"); }
-    if (r.sources) { r.lines = parseFoot(r.raw[SOURCES]); r.font = fontOf(r.range); }
+    if (r.sources) { r.lines = parseFoot(r.raw[SOURCES]); r.place = parsePlace(r.raw[PLACE]); r.font = fontOf(r.range); }
   });
   await context.sync();
 
@@ -574,7 +576,7 @@ export async function refresh({ items, footerEntries, listEntries, numeric, link
         return;
       }
       if (was === now + "??") return;
-      looksToCheck.push({ slide: rec.slide, shape: rec.shape, range: rec.range, runs, only: was === now, tried: was === now + "?" });
+      looksToCheck.push({ slide: rec.slide, shape: rec.shape, range: rec.range, runs, sizes, again: sizes.length > 0, only: was === now, tried: was === now + "?" });
     };
 
     deck.plain.forEach((r) => need(r.slide).plain.push(r.shape));      // without a line it is no slide style's box any more
@@ -600,8 +602,7 @@ export async function refresh({ items, footerEntries, listEntries, numeric, link
           const m = found[i].marks[n];
           if (m.state === "edited" && m.k !== null && !goes(m.ids)) c.text = b.texts[m.k] || c.text;
         });
-        const texts = w.texts.map((e) => (/[ \u00A0]/.test(b.text[e.index - 1] || "") ? { ...e, index: e.index - 1, length: e.length + 1 }
-          : !e.index && b.text[e.length] === " " && !w.texts.some((o) => o.index === e.length + 1) ? { ...e, length: e.length + 1 } : e));
+        const texts = withSpaces(b.text, w.texts);
         const [gone, stays] = [true, false].map((yes) => found[i].marks.filter((m) => goes(m.ids) === yes));
         const goal = tagValues(w.after.filter((c) => !goes(c.ids)), []);
         if (texts.length || w.unlink.length || Object.keys(goal).some((key) => (b.raw[key] ?? null) !== goal[key])) {
@@ -618,10 +619,13 @@ export async function refresh({ items, footerEntries, listEntries, numeric, link
       const firsts = new Map();
       feet.forEach((f) => { if (!firsts.has(f.slide)) firsts.set(f.slide, f); });
       const workOn = (f) => footWork(f, { slideStyle, items, add: firsts.get(f.slide) === f ? adds[f.slide] || [] : [], options, said });
-      const told = (f, list) => need(f.slide).repairs.push(...list.map((r) => ({ ...r, foot: true, slide: f.slide + 1 })));
+      const told = (f, list) => { if (list.length) need(f.slide).repairs.push(...list.map((r) => ({ ...r, foot: true, slide: f.slide + 1 }))); };
+      // Papers that a box has got since the last Refresh: a line that is gone elsewhere was moved there.
+      const arrived = new Set([...add, ...feet.flatMap((f) => footIds(f.read).filter((id) => f.isNew || !f.lines.some((l) => l.id === id)))]);
       // A box over the slide's own becomes part of it, unless the person has written in it: one that was pasted there, or one that
       // the slide's own reaches when it gets its new lines.
       const over = [];
+      await findSunk(context, feet);
       const isOver = (f) => overlap(f.shape, grown(firsts.get(f.slide).shape, workOn(firsts.get(f.slide)).more)) > 0.5;
       const others = feet.filter((f) => firsts.get(f.slide) !== f && f.read.rows.every((r) => r.parts.every((p) => p.id || !p.own.trim())));
       for (let f; (f = others.find((x) => !over.includes(x) && isOver(x)));) {
@@ -635,8 +639,11 @@ export async function refresh({ items, footerEntries, listEntries, numeric, link
         const goal = footTag(w.lines, w.text);     // a box with only the person's words stays the slide's box
         lines.push(...w.lines);
         if (w.edits.length || !w.text || f.raw[SOURCES] !== goal) need(f.slide).feet.push({ ...f, ...w, goal });
-        else check(f, w.runs);
-        if (w.repairs.length) told(f, w.repairs);
+        else {
+          if (f.hasSunk) need(f.slide).feet.push({ ...f, ...w, goal });
+          check(f, w.runs);
+        }
+        told(f, [...w.repairs.map((r) => ({ ...r, moved: r.ids.every((id) => arrived.has(id)) })), ...tooTall(w, size)]);
       });
       Object.keys(adds).map(Number).filter((i) => adds[i].length && !firsts.has(i)).forEach((i) => need(i).feet.push({ fresh: true, add: adds[i],
         around: recs.filter((r) => r.slide === i && !r.foot && !r.list).map((r) => r.shape) }));
@@ -656,6 +663,7 @@ export async function refresh({ items, footerEntries, listEntries, numeric, link
     const empty = [];                                        // slides with a second list, for which nothing is left
     let isSplit = false;                                     // from before 0.9.0, when every References slide had all papers
     for (const l of lists) {
+      if (l.isLong) need(l.last).repairs.push({ kind: "long", ids: [], slide: l.last + 1 });
       l.boxes.forEach(({ rec: x, page, sizes: had, body }) => {
         const entries = x.range.text.trim().split(/[\r\n\v]+/).length - 1;
         if (!page.length && x.slide !== l.first.slide) {
@@ -703,7 +711,8 @@ export async function refresh({ items, footerEntries, listEntries, numeric, link
       repairs.push(...w.repairs);
       // The lines at the foot come first: if PowerPoint stops in between, a paper stands there twice, and the next Refresh sees to it.
       const looks = w.looks.slice();
-      looks.push(...await writeFeet(context, w.feet, slides.items[i], { slideStyle, items, options, size, said, lines, stays: () => typedIn.push(i + 1) }));
+      looks.push(...await writeFeet(context, w.feet, slides.items[i], { slideStyle, items, options, size, said, lines, stays: () => typedIn.push(i + 1),
+        tell: (list) => repairs.push(...list.map((r) => ({ ...r, foot: true, slide: i + 1 }))) }));
       linked += await writeBoxes(context, w.boxes);
       w.plain.forEach((shape) => shape.tags.delete(SOURCES));
       if (w.footer) {
@@ -815,18 +824,21 @@ function planCitations({ recs, boxes, feet, before }, cite) {
   const shown = feet.filter((f) => !f.isNew).map((f) => words(f.range.text));
   const isOwn = (part) => !part.id && /[\p{L}\p{N}]/u.test(part.own);
   // Such a box can also be the person's own: a caption that quotes a line ("Figure from: …"), or a label with the same few words
-  // as a web page's line. It counts as one at the foot if a line in it is an orphan. With nothing but lines in it, it counts too;
-  // with words beside them, or very short, only if one of the lines isn't in the box it came from any more.
-  const isFoot = (text, { rows }) => {
+  // as a web page's line. It counts as one at the foot if it still has the name of one, or if a line in it is an orphan. With nothing
+  // but lines in it, or all the words of another one, it counts too; with words of its own, or very short, only if one of the lines
+  // isn't in the box it came from any more.
+  const isFoot = (name, text, { rows }) => {
     const some = rows.flatMap((row) => row.parts.filter((p) => p.id));
-    if (!some.length || some.some((p) => orphans.some((l) => words(l.text) === words(p.text)))) return some.length > 0;
+    if (!some.length) return false;
+    const isLong = text.split(" ").length >= 8;
+    if (name === FOOT_NAME || (isLong && shown.includes(text)) || some.some((p) => orphans.some((l) => words(l.text) === words(p.text)))) return true;
     if (rows.some((row) => row.parts.some(isOwn) && !row.parts.some((p) => p.id))) return false;
-    const isPlain = !rows.some((row) => row.parts.some(isOwn)) && text.split(" ").length >= 8;
+    const isPlain = isLong && !rows.some((row) => row.parts.some(isOwn));
     return isPlain || some.some((p) => !shown.some((t) => t.includes(words(p.was))));
   };
   recs.filter((r) => r.range && r.shape.type !== "Placeholder" && !r.sources && !r.list && !r.foot && !r.tagged).forEach((r) => {
     const own = words(r.range.text);
-    if (!texts.some((t) => own.includes(t)) || !isFoot(own, readFoot(r.range.text, [], known))) return;
+    if (!texts.some((t) => own.includes(t)) || !isFoot(r.shape.name, own, readFoot(r.range.text, [], known))) return;
     Object.assign(r, { sources: true, isNew: true, lines: footLines(readFoot(r.range.text, orphans, known)) });
     feet.push(r);
   });
@@ -854,10 +866,14 @@ function citingSlide({ slides, lists }, id, add) {
 }
 
 // What goes in every list: [{first, last, lacks, boxes: [{rec, page, sizes, body}]}], one for each talk that has a list.
-// `lacks`: how many slides are missing for it; `last`: the slide they go behind.
-async function planLists(context, { slides, lists }, talks, { papersOf, look, size }) {
+// `lacks`: how many slides are missing for it; `last`: the slide they go behind. `isLong`: it runs off its slide, and can't go on.
+async function planLists(context, { slides, lists, recs: shapes }, talks, { papersOf, look, size }) {
   if (!lists.length) return [];
   const sizes = await listSizes(context, lists);
+  // Whether something of the person's stands below a list's box: then the box is as high as it may be.
+  const isAbove = ({ slide, shape: s }) => shapes.some((r) => r.slide === slide && !r.list && !r.foot && r.shape.type !== "Placeholder"
+    && r.shape.top >= s.top + s.height / 2 && r.shape.top + r.shape.height > s.top + s.height
+    && r.shape.left < s.left + s.width && r.shape.left + r.shape.width > s.left);
   return talks.filter((t) => t.lists.length).map((t) => {
     const recs = t.lists.map((s) => lists.filter((x) => x.slide === s));
     const [first] = recs[0];
@@ -868,10 +884,12 @@ async function planLists(context, { slides, lists }, talks, { papersOf, look, si
       const body = had.body || (had.head && (heading ? had.head : Math.round(had.head / 1.5))) || look.size;
       return { had, body, head: (heading && heading.look) || had.head || Math.round(body * 1.5) };
     };
-    // A box that fits its text is as high as that; the slide says how high it may be. `margin`: what stays free below it.
+    // A box that fits its text is as high as that; the slide says how high it may be. `margin`: what stays free below it. Out of a box
+    // that PowerPoint doesn't fit ("Do not Autofit") the text just goes on, so its height says something only with something below it.
     const room = (x, margin = MARGIN) => {
       const { had, head } = looks(x);
-      const height = had.grows ? size.height - x.shape.top - margin : Math.min(x.shape.height, size.height - x.shape.top);
+      const [free, own] = [size.height - x.shape.top - margin, Math.min(x.shape.height, size.height - x.shape.top)];
+      const height = had.grows ? free : had.shrinks || isAbove(x) ? own : Math.max(free, own);
       return { width: x.shape.width, height: height - head * LINE, font: had.font || "" };
     };
     const { body, had } = looks(first);
@@ -887,7 +905,8 @@ async function planLists(context, { slides, lists }, talks, { papersOf, look, si
       if (had.shrinks) return Infinity;
       const sizeOf = (t) => (!look.gap || /\S\s+\S/.test(t) ? body : t.trim() ? Math.round((look.small * body) / look.size) : look.gap);
       const lines = first.range.text.split(/\r\n|[\r\n\v]/).slice(1).map((t) => ({ pieces: [{ t }], size: sizeOf(t) }));
-      return had.grows && lines.length ? (listHeight([{ lines }], { width: first.shape.width, font: had.font }, {}) + head) / first.shape.height : 1;
+      const times = lines.length ? (listHeight([{ lines }], { width: first.shape.width, font: had.font }, {}) + head) / first.shape.height : 1;
+      return had.grows || times < 1.1 ? times : 1;           // it may have fitted the box before it was told not to
     };
     const { height: free, ...line } = room(first, 6);
     const fitsIn = (times) => listPages(papersIn(body), { ...line, height: (free + head) * times - head }, look).length === 1;
@@ -904,7 +923,11 @@ async function planLists(context, { slides, lists }, talks, { papersOf, look, si
     const can = !size.isGuess && (has("1.8") || isEnd()) && room(first).height >= 5 * body * LINE;
     const lacks = can ? pages.length - recs.length : 0;
     if (pages.length > recs.length) pages.splice(recs.length - 1, Infinity, pages.slice(recs.length - 1).flat());
-    return { first, last, lacks, boxes: recs.flatMap((xs, k) => xs.map((rec) => ({ rec, page: pages[k], sizes: looks(rec).had, body: looks(rec).body }))) };
+    const [end] = recs[recs.length - 1];
+    const isLong = !can && !size.isGuess && !looks(end).had.shrinks && !isOne
+      && (listHeight(pages[recs.length - 1], { width: end.shape.width, font: had.font }, look) + head) / (recs.length === 1 ? Math.max(1, dense()) : 1)
+        > size.height - end.shape.top + body * LINE;
+    return { first, last, lacks, isLong, boxes: recs.flatMap((xs, k) => xs.map((rec) => ({ rec, page: pages[k], sizes: looks(rec).had, body: looks(rec).body }))) };
   });
 }
 
@@ -918,9 +941,51 @@ function footWork(f, { slideStyle, items, add = [], options, said }) {
   const w = writeFoot(was, f.read, { add, entry: footEntries(ids, items, foot, look), scripts: options.scripts, said });
   const high = (t) => (t ? t.split(/\r\n|[\r\n\v]/).reduce((n, l) => n + lineCount(l, roomIn(look.width), look), 0) : 0) * look.size * LINE;
   const twice = new Set();                                   // without empty rows, and the same line a second time
-  const rows = f.read.rows.map((r) => r.parts.map((p) => (p.id ? p.text : p.own)).join("")).filter((t) => t.trim() && !twice.has(t) && twice.add(t));
+  const rows = f.read.rows.map((r) => {
+    const typed = r.parts.map((p) => (p.id ? p.text : p.own)).join("");
+    const then = w.rows.find((x) => x.from === r.from);      // with words beside it a title is cut shorter
+    return then && r.parts.length > 1 && high(then.text) < high(typed) ? then.text : typed;
+  }).filter((t) => t.trim() && !twice.has(t) && twice.add(t));
   const left = high([...rows, ...f.read.dropped.map((d) => d.text)].join("\n"));
   return { ...w, was, more: high(w.text) - high(was), tall: high(w.text) + 7.2, extra: was.trim() ? high(was) - left : 0 };
+}
+
+// `from`: its upper edge before.
+function notePlace(w, { top, low }, from) {
+  const tag = placeTag(isInPlace(w.place, from) ? w.place : { low, tops: [from] }, top, low);
+  if (w.raw[PLACE] === tag) return;
+  w.shape.tags.add(PLACE, tag);
+  w.raw[PLACE] = tag;
+}
+
+// Boxes that PowerPoint has made longer downward, over the date: with a line the person typed, or because an Undo has stopped between a
+// box's text and its place. `hasSunk`: nobody has moved it, so its lower edge goes back.
+async function findSunk(context, feet) {
+  const low = feet.filter((f) => isInPlace(f.place, f.shape.top) && f.shape.top > Math.max(0, f.place.low - f.shape.height) + 7);
+  if (!low.length) return;
+  try {
+    low.forEach((f) => f.shape.textFrame.load("autoSizeSetting"));
+    await context.sync();
+    low.forEach((f) => { f.hasSunk = f.shape.textFrame.autoSizeSetting === FITS; });
+  } catch { /* they stay */ }
+}
+
+// Nobody can read lines that run off the slide.
+const tooTall = (w, size) => (w.text && !size.isGuess && w.tall > size.height ? [{ kind: "tall", ids: [] }] : []);
+
+// The changes that take markers out of a text, each with a space beside it: the one before, or the one behind where a line starts.
+function withSpaces(text, edits) {
+  const isSpace = (i) => /[ \u00A0]/.test(text[i] || "");
+  let start = 0;                                             // up to here the line's markers are gone
+  return edits.slice().sort((a, b) => a.index - b.index).map((e) => {
+    if (e.text) return e;
+    const end = e.index + e.length;
+    if (e.index === start || /[\r\n\v]/.test(text[e.index - 1])) {
+      start = end + (isSpace(end) ? 1 : 0);
+      return { ...e, length: start - e.index };
+    }
+    return isSpace(e.index - 1) ? { ...e, index: e.index - 1, length: e.length + 1 } : e;
+  }).reverse();
 }
 
 // How much of the smaller of two boxes lies on the other, 0 to 1.
@@ -941,7 +1006,7 @@ function edgeAt(shapes, at, size) {
 
 // Writes the boxes at the foot of one slide (the open one, on the web), and gives those whose looks are to be seen to.
 // `lines`: gets the lines of the new ones. A box that goes, because another has its papers now, goes last.
-async function writeFeet(context, feet, slide, { slideStyle, items, options, size, said, lines, stays }) {
+async function writeFeet(context, feet, slide, { slideStyle, items, options, size, said, lines, stays, tell }) {
   const jobs = [];
   const goes = (f) => !f.fresh && !f.text;
   for (const f of [...feet.filter((x) => !goes(x)), ...feet.filter(goes)]) {
@@ -950,7 +1015,7 @@ async function writeFeet(context, feet, slide, { slideStyle, items, options, siz
       const { style } = slideStyle;
       const at = footPlace(style, size, 1, edgeAt(f.around, footPlace(style, size, 1), size));
       const shape = slide.shapes.addTextBox("\u00A0", at);
-      shape.name = "Florilegium sources";
+      shape.name = FOOT_NAME;
       const range = shape.textFrame.textRange;
       range.font.size = style.foot.size;
       shape.tags.add(SOURCES, "[]");
@@ -961,7 +1026,10 @@ async function writeFeet(context, feet, slide, { slideStyle, items, options, siz
       const box = { shape, range, font: range.font, lines: [], read: readFoot(range.text, []), raw: {} };
       w = { ...box, ...footWork(box, { slideStyle, items, add: f.add, options, said }) };
       w.goal = footTag(w.lines);
+      notePlace(w, { top: shape.top, low: shape.top + shape.height }, shape.top);        // with the text: an Undo may stop right after it
+      w.place = parsePlace(w.raw[PLACE]);
       lines.push(...w.lines);
+      tell(tooTall(w, size));
     }
     if (!w.text) {                                           // a second box with the same lines: is the person typing in it by now?
       w.range.load("text");
@@ -975,23 +1043,30 @@ async function writeFeet(context, feet, slide, { slideStyle, items, options, siz
     if (!w.was) w.range.font.size = w.font.size || slideStyle.style.foot.size;
     if (w.goal !== w.raw[SOURCES]) w.shape.tags.add(SOURCES, w.goal);
     await context.sync();
-    // The lower edge stays, whether PowerPoint has fitted the box or not. In a box that fits its text, what the person typed (an
-    // Enter at the end) has moved it down: then it goes back, and never below the slide.
+    // The lower edge stays, whether PowerPoint has fitted the box or not. In a box that fits its text, what the person typed or deleted
+    // has moved it: then it goes back to where the last Refresh had it (`place`), and never below the slide. Of a box that the person
+    // has put somewhere else only what they typed is known, such as an Enter at the end.
     const edge = size.isGuess || top >= size.height ? Infinity : size.height;
     const isTight = (points) => w.tall > points * 1.07 + 2;
-    if (Math.abs(w.more) > 1 || w.extra > 1 || isTight(height) || top + height > edge) {
+    const place = isInPlace(w.place, top) ? w.place : null;
+    let at = { top, low: top + height };
+    if (Math.abs(w.more) > 1 || w.extra > 1 || isTight(height) || at.low > edge || (place && Math.abs(at.low - place.low) >= 1)) {
       const { textFrame } = w.shape;
       w.shape.load("top,height");
       textFrame.load("autoSizeSetting");
       await context.sync();
       const isFitted = Math.abs(w.shape.height - height) >= 1;
-      const now = isFitted ? w.shape.height : isTight(height + w.more) ? w.tall : height + w.more;
-      const typed = isFitted || textFrame.autoSizeSetting === "AutoSizeShapeToFitText" ? Math.max(0, w.extra) : 0;
-      const want = Math.max(0, Math.min(top + height - typed, edge) - now);
+      const fits = isFitted || textFrame.autoSizeSetting === FITS;
+      const now = isFitted || (fits && Math.abs(w.more) < 1) ? w.shape.height : isTight(height + w.more) ? w.tall : height + w.more;
+      const low = fits && place ? place.low : at.low - (fits ? Math.max(0, w.extra) : 0);
+      const want = Math.max(0, Math.min(low, edge) - now);
       const isLow = Math.abs(w.shape.height - now) >= 1;
-      if (Math.abs(w.shape.top - want) >= 1) { w.shape.top = want; await context.sync(); }       // one at a time: see office-js #6183
+      const isOff = Math.abs(w.shape.top - want) >= 1;
+      at = { top: isOff ? want : w.shape.top, low: Math.min(low, edge) };
+      if (isOff) { w.shape.top = want; notePlace(w, at, top); await context.sync(); }       // one at a time: see office-js #6183
       if (isLow) { w.shape.height = now; await context.sync(); }
     }
+    notePlace(w, at, top);                                   // with the next sync
     jobs.push({ shape: w.shape, range: w.range, runs: w.runs });
   }
   return jobs;
@@ -1025,7 +1100,7 @@ async function listSizes(context, lists) {
   try {
     await context.sync();
     return parts.map(({ head, body, frame }) => ({ head: head && head.size, body: body && body.size, bold: Boolean(head && head.bold),
-      font: ((body || head) && (body || head).name) || "", grows: frame.autoSizeSetting === "AutoSizeShapeToFitText",
+      font: ((body || head) && (body || head).name) || "", grows: frame.autoSizeSetting === FITS,
       shrinks: frame.autoSizeSetting === "AutoSizeTextToFitShape" }));
   } catch { return lists.map(() => ({ head: null, body: null, bold: false })); }
 }

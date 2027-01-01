@@ -137,6 +137,18 @@ test("papers behind the last of two lists: told by Update, not after every citat
   assert.match(problemOf(office.window), /^2 references on 3 slides, in 2 lists with their own numbers\. Slide 5 comes after the last References slide/);
 });
 
+test("a title at the foot changed by hand is put right, and a window says so; the next Update is quiet", async () => {
+  await start({ style: null });
+  flor.selected = [A];
+  await office.click("insertSelected");
+  const had = foot(0);
+  doc.slides[0].shapes.find((s) => s.tags.has("FLOR_SOURCES")).edit("Paper", "My paper");
+  await office.click("updateCitations");
+  assert.match(problemOf(office.window), /Slide 1: the line of Adams 2020 was changed by hand: “.*My paper.*”\. It's as the style has it again\./);
+  assert.equal(foot(0), had);
+  assert.equal(await office.click("updateCitations"), null);
+});
+
 test("Update: quiet when all is well, a window when something was changed by hand or nothing is cited", async () => {
   await office.click("updateCitations");
   assert.match(problemOf(office.window), /No citations yet/);
