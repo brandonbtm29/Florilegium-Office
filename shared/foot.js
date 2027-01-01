@@ -26,8 +26,8 @@ export function parseFoot(value) {
 }
 
 // "501 450.6 465": the lower edge in points, and the upper ones it has had with it, the last one first. PowerPoint moves only the
-// lower edge when the text gets longer, so a box that still has such an upper edge wasn't moved by hand, whatever was typed or
-// undone. {low, tops} or null.
+// lower edge when the text gets longer, so a box that still has the first of them wasn't moved by hand, whatever was typed. With
+// another one an Undo may have stopped halfway. {low, tops} or null.
 export function parsePlace(value) {
   const [low, ...tops] = String(value || "").split(" ").map(Number);
   return value && tops.length && [low, ...tops].every(Number.isFinite) ? { low, tops } : null;
@@ -35,8 +35,9 @@ export function parsePlace(value) {
 export const isInPlace = (place, top) => Boolean(place) && place.tops.some((t) => Math.abs(t - top) < 0.75);
 export function placeTag(had, top, low) {
   const near = (a, b) => Math.abs(a - b) < 0.75;
-  const tops = had && near(had.low, low) ? had.tops : [];
-  return [near(low, had ? had.low : NaN) ? had.low : low, top, ...tops.filter((t) => !near(t, top))].slice(0, 5).map((n) => Math.round(n * 10) / 10).join(" ");
+  const isSame = Boolean(had) && near(had.low, low);
+  const tops = [top, ...(isSame ? had.tops : [])].filter((t, i, all) => all.findIndex((x) => near(x, t)) === i);
+  return [isSame ? had.low : low, ...tops].slice(0, 5).map((n) => Math.round(n * 10) / 10).join(" ");
 }
 
 const BREAKS = /\r\n|[\r\n\v]/g;                            // PowerPoint gives a line break back in any of these ways
@@ -279,6 +280,9 @@ export function writeFoot(text, read, { add = [], entry, scripts = true, said = 
 
   const lines = [];                                          // a paper can have two: a title can be cut in two ways
   const tell = (id, t) => { if (!lines.some((l) => l.id === id && l.text === t)) lines.push({ id, text: t }); };
+  const correct = (p, now) => {                              // as the style has it without words beside it: an Undo has brought that back
+    if (p.changed && even(p.was) !== even(line(p, "").text)) repairs.push({ kind: "restored", ids: [p.id], was: even(p.was), now });
+  };
   const bare = new Set();                                    // papers that have a line to themselves
   const rows = [];
   for (const row of old) {
@@ -287,7 +291,7 @@ export function writeFoot(text, read, { add = [], entry, scripts = true, said = 
     if (!papers.length && !even(own)) continue;              // an empty line, such as a deleted one leaves behind
     if (papers.length === 1 && !even(own)) {
       if (bare.has(papers[0].id)) {                          // the same line twice
-        if (papers[0].changed) repairs.push({ kind: "restored", ids: [papers[0].id], was: even(papers[0].was), now: line(papers[0], own).text });
+        correct(papers[0], line(papers[0], own).text);
         continue;
       }
       bare.add(papers[0].id);
@@ -296,7 +300,7 @@ export function writeFoot(text, read, { add = [], entry, scripts = true, said = 
       if (!p.id) return { text: p.own, was: p.own, runs: null };
       const now = line(p, papers.length > 1 ? null : own);
       const right = even(p.was) === even(now.text);
-      if (!right && p.changed) repairs.push({ kind: "restored", ids: [p.id], was: even(p.was), now: now.text });
+      if (!right) correct(p, now.text);
       tell(p.id, now.text);
       return right ? { text: p.was, was: p.was, runs: p.was === now.text ? now.runs : null } : { ...now, was: p.was };
     });

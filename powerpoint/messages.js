@@ -11,17 +11,18 @@ const noneLeft = (n) => "nothing is left for the References list there, because 
 
 const slides = (numbers) => `${numbers.length === 1 ? "Slide" : "Slides"} ${list(numbers.map(String), "and")}`;
 
-// One line per thing Refresh found changed by hand. `problem`: the person has something to check.
+// One line per thing Refresh found changed by hand. `problem`: the person has something to check. `isEvent`: it is said once, by the
+// Refresh that found it, so the same words a second time are news.
 export function repairLines({ repairs = [], gone = [], cited = [] }, items) {
   const name = (id) => shortName(items[id]);
   const names = (ids, word = "and") => list([...new Set(ids.map(name))], word);
   const lines = repairs.filter((r) => !["moved", "stays"].includes(r.kind)).map((r) => {
-    const say = (text, problem = false) => ({ text: `Slide ${r.slide}: ${text}`, problem });
+    const say = (text, problem = false) => ({ text: `Slide ${r.slide}: ${text}`, problem, ...(problem && ["dropped", "restored", "went"].includes(r.kind) ? { isEvent: true } : {}) });
     if (r.kind === "empty") return say(noneLeft(1), true);
     if (r.kind === "tall") return say("the lines at the foot need more room than the slide has. Take some papers out, or make the letters smaller.", true);
-    if (r.kind === "long") return say("the References list runs off its slide, and Florilegium can't add another one for the rest. Move its box up, or make the letters smaller.", true);
+    if (r.kind === "long") return say("the References list runs off its slide. Move its box up, or make its letters smaller.", true);
     if (r.kind === "dropped" && r.foot) {
-      return r.ids.every((id) => cited.includes(id)) ? say(`the line of ${names(r.ids)} isn't at the foot any more. It's still cited elsewhere in the presentation.`, !r.moved)
+      return r.ids.every((id) => cited.includes(id)) ? say(`the line of ${names(r.ids)} isn't at the foot any more. It's still cited elsewhere in the presentation.`, !r.wasMoved)
         : say(`the line of ${names(r.ids)} isn't at the foot any more, so that citation was taken out. To put it back, insert it again.`, true);
     }
     if (r.kind === "dropped") {
@@ -51,7 +52,7 @@ export function repairLines({ repairs = [], gone = [], cited = [] }, items) {
       "in the text, because this file doesn't have all of the papers. Start Florilegium, then click Update Citations and References. If your library doesn't have " +
       "them either, add them there and cite them again.", problem: true });
   }
-  if (gone.length) lines.push({ text: `No longer cited in this presentation: ${names(gone)}.`, problem: true });
+  if (gone.length) lines.push({ text: `No longer cited in this presentation: ${names(gone)}.`, problem: true, isEvent: true });
   return lines;
 }
 

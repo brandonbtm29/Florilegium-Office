@@ -149,6 +149,25 @@ test("a title at the foot changed by hand is put right, and a window says so; th
   assert.equal(await office.click("updateCitations"), null);
 });
 
+test("a line deleted at the foot is told each time it happens, also after a citation on another slide", async () => {
+  await start({ style: null });
+  doc.addSlide("Another slide.");
+  for (const i of [0, 1, 0]) {
+    for (const slide of [0, 1]) {
+      doc.open = doc.slides[slide].id;
+      flor.selected = [A];
+      await office.click("insertSelected");
+    }
+    doc.slides[i].shapes.find((s) => s.tags.has("FLOR_SOURCES")).edit(foot(i), "");
+    doc.slides[2].shapes.splice(1);                            // or it would say that B is cited there already
+    doc.open = doc.slides[2].id;
+    flor.selected = [B];
+    const w = await office.click("insertSelected");
+    assert.match(w ? problemOf(w) : "", new RegExp(`Slide ${i + 1}: the line of Adams 2020 isn't at the foot any more`));
+    await office.click("updateCitations");
+  }
+});
+
 test("Update: quiet when all is well, a window when something was changed by hand or nothing is cited", async () => {
   await office.click("updateCitations");
   assert.match(problemOf(office.window), /No citations yet/);

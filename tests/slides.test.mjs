@@ -32,7 +32,7 @@ both("titles at the foot: a deleted line is a citation taken out, a box with not
   const [f] = feet(1);
   f.edit(f.text.toString().split("\r")[0] + "\r", "");
   const r = await session.refresh();
-  assert.deepEqual(r.repairs, [{ text: "Slide 2: the line of Bruna and Lee 2001 isn't at the foot any more, so that citation was taken out. To put it back, insert it again.", problem: true }]);
+  assert.deepEqual(r.repairs, [{ text: "Slide 2: the line of Bruna and Lee 2001 isn't at the foot any more, so that citation was taken out. To put it back, insert it again.", problem: true, isEvent: true }]);
   assert.equal(r.status.text, "1 reference on 2 slides.");
   assert.deepEqual(entries(4).map((l) => l.slice(0, 5)), ["Carra"]);
   feet(1)[0].text.replace(0, feet(1)[0].text.chars.length, "");
@@ -51,7 +51,7 @@ both("titles at the foot: a box pasted on another slide cites its papers there",
   r = await session.refresh();
   assert.match(feet(2)[0].string, /^Bruna, J\.; Lee, M\. Sorption/);
   assert.deepEqual(r.repairs, [{ text: "Slide 3: the line of Bruna and Lee 2001 was changed by hand: “Sorption of made-up dye 1 on carbon and on other things. " +
-    "Journal of Examples 2001, 2, 11”. It's as the style has it again.", problem: true }]);
+    "Journal of Examples 2001, 2, 11”. It's as the style has it again.", problem: true, isEvent: true }]);
   await quiet();
 });
 

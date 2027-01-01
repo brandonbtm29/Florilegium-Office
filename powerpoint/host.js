@@ -46,7 +46,7 @@ function works() {
 }
 const said = ({ status, repairs, already }) => ({ always: already || status.text === "No citations yet.",
   lines: [...(already ? [{ text: "This is cited on this slide already: see the lines at its foot.", kind: "ok" }] : []),
-    { text: status.text, kind: status.problem ? "problem" : "ok" }, ...repairs.map((l) => ({ text: l.text, kind: l.problem ? "problem" : "" }))] });
+    { text: status.text, kind: status.problem ? "problem" : "ok" }, ...repairs.map((l) => ({ text: l.text, kind: l.problem ? "problem" : "", isEvent: Boolean(l.isEvent) }))] });
 const messageOf = (err) => [(err && err.message) || String(err), ...((err && err.lines) || []).map((l) => l.text)].join(" ");
 
 async function citeData() {
