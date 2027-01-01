@@ -76,6 +76,7 @@ both("the References slide lists everything with the deck's numbers", async () =
   assert.equal(last.tags.get("FLOR_REFSLIDE"), "1");
   assert.equal(last.shapes[0].string, "References\n[1] full B\n[2] full A");
   assert.equal(r.hasList, true);
+  doc.open = last.id;                                            // behind any other slide it makes a list for one talk
   await assert.rejects(deck.addReferencesSlide(), /already has a References slide/);
 });
 

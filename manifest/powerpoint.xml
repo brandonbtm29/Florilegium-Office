@@ -167,12 +167,42 @@
                     <bt:Image size="80" resid="Style.80"/>
                   </Icon>
                   <Items>
+                    <Item id="Florilegium.StyleTitles">
+                      <Label resid="StyleTitles.Label"/>
+                      <Supertip>
+                        <Title resid="StyleTitles.Label"/>
+                        <Description resid="StyleTitles.Tip"/>
+                      </Supertip>
+                      <Icon>
+                        <bt:Image size="16" resid="Style.16"/>
+                        <bt:Image size="20" resid="Style.20"/>
+                        <bt:Image size="24" resid="Style.24"/>
+                        <bt:Image size="32" resid="Style.32"/>
+                        <bt:Image size="40" resid="Style.40"/>
+                        <bt:Image size="48" resid="Style.48"/>
+                        <bt:Image size="64" resid="Style.64"/>
+                        <bt:Image size="80" resid="Style.80"/>
+                      </Icon>
+                      <Action xsi:type="ExecuteFunction">
+                        <FunctionName>styleTitles</FunctionName>
+                      </Action>
+                    </Item>
                     <Item id="Florilegium.StyleAcs">
                       <Label resid="StyleAcs.Label"/>
                       <Supertip>
                         <Title resid="StyleAcs.Label"/>
                         <Description resid="StyleAcs.Tip"/>
                       </Supertip>
+                      <Icon>
+                        <bt:Image size="16" resid="Style.16"/>
+                        <bt:Image size="20" resid="Style.20"/>
+                        <bt:Image size="24" resid="Style.24"/>
+                        <bt:Image size="32" resid="Style.32"/>
+                        <bt:Image size="40" resid="Style.40"/>
+                        <bt:Image size="48" resid="Style.48"/>
+                        <bt:Image size="64" resid="Style.64"/>
+                        <bt:Image size="80" resid="Style.80"/>
+                      </Icon>
                       <Action xsi:type="ExecuteFunction">
                         <FunctionName>styleAcs</FunctionName>
                       </Action>
@@ -183,6 +213,16 @@
                         <Title resid="StyleApa.Label"/>
                         <Description resid="StyleApa.Tip"/>
                       </Supertip>
+                      <Icon>
+                        <bt:Image size="16" resid="Style.16"/>
+                        <bt:Image size="20" resid="Style.20"/>
+                        <bt:Image size="24" resid="Style.24"/>
+                        <bt:Image size="32" resid="Style.32"/>
+                        <bt:Image size="40" resid="Style.40"/>
+                        <bt:Image size="48" resid="Style.48"/>
+                        <bt:Image size="64" resid="Style.64"/>
+                        <bt:Image size="80" resid="Style.80"/>
+                      </Icon>
                       <Action xsi:type="ExecuteFunction">
                         <FunctionName>styleApa</FunctionName>
                       </Action>
@@ -193,6 +233,16 @@
                         <Title resid="StyleNature.Label"/>
                         <Description resid="StyleNature.Tip"/>
                       </Supertip>
+                      <Icon>
+                        <bt:Image size="16" resid="Style.16"/>
+                        <bt:Image size="20" resid="Style.20"/>
+                        <bt:Image size="24" resid="Style.24"/>
+                        <bt:Image size="32" resid="Style.32"/>
+                        <bt:Image size="40" resid="Style.40"/>
+                        <bt:Image size="48" resid="Style.48"/>
+                        <bt:Image size="64" resid="Style.64"/>
+                        <bt:Image size="80" resid="Style.80"/>
+                      </Icon>
                       <Action xsi:type="ExecuteFunction">
                         <FunctionName>styleNature</FunctionName>
                       </Action>
@@ -203,6 +253,16 @@
                         <Title resid="StyleMore.Label"/>
                         <Description resid="StyleMore.Tip"/>
                       </Supertip>
+                      <Icon>
+                        <bt:Image size="16" resid="Style.16"/>
+                        <bt:Image size="20" resid="Style.20"/>
+                        <bt:Image size="24" resid="Style.24"/>
+                        <bt:Image size="32" resid="Style.32"/>
+                        <bt:Image size="40" resid="Style.40"/>
+                        <bt:Image size="48" resid="Style.48"/>
+                        <bt:Image size="64" resid="Style.64"/>
+                        <bt:Image size="80" resid="Style.80"/>
+                      </Icon>
                       <Action xsi:type="ExecuteFunction">
                         <FunctionName>styleMore</FunctionName>
                       </Action>
@@ -232,6 +292,16 @@
                         <Title resid="InTextNumbers.Label"/>
                         <Description resid="InTextNumbers.Tip"/>
                       </Supertip>
+                      <Icon>
+                        <bt:Image size="16" resid="Text.16"/>
+                        <bt:Image size="20" resid="Text.20"/>
+                        <bt:Image size="24" resid="Text.24"/>
+                        <bt:Image size="32" resid="Text.32"/>
+                        <bt:Image size="40" resid="Text.40"/>
+                        <bt:Image size="48" resid="Text.48"/>
+                        <bt:Image size="64" resid="Text.64"/>
+                        <bt:Image size="80" resid="Text.80"/>
+                      </Icon>
                       <Action xsi:type="ExecuteFunction">
                         <FunctionName>citeNumbers</FunctionName>
                       </Action>
@@ -242,6 +312,16 @@
                         <Title resid="InTextAuthor.Label"/>
                         <Description resid="InTextAuthor.Tip"/>
                       </Supertip>
+                      <Icon>
+                        <bt:Image size="16" resid="Text.16"/>
+                        <bt:Image size="20" resid="Text.20"/>
+                        <bt:Image size="24" resid="Text.24"/>
+                        <bt:Image size="32" resid="Text.32"/>
+                        <bt:Image size="40" resid="Text.40"/>
+                        <bt:Image size="48" resid="Text.48"/>
+                        <bt:Image size="64" resid="Text.64"/>
+                        <bt:Image size="80" resid="Text.80"/>
+                      </Icon>
                       <Action xsi:type="ExecuteFunction">
                         <FunctionName>citeAuthorYear</FunctionName>
                       </Action>
@@ -417,6 +497,7 @@
         <bt:String id="Update.Label" DefaultValue="Update Citations and References"/>
         <bt:String id="Group.Deck" DefaultValue="References"/>
         <bt:String id="Style.Label" DefaultValue="Citation Style"/>
+        <bt:String id="StyleTitles.Label" DefaultValue="Paper Titles at the Foot"/>
         <bt:String id="StyleAcs.Label" DefaultValue="ACS"/>
         <bt:String id="StyleApa.Label" DefaultValue="APA"/>
         <bt:String id="StyleNature.Label" DefaultValue="Nature"/>
@@ -431,19 +512,20 @@
       </bt:ShortStrings>
       <bt:LongStrings>
         <bt:String id="GetStarted.Description" DefaultValue="Use the Florilegium tab to cite references from your library."/>
-        <bt:String id="Insert.Tip" DefaultValue="Search your library and cite at the cursor in a slide's text."/>
+        <bt:String id="Insert.Tip" DefaultValue="Search your library and cite on this slide: at its foot, or at the cursor in its text. The citation style decides which."/>
         <bt:String id="Selected.Tip" DefaultValue="Cite the papers that are selected in Florilegium's list, without searching."/>
         <bt:String id="GoTo.Tip" DefaultValue="Bring Florilegium to the front."/>
         <bt:String id="Update.Tip" DefaultValue="Number the citations again and update every slide after you moved, copied or deleted something."/>
         <bt:String id="Style.Tip" DefaultValue="Choose how citations and the reference list look."/>
-        <bt:String id="StyleAcs.Tip" DefaultValue="American Chemical Society: numbers."/>
+        <bt:String id="StyleTitles.Tip" DefaultValue="For slides: nothing in the text, the references with their titles at the foot of the slide, and a References slide with DOIs."/>
+        <bt:String id="StyleAcs.Tip" DefaultValue="American Chemical Society: numbers in brackets."/>
         <bt:String id="StyleApa.Tip" DefaultValue="American Psychological Association, 7th edition: author and year."/>
-        <bt:String id="StyleNature.Tip" DefaultValue="Nature: raised numbers."/>
+        <bt:String id="StyleNature.Tip" DefaultValue="Nature: numbers in brackets."/>
         <bt:String id="StyleMore.Tip" DefaultValue="Every style in your Florilegium, and the one in use now."/>
-        <bt:String id="InText.Tip" DefaultValue="Numbers, or author and year."/>
+        <bt:String id="InText.Tip" DefaultValue="Numbers, or author and year, for citation styles that put something in the text."/>
         <bt:String id="InTextNumbers.Tip" DefaultValue="Number the citations by first use."/>
         <bt:String id="InTextAuthor.Tip" DefaultValue="For styles that cite by author and year, such as APA."/>
-        <bt:String id="References.Tip" DefaultValue="Add a References slide at the end, in the presentation's style."/>
+        <bt:String id="References.Tip" DefaultValue="Add a References slide at the end. If there is one already, the new one goes behind the open slide, for the talk that ends there."/>
         <bt:String id="Preferences.Tip" DefaultValue="The connection to Florilegium, and details for finding a problem."/>
         <bt:String id="Help.Tip" DefaultValue="How to use Florilegium in Office."/>
       </bt:LongStrings>

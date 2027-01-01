@@ -53,6 +53,11 @@ const ITEMS = {
 };
 const looks = (pieces, f) => tidy(pieces).filter((p) => p[f]).map((p) => p.t);
 
+test("a run that goes over a two-letter line break gets longer", () => {
+  assert.deepEqual(placeRuns("ab\r\ncd\r\nef", [{ start: 1, length: 3, italic: true }, { start: 6, length: 2 }]),
+    [{ start: 1, length: 4, italic: true }, { start: 8, length: 2 }]);
+});
+
 test("a style's own formatting comes through, and the words are the plain ones", () => {
   const acs = style("./fixtures/american-chemical-society.csl");
   const rich = acs.rich(["K1", "B"], ITEMS);

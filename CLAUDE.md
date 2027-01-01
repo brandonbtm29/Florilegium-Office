@@ -19,7 +19,8 @@ for everyone who has the add-in**.
 
 ## Where things are
 - `shared/` has no Office in it: `citations.js` (tags, markers, numbering, lines), `markers.js` (finding citations again
-  after hand edits), `rich.js` (italics and bold as pieces of text), `cite.js` (citeproc), `bibliography.js` (its reference list, each text at its paper), `library.js` and
+  after hand edits), `rich.js` (italics and bold as pieces of text), `cite.js` (citeproc), `bibliography.js` (its reference list, each text at its paper), `foot.js` (the box at the foot of a slide in a slide style),
+  `fit.js` (how wide text comes out, and cutting a title to fit), `talks.js` (which slides a References slide is for), `library.js` and
   `connection.js` (Florilegium), `ribbon.js` (the tab's buttons, which run in the add-in's page: a shared runtime).
 - **The work needs no panel since 0.6.0.** `word/host.html` and `powerpoint/host.html` are the add-in's page, out of sight: `host.js` there
   says what each button does. In Word it can be shown as the citations panel: `word/overview.js` (what it lists, no Office),
@@ -29,7 +30,43 @@ for everyone who has the add-in**.
   `shared/dialog.js` opens the windows, `shared/window.*` is the page in them, built with `shared/dom.js`; an Office dialog can only send and receive
   text, so it asks the host for everything that touches the document. `taskpane.*` is the old panel, for manifests from
   before 0.6.0: remove it once nobody has one.
-- `powerpoint/`: `deck.js` (the presentation), `session.js` (what the buttons do), `messages.js` (what is said afterwards).
+- `powerpoint/`: `deck.js` (the presentation), `session.js` (what the buttons do), `messages.js` (what is said afterwards), `slide-styles.js` (the styles made for
+  slides: which CSL files, where the box goes, how large, and the pages of a long list).
+- **A slide style** (`slide-styles.js`; the first one is what a new presentation gets) puts nothing in the text. The box at the foot (tag `FLOR_SOURCES`: `[[ID, line], …]`) *is*
+  the slide's citation, so what the person does to it counts: a deleted line is a paper taken out, a changed one is written again and said, their own words stay.
+  `readFoot` finds the lines again, `writeFoot` changes as little as it can. The other boxes at the foot (`FLOR_FOOTER`, styles with markers) are only written, never read.
+  Nobody knows where in the text a line at the foot belongs, so there is no way back to markers while papers are cited (`changeStyle`), and `losesMarkers` asks before.
+- **A list per talk**: a References slide has what is cited since the one before it (`talksOf`); with one or none the file is one talk, wherever it stands. The slides Refresh
+  adds for a long list have the tag `FLOR_REFSLIDE` "2:" and the ID of the list's first slide (up to its "#"): slides of one list belong together also with something in between, and
+  never join another one. They go again when it gets shorter and nothing else is on them (`planTalks`, before anything is written; `hasOnlyList` looks again right before). Numbers and
+  the letters after a year start anew in each talk.
+- **What a Refresh in a slide style must never lose**: a marker whose paper has no data in the file stays, with the line the slide has for it (`waiting`); lines at the foot are written
+  before markers and boxes go, so a stop in between leaves a paper twice; a paper to insert whose box is being typed in is tried again on the same slide (`missed`, `on`).
+- PowerPoint for the web can lose the tag of a box that is cut and pasted (office-js #3784). So the presentation keeps the lines of all boxes (tag `FLOR_LINES`), and a text box with such
+  lines can be a box at the foot again. It can also be the person's own: a caption that quotes a line, a label with the words of a web page's title. `isFoot` in `planCitations` tells them
+  apart: by the name the add-in gives its boxes (which a paste keeps, as far as is known), by all the words and the width of another such box, else mostly by whether the line still stands in the box it
+  came from. Never a placeholder.
+- With several slides selected PowerPoint for the web gives the open one last (#3618), the desktop first: `openSlideId` gives none on the web then, and Insert asks for a click.
+  `setSelectedSlides` never answered in some builds of December 2026 (#7111): `select` waits 5 seconds in a `PowerPoint.run` of its own, then takes `goToByIdAsync`, from then on at once.
+- What an Update has done by the time it stops is told all the same: `repairs` goes with every error of `refresh`, and a slide's own go in before its first write. A marker's text and its tags
+  go in one round trip: without links nobody could tell afterwards that the new text is a marker.
+- How high a list comes out is reckoned, and the person can make it lower than that (closer lines, columns, smaller letters by PowerPoint). So a list that has one slide stays on it as long as the
+  box's real height says so (`dense` in `planLists`). Only there: with that measure in the page breaks a second Refresh would write again. The height of a box that PowerPoint doesn't fit
+  ("Do not Autofit") says nothing of how much may go in: that goes down to what stands below it (`edgeBelow`), or to the slide's edge. But what was in such a box may have fitted it before, so its
+  own height counts for a little more where the reckoning makes this text higher than the box (by less than 6.5 %: more is columns or closer lines, and nobody can tell those from a box that is
+  too small. Such a list is split then, which is known). Where a list can't go on, what runs off the slide is said (`isLong`), and of the box at the foot `tooTall`.
+- The tag `FLOR_TALKS` says that the lists are for their own talks already. Without it, two equal lists are from before 0.9.0, when each had all papers, and it is said once that this has changed.
+- `top` and `height` of a shape go in two round trips (#6183). A box's text may be higher or lower than reckoned, so its lower edge is set after the text.
+- A box that fits its text keeps its upper edge when the person types or deletes, and when an Undo stops between its text and its place. So the tag `FLOR_PLACE` has the lower edge that the
+  last Refresh gave it, and the upper edges it has had with that (`parsePlace` in `shared/foot.js`). With the newest of them, or with that lower edge, nobody has moved the box, and it goes back to
+  the lower edge (`hasSunk` when nothing else is to be written, and only upwards). An older upper edge says so only while the new lines have no italics (`findPlaces`): these are written last, so an
+  Undo has stopped halfway. Otherwise the person has put the box there, a line's height away or back under a picture. Any other upper edge is their choice too, and the box ends where it ends then.
+  Nobody knows whether PowerPoint's Undo takes tags back: both ways are tested. Only a slide's first box has a place: another may be a copy.
+- A box that is only put back in its place doesn't get its looks anew (`onlyPlace`): that would take the bold the person gave a word.
+- A window opens by itself only for a line with `problem: true`. So whatever a Refresh writes over in a line at the foot, or finds gone from it, is one. Not a line that was only moved (`wasMoved`),
+  that stands in another box of the slide, or that Refresh had written itself before an Undo. What was told once isn't told again, but for what happens again with the same words (`isEvent` in `shared/host.js`).
+- Random presentations found most of this: people's edits and all buttons in random order on the stand-in, and a model of what has to be there afterwards. `tests/slides-odd.test.mjs` has one test for each fault, `tests/slides-hand.test.mjs` those
+  that came up when the hand tests were gone through.
 - `word/`: `zotero.js` (Zotero's field format), `typed.js` (text markers, `[[flor: Kim 2020 #ID]]`), `richtext.js`, `cite.js` (citeproc), `plan.js` (what a Refresh writes), `noted.js` (what a citation's data says of its text), `byhand.js` (words typed into an entry of the list), `entries.js` (what of a reference list), `onepiece.js` (the list in one piece, in Word's XML, and what that says of its looks), `alone.js` (one citation by itself, for Number as you go),
   `shown.js` (in a sentence, without the year), `unformatted.js` (citations as text and back, papers only in the list), `instant.js`
   (updates while the person writes),
@@ -177,7 +214,12 @@ The stand-in can't show these; do them on the web first, with several slides, an
 5. Delete, edit and type over markers; duplicate a slide; copy a text box; paste a sentence into another box; group a box.
 6. After Insert, typing goes behind the marker, and the new words aren't part of its link.
 7. A presentation from 0.2.1: Refresh keeps its numbers and formats its lines.
-8. In the short style, a web page with only an address (or a DOI) between two papers on one slide: its line is the address, and both papers have their own.
+8. *Paper titles at the foot*: the box fits its text and stands above the slide's lower edge, with one line and with three; the gaps in the References list look like gaps.
+   Delete a line with its line break, and write words of your own behind another: Update keeps the look of the rest.
+9. A list of 40 papers goes on to a second slide right behind it, also with a second talk after it, and back when papers go. Slides stay in order on the web.
+10. On the web: cut a box at the foot and paste it on another slide; insert with several slides selected (it asks for a click). Anywhere: a slide with the date or a footer (the box
+   stands above it), 4:3 slides, and Undo after an insert.
+11. In the short style, a web page with only an address (or a DOI) between two papers on one slide: its line is the address, and both papers have their own.
 
 ## Versions and releases
 - Version kept equal in: `shared/version.js`, `<Version>` in both manifests (X.Y.Z.0) and

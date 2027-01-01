@@ -30,10 +30,11 @@ export function sameAddress(a, b) {
   return cut(a) === cut(b);
 }
 
-// Is this what someone made of the marker `want`, such as "(Kim et al., 2020, p. 5)", or words of their own?
-function looksEdited(t, want) {
+// Is this what someone made of the marker `want`, such as "(Kim et al., 2020, p. 5)", or words of their own? `n`: how many papers
+// it cites, for a marker that nobody knows the text of.
+function looksEdited(t, want, n = 1) {
   if (/[\r\n\v]/.test(t)) return false;
-  if (!want) return bracketed(t) && t.length <= 120;
+  if (!want) return bracketed(t) && t.length <= 60 + 60 * n;
   if (t.length > want.length + 40) return false;
   if (bracketed(t)) return true;
   const mine = wordsIn(want);
@@ -183,7 +184,7 @@ export function matchBox({ text: raw, clusters = [], texts = [], others = [], ad
     if (want && l.text.includes(want)) Object.assign(m, { index: l.start + l.text.indexOf(want), length: want.length });
     else if (numbers.length) {
       Object.assign(m, { index: l.start + numbers[0].index, length: numbers[0].length, state: want ? "edited" : "ok" });
-    } else if (looksEdited(body, want)) Object.assign(m, { index: bodyAt, length: body.length, state: want ? "edited" : "ok" });
+    } else if (looksEdited(body, want, l.ids.length)) Object.assign(m, { index: bodyAt, length: body.length, state: want ? "edited" : "ok" });
     else {
       const end = bodyAt + body.length;
       const next = want ? [end, end + 1].find((i) => text.startsWith(want, i) && (i === end || /\s/.test(text[end]))) : undefined;
@@ -284,6 +285,11 @@ export function planDeck(boxes) {
   const working = boxes.some((b) => (b.links || []).some((l) => ours(b, l)))
     || !boxes.some((b) => (b.addresses || []).some(Boolean));
   const matched = boxes.map((b) => matchBox(working ? b : { ...b, links: null }, (ids) => texts.get(key(ids)) || null));
+  // A copy from another talk has that talk's number: nobody changed it by hand.
+  const given = new Set(boxes.flatMap((b) => (b.clusters || []).map((c, k) => `${key(c)}\n${(b.texts || [])[k]}`)));
+  matched.forEach((m, i) => m.marks.forEach((x) => {
+    if (x.k === null && x.state === "edited" && given.has(`${key(x.ids)}\n${boxes[i].text.substr(x.index, x.length)}`)) x.state = "ok";
+  }));
   const order = [];
   const number = {};
   const perSlide = {};
@@ -297,7 +303,7 @@ export function planDeck(boxes) {
   return { boxes: matched, order, number, perSlide };
 }
 
-// What Refresh does to one text box. `textFor(ids)`: the marker's text (null: leave it as it is); `addressFor(ids)`:
+// What Refresh does to one text box. `textFor(ids)`: the marker's text (null: leave it as it is, "": take it out); `addressFor(ids)`:
 // its link (null: links are off). Returns:
 //   unlink  places in the program's list of links to remove, last first, before anything else
 //   texts   [{index, length, text}] last one first, for the text as it is now
@@ -331,7 +337,7 @@ export function boxWork(box, match, textFor, addressFor) {
     // a text box is one that PowerPoint may not know.
     if (changed && !m.length && m.index) texts.unshift({ index: m.index - 1, length: 1, text: text[m.index - 1] + lead + want });
     else if (changed) texts.unshift({ index: m.index, length: m.length, text: lead + want });
-    if (m.link && !m.link.exact && (address || m.state === "words")) unlink.push(...m.link.parts);
+    if (m.link && !m.link.exact && (address || !want || m.state === "words")) unlink.push(...m.link.parts);
     const setLink = Boolean(address) && (changed || !linked);
     if (setLink) links.push({ index: m.index + shift + lead.length, length: want.length, address, n: after.length });
     if (m.state === "words") repairs.push({ kind: "words", was: m.words, now: want, ids: m.ids });

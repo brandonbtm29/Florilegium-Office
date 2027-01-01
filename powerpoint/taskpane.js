@@ -4,6 +4,7 @@ import { ADDIN_VERSION } from "../shared/version.js?v=0.8.0";
 import { library, describe } from "../shared/library.js?v=0.8.0";
 import * as deck from "./deck.js?v=0.8.0";
 import { createDeckSession } from "./session.js?v=0.8.0";
+import { SLIDE_STYLES } from "./slide-styles.js?v=0.8.0";
 
 /* global Office */
 
@@ -26,7 +27,7 @@ let isReady;
 const ready = new Promise((resolve) => { isReady = resolve; });
 connectRibbon({
   insertCitation: () => goTo($("search")),
-  refreshCitations: () => guarded(async () => told(await session.refresh())),
+  refreshCitations: () => guarded(async () => told(await session.refresh(), true)),
   addReferences: () => guarded(addReferences),
   chooseStyle: () => goTo($("style")),
 }, ready);
@@ -38,7 +39,7 @@ Office.onReady(() => {
   $("search").addEventListener("input", debounce(runSearch, 250));
   $("use-selection").addEventListener("click", () => guarded(useSelection));
   $("insert").addEventListener("click", () => guarded(insert));
-  $("refresh").addEventListener("click", () => guarded(async () => told(await session.refresh())));
+  $("refresh").addEventListener("click", () => guarded(async () => told(await session.refresh(), true)));
   $("add-refs").addEventListener("click", () => guarded(addReferences));
   $("style").addEventListener("change", () => guarded(changeStyle));
   $("markers").addEventListener("change", () => guarded(changeMarkers));
@@ -214,17 +215,25 @@ async function insert() {
 
 async function changeStyle() {
   const id = $("style").value;
-  if (id && base) await told(await session.changeStyle(id));
+  if (!id || !base) return;
+  if (await session.losesMarkers(id)) {
+    await loadStyles();
+    throw new Error("This style would take the citations out of the text for good. If you want that, use Citation Style on the Florilegium tab.");
+  }
+  let done;
+  try { done = await session.changeStyle(id); } catch (err) { await loadStyles().catch(() => {}); throw err; }      // the list shows the file's style again
+  await told(done);
 }
 
 async function changeMarkers() {
   await told(await session.changeMarkers($("markers").value));
 }
 
-async function told(done) {
+// `asked`: the person asked for a Refresh, so what is good to know comes too.
+async function told(done, asked = false) {
   if (!done) return;
   setDeckStatus(done.status.text, done.status.problem ? "problem" : "ok");
-  showRepairs(done.repairs);
+  showRepairs([...done.repairs, ...(asked ? done.news : []).map((text) => ({ text, problem: true }))]);
   await showDeck(done.data);
 }
 
@@ -255,8 +264,8 @@ async function loadStyles() {
   const data = await deck.readDeckData();
   const sel = $("style");
   sel.textContent = "";
-  const current = data.style ? data.style.id : list.default;
-  const styles = list.styles.slice().sort((a, b) => a.title.localeCompare(b.title));
+  const current = data.style ? data.style.id : await session.citesAtFoot(data) ? SLIDE_STYLES[0].id : list.default;
+  const styles = list.styles.concat(SLIDE_STYLES.filter((s) => !data.style || data.style.id !== s.id)).sort((a, b) => a.title.localeCompare(b.title));
   if (data.style && !styles.some((s) => s.id === data.style.id)) {
     styles.unshift({ id: data.style.id, title: data.style.title + " (stored in this file)" });
   }
@@ -289,7 +298,7 @@ async function showMarkers(data) {
   canChooseMarkers = can;
   $("markers").value = value;
   $("markers").options[1].textContent = `Author and year: ${example}`;
-  const why = data.style && !canChooseMarkers;
+  const why = data.style && !canChooseMarkers && value !== "none";
   $("markers-note").textContent = why ? "This style numbers its citations. For author and year, choose a style such as APA." : "";
   $("markers-note").hidden = !why;
   updateControls();

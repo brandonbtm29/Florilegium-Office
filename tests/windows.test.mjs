@@ -498,3 +498,20 @@ test("the question about Number as you go comes while the person types: no key c
   page.press("Escape");
   assert.equal(page.sent.pop().type, "close");
 });
+
+test("the styles: one of the add-in's own can be chosen without Florilegium, the others can't", async (t) => {
+  const page = await installPage("?styles");
+  t.after(page.remove);
+  const styles = [{ id: "own", title: "For slides", own: true }, { id: "apa", title: "APA (stored in this file)" }];
+  page.show("style", { base: null, styles, current: "apa", markers: { can: true, value: "numbers", example: "(Kim, 2020)" }, what: "presentation" });
+  const go = page.view.all("button").find((b) => b.textContent === "Use this style");
+  assert.equal(go.disabled, true);
+  assert.match(page.view.all("p").map((p) => p.textContent).join(" "), /Start Florilegium to choose one of its styles\./);
+  page.view.all("li")[0].heard.click.forEach((f) => f());
+  assert.equal(go.disabled, false);
+  go.heard.click.forEach((f) => f());
+  assert.deepEqual(page.sent.filter((m) => m.type === "call").map((m) => [m.name, m.args]), [["changeStyle", ["own"]]]);
+  page.show("style", { base: null, styles, current: "own", markers: { can: false, value: "none", example: "" }, what: "presentation" });
+  assert.equal(page.view.all("select").length, 0);
+  assert.match(page.view.all("p").map((p) => p.textContent).join(" "), /nothing stands in the text/);
+});

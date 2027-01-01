@@ -23,6 +23,7 @@ export const TAGS = {
   LOCALE: "FLOR_LOCALE",      // presentation: {lang, xml} when the style isn't in US English (JSON)
   MARKERS: "FLOR_MARKERS",    // presentation: "numbers" or "author-year" (none: numbers, as before 0.3.0)
   CITED: "FLOR_CITED",        // presentation: the reference IDs cited at the last Refresh (JSON)
+  TALKS: "FLOR_TALKS",        // presentation: "1" once it has several lists, each for its own talk (until 0.8.0 each had all papers)
 };
 
 // "[?]", "[12]", "[1, 3]", "[2–4]", "[1,2-3]". Nothing else in square brackets counts.

@@ -216,21 +216,28 @@ function listed({ papers = [] }) {
 }
 
 // ------------------------------------------------------------------ Style > More styles…
+// `styles`: [{id, title, own}], `own`: the add-in brings it along, so it needs no Florilegium.
 function style({ base, styles = [], current = "", markers = null, what = "document" }) {
   const note = hint("");
   const work = working(note);
+  const dots = [];
   const list = make("ul", { className: "list pick" }, ...styles.map((s) => {
     const dot = make("input", { type: "radio", name: "style", value: s.id, checked: s.id === current });
+    dots.push(dot);
     return make("li", { className: s.id === current ? "chosen" : "", on: { click: () => {
-      dot.checked = true;
-      [...list.children].forEach((li) => li.classList.toggle("chosen", li.contains(dot)));
+      dots.forEach((d) => { d.checked = d === dot; });
+      [...list.children].forEach((li, i) => { li.className = dots[i] === dot ? "chosen" : ""; });
+      go.disabled = !canUse();
     } } }, dot, make("div", { className: "title", textContent: s.title }));
   }));
-  const chosen = () => (list.querySelector("input:checked") || {}).value || "";
-  const use = () => { if (chosen()) work(() => call("changeStyle", chosen())); };
+  const chosen = () => (dots.find((d) => d.checked) || {}).value || "";
+  const canUse = () => Boolean(base) || styles.some((s) => s.own && s.id === chosen());
+  const use = () => { if (chosen() && canUse()) work(() => call("changeStyle", chosen())); };
+  const go = button("Use this style", use, { className: "primary", disabled: !canUse() });
   onEnter = use;
   view.append(make("h1", { textContent: `Citation style of this ${what}` }), list);
-  if (markers) {
+  if (markers && markers.value === "none") view.append(hint("With this style nothing stands in the text: the references at the foot of a slide are its citations."));
+  else if (markers) {
     const select = make("select", { disabled: !markers.can }, make("option", { value: "numbers", textContent: "Numbers: [1]" }),
       make("option", { value: "author-year", textContent: `Author and year: ${markers.example}` }));
     select.value = markers.value;
@@ -239,9 +246,9 @@ function style({ base, styles = [], current = "", markers = null, what = "docume
     if (!markers.can && current) view.append(hint("This style numbers its citations. For author and year, choose a style such as APA."));
   }
   view.append(base ? hint("For more styles, click Styles in Florilegium, then open this window again.")
-    : make("p", { className: "problem", textContent: "Start Florilegium to choose another style." }), note,
+    : make("p", { className: "problem", textContent: `Start Florilegium to choose ${styles.some((s) => s.own) ? "one of its styles" : "another style"}.` }), note,
   make("div", { className: "buttons" }, make("span", { className: "space" }), button("Cancel", close),
-    button("Use this style", use, { className: "primary", disabled: !base })));
+    go));
 }
 
 // ------------------------------------------------------------------ Preferences

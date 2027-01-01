@@ -7,7 +7,8 @@ import { library } from "../shared/library.js?v=0.8.0";
 import { connectRibbon } from "../shared/ribbon.js?v=0.8.0";
 import { ADDIN_VERSION } from "../shared/version.js?v=0.8.0";
 import * as deck from "./deck.js?v=0.8.0";
-import { createDeckSession } from "./session.js?v=0.8.0";
+import { createDeckSession, slideStyleOf } from "./session.js?v=0.8.0";
+import { SLIDE_STYLES, slideStyle } from "./slide-styles.js?v=0.8.0";
 
 /* global Office */
 
@@ -43,12 +44,17 @@ const advice = () => {
 function works() {
   if (!deck.supported()) throw new Error("This copy of PowerPoint is too old for citations (it needs the PowerPoint API 1.5).");
 }
-const said = ({ status, repairs }) => ({ always: status.text === "No citations yet.",
-  lines: [{ text: status.text, kind: status.problem ? "problem" : "ok" }, ...repairs.map((l) => ({ text: l.text, kind: l.problem ? "problem" : "" }))] });
+const said = ({ status, repairs, already }) => ({ always: already || status.text === "No citations yet.",
+  lines: [...(already ? [{ text: "This is cited on this slide already: see the lines at its foot.", kind: "ok" }] : []),
+    { text: status.text, kind: status.problem ? "problem" : "ok" }, ...repairs.map((l) => ({ text: l.text, kind: l.problem ? "problem" : "", isEvent: Boolean(l.isEvent) }))] });
 const messageOf = (err) => [(err && err.message) || String(err), ...((err && err.lines) || []).map((l) => l.text)].join(" ");
 
-const citeData = () => ({ app: "PowerPoint", base: connection.base, hint: advice(),
-  where: "The citation goes where the cursor is in a slide's text. Arrow keys choose a paper, Enter inserts it." });
+async function citeData() {
+  const atFoot = await deck.readDeckData().then(session.citesAtFoot).catch(() => false);
+  return { app: "PowerPoint", base: connection.base, hint: advice(),
+    where: `${atFoot ? "The reference goes to the foot of the open slide." : "The citation goes where the cursor is in a slide's text."} ` +
+      "Arrow keys choose a paper, Enter inserts it." };
+}
 
 async function preferences() {
   await connect();
@@ -63,17 +69,33 @@ async function preferences() {
     details: [`Add-in: ${ADDIN_VERSION}`, `Office: ${app} | ${platform} | ${version}`, `Page: ${location.origin}`,
       ...tried.map((t) => `${t.base}: ${t.ok ? "OK" : t.error} (${t.ms} ms)`),
       ...(data ? [`This file: ${Object.keys(data.items).length} stored reference(s); style ${data.style ? data.style.id : "none yet"}; ` +
-        `markers ${data.markers || "numbers (not set)"}`] : [])],
+        `markers ${slideStyleOf(data) ? "none" : data.markers || "numbers (not set)"}`] : [])],
   };
 }
 
-const update = async () => { works(); await connect(); return { ...said(await session.refresh()), asked: true }; };
-const changeStyle = (id) => async () => { works(); await withLibrary(); return said(await session.changeStyle(id)); };
+async function update() {
+  works();
+  await connect();
+  const done = await session.refresh();
+  const { lines, ...rest } = said(done);
+  return { ...rest, asked: true, lines: [...lines, ...done.news.map((text) => ({ text, kind: "problem" }))] };
+}
+// A slide style is the add-in's own, so it needs no Florilegium. `sure`: the person knows that the citations in the text go.
+const changeStyle = (id, sure = false) => async () => {
+  works();
+  await (slideStyle(id) ? connect() : withLibrary());
+  const n = sure ? 0 : await session.losesMarkers(id);
+  return n ? { always: true, lines: [], offer: takesOut(id, n) } : said(await session.changeStyle(id));
+};
+const takesOut = (id, n) => ({ title: "Take the citations out of the text?",
+  text: `With "${slideStyle(id).title}" nothing stands in the text of the slides. The citations of ${n === 1 ? "1 paper" : `${n} papers`} go out of it, and each paper gets a line ` +
+    "at the foot of its slides instead. The add-in can't put them back into the text later.",
+  choices: [{ value: "", text: "Cancel" }, { value: id, text: "Take them out", isMain: true }] });
 const changeMarkers = (value) => async () => {
   works();
   await connect();
-  const { can } = await session.markers(await deck.readDeckData());
-  if (value === "author-year" && !can) {
+  const { can, value: now } = await session.markers(await deck.readDeckData());
+  if (now !== "none" && value === "author-year" && !can) {
     throw new Error("This presentation's style numbers its citations. For author and year, choose a style such as APA first.");
   }
   const done = await session.changeMarkers(value);
@@ -82,11 +104,12 @@ const changeMarkers = (value) => async () => {
 const insert = async (ids) => said(await session.insert(ids));
 
 const windows = createWindows({
-  address: new URL("../shared/window.html", import.meta.url).href,
+  address: new URL("../shared/window.html?v=0.8.0", import.meta.url).href,
   calls: {
     connect: async () => { await connect(); return citeData(); },
     insert: (ids) => host.runFromWindow(async () => { works(); await withLibrary(); return insert(ids); }),
     changeStyle: (id) => host.runFromWindow(changeStyle(id)),
+    takeOffer: (id) => host.runFromWindow(id ? changeStyle(id, true) : async () => null),
     changeMarkers: (value) => host.runFromWindow(changeMarkers(value)),
     setLinks: (on) => { try { localStorage.setItem(LINKS, on ? "1" : "0"); } catch { /* asked again next time */ } },
     preferences,
@@ -105,6 +128,7 @@ connectRibbon({
   }, "Inserting the citation…"),
   goToFlorilegium: () => host.run(async () => { await connect(); return goToFlorilegium({ connection, library }); }),
   updateCitations: () => host.run(update, "Updating the citations…"),
+  styleTitles: style(SLIDE_STYLES[0].id),
   styleAcs: style("american-chemical-society"),
   styleApa: style("apa"),
   styleNature: style("nature"),
@@ -113,9 +137,10 @@ connectRibbon({
     const { base } = await connect();
     const data = await deck.readDeckData();
     const styles = (base ? (await library.styles(base)).styles : []).slice().sort((a, b) => a.title.localeCompare(b.title));
-    if (data.style && !styles.some((s) => s.id === data.style.id)) {
+    if (data.style && !slideStyleOf(data) && !styles.some((s) => s.id === data.style.id)) {
       styles.unshift({ id: data.style.id, title: `${data.style.title} (stored in this file)` });
     }
+    styles.unshift(...SLIDE_STYLES.map(({ id, title }) => ({ id, title: `${title} (for slides)`, own: true })));
     return { base, styles, current: data.style ? data.style.id : "", markers: await session.markers(data), what: "presentation" };
   }),
   citeNumbers: () => host.run(changeMarkers("numbers"), "Changing the citations…"),

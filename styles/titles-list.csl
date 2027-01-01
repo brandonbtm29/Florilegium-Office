@@ -1,0 +1,186 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The References slide of the slide style "Paper titles at the foot": as styles/titles-foot.csl, with up to three
+     authors and sorted by name; keep the two alike. The add-in puts the DOI on a line of its own (powerpoint/slide-styles.js).
+     Written for Florilegium-Office (AGPL-3.0-or-later). -->
+<style xmlns="http://purl.org/net/xbiblio/csl" class="in-text" version="1.0" demote-non-dropping-particle="sort-only" page-range-format="expanded" default-locale="en-US">
+  <info>
+    <title>Florilegium slide: paper titles (list)</title>
+    <id>http://www.zotero.org/styles/florilegium-slide-titles-list</id>
+    <category citation-format="author-date"/>
+    <updated>2026-12-31T00:00:00+00:00</updated>
+  </info>
+  <macro name="names">
+    <names variable="author">
+      <name name-as-sort-order="all" sort-separator=", " initialize-with=". " delimiter="; " delimiter-precedes-last="always" et-al-min="4" et-al-use-first="1"/>
+      <label form="short" prefix=", " text-case="capitalize-first"/>
+      <substitute>
+        <names variable="editor"/>
+      </substitute>
+    </names>
+  </macro>
+  <macro name="first">
+    <names variable="author">
+      <name name-as-sort-order="all"/>
+      <substitute>
+        <names variable="editor"/>
+        <text variable="title"/>
+      </substitute>
+    </names>
+  </macro>
+  <macro name="who">
+    <names variable="author">
+      <name form="short" and="text" et-al-min="3" et-al-use-first="1" initialize="false"/>
+      <substitute>
+        <names variable="editor"/>
+        <text variable="publisher"/>
+        <text variable="title" form="short"/>
+      </substitute>
+    </names>
+  </macro>
+  <macro name="year">
+    <date variable="issued">
+      <date-part name="year"/>
+    </date>
+  </macro>
+  <macro name="pages">
+    <choose>
+      <if variable="page">
+        <text variable="page"/>
+      </if>
+      <else-if type="article-journal review article-magazine article-newspaper" match="any">
+        <text variable="number"/>
+      </else-if>
+    </choose>
+  </macro>
+  <macro name="edition">
+    <choose>
+      <if is-numeric="edition">
+        <group delimiter=" ">
+          <number variable="edition" form="ordinal"/>
+          <text term="edition" form="short"/>
+        </group>
+      </if>
+      <else>
+        <text variable="edition"/>
+      </else>
+    </choose>
+  </macro>
+  <macro name="made">
+    <group delimiter=", ">
+      <text variable="publisher"/>
+      <text macro="year"/>
+    </group>
+  </macro>
+  <citation>
+    <layout prefix="(" suffix=")" delimiter="; ">
+      <group delimiter=", ">
+        <text macro="who"/>
+        <text macro="year"/>
+      </group>
+    </layout>
+  </citation>
+  <bibliography>
+    <sort>
+      <key macro="first" names-min="4" names-use-first="4"/>
+      <key variable="issued"/>
+      <key variable="title"/>
+    </sort>
+    <layout>
+      <group delimiter=" ">
+        <text macro="names" suffix="."/>
+        <choose>
+          <if type="article-journal review article-magazine article-newspaper" match="any">
+            <group delimiter=" ">
+              <text variable="title" suffix="."/>
+              <group delimiter=", ">
+                <group delimiter=" ">
+                  <text variable="container-title" form="short" font-style="italic"/>
+                  <text macro="year" font-weight="bold"/>
+                </group>
+                <choose>
+                  <if variable="volume">
+                    <text variable="volume" font-style="italic"/>
+                  </if>
+                  <else>
+                    <group delimiter=" ">
+                      <text value="No."/>
+                      <text variable="issue"/>
+                    </group>
+                  </else>
+                </choose>
+                <text macro="pages"/>
+              </group>
+            </group>
+          </if>
+          <else-if type="book report graphic motion_picture song legislation bill legal_case map" match="any">
+            <group delimiter="; ">
+              <group delimiter=", ">
+                <text variable="title" font-style="italic"/>
+                <text macro="edition"/>
+              </group>
+              <group delimiter=" ">
+                <text variable="genre"/>
+                <text variable="number"/>
+              </group>
+              <text macro="made"/>
+              <group delimiter=" ">
+                <text term="volume" form="short" text-case="capitalize-first"/>
+                <text variable="volume"/>
+              </group>
+            </group>
+          </else-if>
+          <else-if type="chapter paper-conference entry-dictionary entry-encyclopedia" match="any">
+            <group delimiter=" ">
+              <text variable="title" suffix="."/>
+              <group delimiter="; ">
+                <choose>
+                  <if variable="container-title">
+                    <group delimiter=" ">
+                      <text term="in" text-case="capitalize-first"/>
+                      <text variable="container-title" font-style="italic"/>
+                    </group>
+                  </if>
+                  <else>
+                    <text variable="event-title"/>
+                  </else>
+                </choose>
+                <text macro="made"/>
+                <group delimiter=" ">
+                  <label variable="page" form="short" strip-periods="true"/>
+                  <text variable="page"/>
+                </group>
+              </group>
+            </group>
+          </else-if>
+          <else-if type="patent">
+            <group delimiter=" ">
+              <text variable="title" suffix="."/>
+              <group delimiter=", ">
+                <text variable="number"/>
+                <text macro="year"/>
+              </group>
+            </group>
+          </else-if>
+          <else>
+            <group delimiter=" ">
+              <text variable="title" suffix="."/>
+              <group delimiter=", ">
+                <text variable="container-title" font-style="italic"/>
+                <group delimiter=" ">
+                  <text term="version"/>
+                  <text variable="version"/>
+                </group>
+                <text variable="event-title"/>
+                <group delimiter=" ">
+                  <text variable="genre"/>
+                  <text variable="number"/>
+                </group>
+                <text macro="made"/>
+              </group>
+            </group>
+          </else>
+        </choose>
+      </group>
+    </layout>
+  </bibliography>
+</style>
